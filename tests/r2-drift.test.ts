@@ -94,3 +94,17 @@ describe("5. the header says approved once (P25, Claude pick)", () => {
     expect(h).toContain("All records approved");
   });
 });
+
+import { readFileSync } from "node:fs";
+describe("6. one review word: approved (P9)", () => {
+  it("PLAN.md says the status line's all-clear the way the page does", () => {
+    const plan = readFileSync(new URL("../docs/PLAN.md", import.meta.url), "utf8");
+    expect(plan).not.toContain("All records reviewed");
+    expect(plan).not.toContain('It never says "approved"');
+    expect(plan).toContain('all shown counts zero reads "All records approved"');
+  });
+  it("po-kit-view.ts says approved, never signed off or reviewed, for the all-clear", () => {
+    const src = readFileSync(new URL("../src/po-kit-view.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/signed off|sign off|All records reviewed/i);
+  });
+});
