@@ -18,7 +18,6 @@ export const FORCED_CSS = `
 .tile-bar{outline:1px solid CanvasText}
 .sec-head>h2::before{color:CanvasText}
 .outline a[aria-current]{border-left-color:Highlight}
-.rec[data-status="pending"]{border-left-color:CanvasText}
 .btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
 .chip,.pb-cap,.jump-pop,.nav-note,.src-chip{border:1px solid CanvasText}
 .pulls .in::before{forced-color-adjust:none;background:CanvasText;border-color:CanvasText}

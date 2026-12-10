@@ -1,5 +1,6 @@
 // Lane r2-editing (round 2, batches G+H): one test per build item. The real page script against a real author server.
 import { describe, it, expect, afterAll } from "vitest";
+import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { wordDiff } from "../src/word-diff.js";
@@ -176,5 +177,22 @@ describe("7. 'approved' is the one review word on the author side", () => {
   });
   it("the page script has no 'signed off' words left", () => {
     expect(authorScript()).not.toMatch(/signed it off|signs it off/);
+  });
+});
+
+describe("8. docs match the page; dead pending rules are gone", () => {
+  const html = renderDoc(parseDoc(DOC, "d.md").doc, {});
+  it("no forced-colours, print or section-count rule for the removed dashed amber mark", () => {
+    expect(html).not.toContain('.rec[data-status="pending"]{border-left-color:CanvasText}');
+    expect(html).not.toContain('.rec[data-status="pending"]{print-color-adjust:exact');
+    expect(html).not.toContain(".sec-pend{");
+  });
+  it("DESIGN.md and PLAN.md say the rule was removed and use 'approved'", () => {
+    const design = readFileSync(new URL("../DESIGN.md", import.meta.url), "utf8");
+    const plan = readFileSync(new URL("../docs/PLAN.md", import.meta.url), "utf8");
+    expect(design).toContain("The dashed amber gutter rule was removed on purpose");
+    expect(design).not.toContain("it carries a dashed amber 2px rule hanging in the left gutter");
+    expect(plan).toContain('The Menu has one row "N of M approved"');
+    expect(plan).not.toContain("N not signed off");
   });
 });

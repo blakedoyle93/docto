@@ -248,7 +248,6 @@ function conflictHtml(r: DocRecord, ctx: DrawCtx): string {
   return `<p class="conflict">Between ${side(a)} and ${side(b)}</p>`;
 }
 
-// Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
 /** Text records that can be a section's lead at Summary (PARA_T in the page script), nested evidence aside. */
 const LEAD_TYPES: readonly RecordType[] = ["claim", "goal", "term", "answer", "summary"];
 const STATUS_LABELS = REVIEW_LABELS;
@@ -409,10 +408,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
       ? `<div class="ev-pending" role="group" aria-label="Evidence in conflict">${waitKids.join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
-  // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
+  // On the author's page a pending record says so to a screen reader only (no rule, no row: cb938ab, U2b); the Menu's "N of M approved" row lists them.
   // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
   const isLede = ctx.lede.has(r.id);
-  // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N not signed off" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
+  // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N of M approved" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
   const NOT_REVIEWED = "Not approved yet";
   // Review state is the author's: a reader of the shared page sees no "Not reviewed yet" word, tooltip or rail (U2b).
   const pendMark = r.status === "pending" && ctx.author ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
@@ -958,10 +957,7 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}
 .rel-more>summary{position:relative}
 }
-/* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
-/* No dashed "not reviewed" rail on the shared page: review state is the author's (U2b). */
-.sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
-.sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
+/* No dashed "not reviewed" rule on either page: review state is the author's Menu row (cb938ab, U2b). */
 /* Cut-off cue: a box that scrolls on its own fades out where more lies beyond its edge, and the fade is gone at the end. A CSS scroll-driven mask (Chromium 115+, Safari 26+): the fade length --fb / --fr runs to 0 over the last 36px of scrolling. Where unsupported (or not scrollable) there is no mask and nothing changes. Print is never masked. */
 @property --fb{syntax:"<length>";inherits:false;initial-value:0px}
 @property --fr{syntax:"<length>";inherits:false;initial-value:0px}

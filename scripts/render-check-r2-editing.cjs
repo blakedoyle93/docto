@@ -211,6 +211,21 @@ ITEMS[7] = async ({ browser, w, h, scheme, A }) => {
   await ctx.close();
 };
 
+ITEMS[8] = async ({ browser, w, h, scheme, A, R }) => {
+  const tag = `8-${w}-${scheme}`;
+  for (const [port, who] of [[A, "author"], [R, "reader"]]) {
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    const pend = await p.evaluate(() => { const r = document.querySelector('.rec[data-status="pending"]'); const c = getComputedStyle(r); return c.borderLeftStyle; });
+    check(`${tag} ${who} pending record has no dashed rule (${pend})`, pend !== "dashed");
+    await p.emulateMedia({ forcedColors: "active" }); await p.waitForTimeout(150);
+    await shot(p, `${tag}-${who}-forced`);
+    await p.emulateMedia({ forcedColors: "none", media: "print" }); await p.waitForTimeout(150);
+    await shot(p, `${tag}-${who}-print`);
+    check(`${tag} ${who} no page errors ` + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

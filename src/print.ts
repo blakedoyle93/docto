@@ -33,7 +33,6 @@ h1,h2,h3,summary{break-after:avoid}
 .rec>.rbody{display:block!important;max-width:none!important}
 .rbody>.body{max-width:none}
 .rail{margin-top:var(--s2);padding-left:var(--s3);border-left:2px solid var(--hair);break-inside:avoid}
-.rec[data-status="pending"]{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .kit-state i{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .kit,.doc-sl{break-inside:avoid}
 .sl-t{color:#000}
