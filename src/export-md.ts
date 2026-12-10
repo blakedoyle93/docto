@@ -20,7 +20,71 @@ import { colWords } from "./schema.js";
 import type { Sequence } from "./sequence.js";
 import { safeUrl } from "./url-policy.js";
 
-export interface ExportOpts { /** --mark-pending: say "(not reviewed)" on a pending record and "(draft)" on a draft. Off: the text reads as the page does for a reader. */ markPending?: boolean }
+export const FLAVORS = ["notion"] as const;
+export type Flavor = (typeof FLAVORS)[number];
+export interface ExportOpts {
+  /** --mark-pending: say "(not reviewed)" on a pending record and "(draft)" on a draft. Off: the text reads as the page does for a reader. */
+  markPending?: boolean;
+  /** --flavor notion: Notion-flavoured Markdown (v2): a risk or a note with a tone is a <callout>, a depth=detail record a <toggle>. Unset: plain Markdown, unchanged. */
+  flavor?: Flavor;
+}
+
+/** Notion callout look per record: a risk, and a note by its tone. A note with no tone is body text, as on the page. */
+const CALLOUT: Record<string, { icon: string; color: string }> = {
+  risk: { icon: "\u26a0\ufe0f", color: "red_bg" }, info: { icon: "\u2139\ufe0f", color: "blue_bg" }, warn: { icon: "\u26a0\ufe0f", color: "yellow_bg" }, tip: { icon: "\ud83d\udca1", color: "green_bg" },
+};
+
+/**
+ * A record body as Notion-flavoured Markdown reads it: every `<` that could open a tag (a letter, `/`, `!` or `?` after it)
+ * is escaped outside code, so a body can never open or close a <callout> or <toggle>, or make any other Notion block.
+ * By scanning, no pattern on the author's text.
+ */
+export function notionSafe(md: string): string {
+  const lines = md.replace(/\r\n?/g, "\n").split(LINE_END);
+  let fence = "";
+  return lines.map((line) => {
+    const at = coreAt(line);
+    const rest = line.slice(at);
+    if (fence) {
+      if (rest.startsWith(fence) && rest.slice(fence.length).trim().split(fence[0] as string).join("") === "") fence = "";
+      return line;
+    }
+    if (rest.startsWith("```") || rest.startsWith("~~~")) {
+      let n = 3;
+      while (rest[n] === rest[0]) n++;
+      fence = rest.slice(0, n);
+      return line;
+    }
+    let out = "";
+    let tick = 0; // length of the open code span's backtick run, 0 outside one
+    for (let i = 0; i < line.length; ) {
+      const ch = line[i] as string;
+      if (ch === "`") {
+        let n = 0;
+        while (line[i + n] === "`") n++;
+        if (tick === 0) tick = n;
+        else if (n === tick) tick = 0;
+        out += line.slice(i, i + n);
+        i += n;
+        continue;
+      }
+      if (ch === "\\" && tick === 0) { out += line.slice(i, i + 2); i += 2; continue; }
+      if (ch === "<" && tick === 0 && /[A-Za-z/!?]/.test(line[i + 1] ?? "")) out += "\\<";
+      else out += ch;
+      i++;
+    }
+    return out;
+  }).join("\n");
+}
+
+/** One record wrapped for Notion: a callout, a toggle around it, or both (the toggle outside). Title first, a blank line, then the content, not indented (v2). */
+function notionWrap(r: DocRecord, md: string, title: string): string {
+  const look = r.type === "risk" ? CALLOUT.risk : r.type === "note" && r.tone ? CALLOUT[r.tone] : undefined;
+  let out = md;
+  if (look) out = `<callout icon="${look.icon}" color="${look.color}">\n${out}\n</callout>`;
+  if (r.depth === "detail") out = `<toggle>\n${lit(title) || TYPE_WORD[r.type] || "Detail"}\n\n${out}\n</toggle>`;
+  return out;
+}
 
 /** Text as it may be written out: nothing invisible, no control or direction character. Newlines and tabs stay. */
 function visible(s: string): string {
@@ -281,6 +345,11 @@ function recordMd(r: DocRecord, doc: Doc, o: ExportOpts, decided: ReturnType<typ
 
 /** The doc as plain Markdown. Hidden records are left out; so are approval stamps, comments and record ids. */
 export function exportMarkdown(doc: Doc, o: ExportOpts = {}): string {
+  const notion = o.flavor === "notion";
+  // Notion reads a <tag> in text as a block: bodies are escaped first, so the record keeps its words and the wrapping holds.
+  // The toggle title is the record's own words, read before the escape (lit escapes it once).
+  const titles = new Map(doc.records.map((r) => [r.id, recordTitle(r)]));
+  if (notion) doc = { ...doc, records: doc.records.map((r) => ({ ...r, body: notionSafe(r.body) })) };
   const decided = decisionModel(doc);
   const out: string[] = [`# ${lit(doc.title) || "Untitled"}`];
   if (doc.ask) out.push(lit(doc.ask));
@@ -292,7 +361,7 @@ export function exportMarkdown(doc: Doc, o: ExportOpts = {}): string {
     const shown = g.records.filter((r) => r.visibility !== "hidden");
     if (!shown.length) continue;
     if (g.title) out.push(`## ${lit(g.title)}`);
-    for (const r of shown) { const md = recordMd(r, doc, o, decided); if (md) out.push(md); }
+    for (const r of shown) { const md = recordMd(r, doc, o, decided); if (md) out.push(notion ? notionWrap(r, md, titles.get(r.id) ?? "") : md); }
   }
   return `${visible(out.join("\n\n"))}\n`;
 }
@@ -313,9 +382,16 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
   let outArg: string | undefined;
   let markPending = false;
   let force = false;
+  let flavor: Flavor | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--md") continue;
+    if (a === "--flavor") {
+      const v = args[++i];
+      if (!v || !(FLAVORS as readonly string[]).includes(v)) { err(`--flavor takes ${FLAVORS.join(", ")}\n`); return 1; }
+      flavor = v as Flavor;
+      continue;
+    }
     if (a === "--mark-pending") markPending = true;
     else if (a === "--force") force = true;
     else if (a === "--out" || a === "-o") {
@@ -325,7 +401,7 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
     else if (file === undefined) file = a;
     else { err(`${CMD} export needs exactly one file\n`); return 1; }
   }
-  if (!file) { err(`usage: ${CMD} export <doc.md> --md [--out FILE.md] [--mark-pending] [--force]\n`); return 1; }
+  if (!file) { err(`usage: ${CMD} export <doc.md> --md [--flavor notion] [--out FILE.md] [--mark-pending] [--force]\n`); return 1; }
   const path = io.cwd && !file.startsWith("/") ? `${io.cwd}/${file}` : file;
   const read = readRegular(path, LIMITS.docChars * 4);
   if (!read.ok) { err(`Cannot read ${plainMsg(file)}: ${read.error}\n`); return 1; }
@@ -347,13 +423,13 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
   // A figure whose image changed since it was approved is not reviewed, here as on the page (figure.ts).
   doc = asReviewed(doc, imageChangedIds(doc, path));
   // And once more on the Markdown, for anything the export itself put together.
-  const scrub = scrubLocalPaths(exportMarkdown(doc, { markPending }));
+  const scrub = scrubLocalPaths(exportMarkdown(doc, { markPending, ...(flavor ? { flavor } : {}) }));
   scrub.found.forEach((f, i) => err(`warning: local path replaced in the export (line ${scrub.lines[i]}): ${plainMsg(f)} became ${plainMsg(scrub.replaced[i] as string)}\n`));
   const c = exportCounts(doc);
   const said = `${plural(c.sections, "section")}, ${plural(c.records, "record")}${c.hidden ? `, ${plural(c.hidden, "hidden record")} left out` : ""}${c.unreviewed ? `, ${c.unreviewed.toLocaleString("en-US")} not reviewed (${markPending ? "marked" : "not marked: pass --mark-pending to say so in the text"})` : ""}`;
   if (outArg === undefined) {
     out(scrub.text);
-    err(`Exported "${plainMsg(one(doc.title)).slice(0, 80)}" as Markdown: ${said}\n`);
+    err(`Exported "${plainMsg(one(doc.title)).slice(0, 80)}" as ${flavor === "notion" ? "Notion-flavoured " : ""}Markdown: ${said}\n`);
     return 0;
   }
   const plan = planOut(outArg, {
