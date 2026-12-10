@@ -8,22 +8,25 @@ import type { Doc, DocRecord } from "./records.js";
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const word = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 
-/** The row under the text of an action, assumption or requirement: its own state word (never the review status), then what the record names. Empty for every other type. */
-export function kitMetaHtml(r: DocRecord): string {
-  const state = (kind: string, s: string) => `<span class="kit-state kit-${kind} kit-s-${s}"><i aria-hidden="true"></i><span class="kit-w">${word(s)}</span></span>`;
-  const field = (k: string, v: string) => `<span class="kit-f"><span class="kit-k">${k}</span> <span class="kit-v">${v}</span></span>`;
-  let row = "";
-  if (r.action) {
-    row = state("a", r.action.state)
-      + (r.action.owner ? field("Owner", esc(r.action.owner)) : "")
-      + (r.action.due ? field("Due", `<time datetime="${esc(r.action.due)}">${esc(shortDate(r.action.due, true))}</time>`) : "");
-  } else if (r.assumption) {
-    row = state("s", r.assumption.state);
-  } else if (r.requirement) {
-    row = (r.requirement.priority ? `<span class="kit-f kit-p kit-p-${r.requirement.priority}"><span class="kit-k">Priority</span> <span class="kit-v">${word(r.requirement.priority)}</span></span>` : "")
-      + state("r", r.requirement.state);
-  }
-  return row ? `<p class="kit" data-kit="${r.type}">${row}</p>` : "";
+/**
+ * The one line under the text of an action, assumption or requirement (P2, P6): the state shape, then the type word
+ * (left out where the section title already says it), the state word (never the review status), then what the record
+ * names, middle dots between. "Action · Blocked · Sam, support · due 14 Dec 2026", "Requirement · Must · Open",
+ * "Assumption · Unchecked". Owner and priority need no field label: a name and "Must" explain themselves. Empty for every other type.
+ */
+export function kitMetaHtml(r: DocRecord, secTitle = ""): string {
+  const kind = r.action ? "a" : r.assumption ? "s" : r.requirement ? "r" : "";
+  if (!kind) return "";
+  const st = (r.action?.state ?? r.assumption?.state ?? r.requirement?.state) as string;
+  const typeWord = word(r.type);
+  const parts: string[] = [];
+  if (!secTitle.toLowerCase().includes(r.type)) parts.push(`<span class="kit-t">${typeWord}</span>`);
+  if (r.requirement?.priority) parts.push(`<span class="kit-f kit-p kit-p-${r.requirement.priority}"><span class="kit-v">${word(r.requirement.priority)}</span></span>`);
+  parts.push(`<span class="kit-w">${word(st)}</span>`);
+  if (r.action?.owner) parts.push(`<span class="kit-f kit-o"><span class="kit-v">${esc(r.action.owner)}</span></span>`);
+  if (r.action?.due) parts.push(`<span class="kit-f kit-d">due <time datetime="${esc(r.action.due)}">${esc(shortDate(r.action.due, true))}</time></span>`);
+  const dot = `<span class="kit-dot" aria-hidden="true"> · </span>`;
+  return `<p class="kit kit-state kit-${kind} kit-s-${st}" data-kit="${r.type}"><i aria-hidden="true"></i>${parts.join(dot)}</p>`;
 }
 
 /** The counts a doc's status line can show, from its records only: a record a reader cannot see (hidden) is not counted, the same rule as the pending count beside it. */
@@ -42,7 +45,7 @@ const PARTS: Record<StatusCount, (n: number) => string> = {
   pending: (n) => `${n} pending`,
   actions: (n) => `${n} open ${n === 1 ? "action" : "actions"}`,
   assumptions: (n) => `${n} unchecked ${n === 1 ? "assumption" : "assumptions"}`,
-  requirements: (n) => `${n} ${n === 1 ? "requirement" : "requirements"} open`,
+  requirements: (n) => `${n} open ${n === 1 ? "requirement" : "requirements"}`,
 };
 
 /** Blocked actions and broken assumptions a reader can see. They are never left out of the line, whatever a doc type's registry entry lists: a line that reads all-clear beside one would be false. */
@@ -100,21 +103,20 @@ export function statusLineHtml(doc: Doc, noPending = false): string {
 }
 
 export const KIT_CSS = `
-.kit{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin:0 0 10px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);font-variant-numeric:lining-nums}
-.kit-state{display:inline-flex;align-items:baseline;gap:7px;color:var(--brand);font-weight:600;white-space:nowrap}
-.kit-state i{flex:none;align-self:center;width:10px;height:10px;box-sizing:border-box;border:1.5px solid currentColor;background:none}
-.kit-s i{border-radius:50%}
-.kit-s-done i,.kit-s-holds i,.kit-s-met i{background:currentColor}
-.kit-s-blocked i,.kit-s-broken i{background:linear-gradient(135deg,transparent 38%,currentColor 38%,currentColor 62%,transparent 62%)}
-.kit-s-blocked,.kit-s-broken{color:var(--ink);font-weight:700}
+.kit{display:block;margin:6px 0 10px;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums}
+.kit>i{display:inline-block;vertical-align:-1px;margin-right:7px;width:10px;height:10px;box-sizing:border-box;border:1.5px solid var(--brand);background:none}
+.kit-s>i{border-radius:50%}
+.kit-s-done>i,.kit-s-holds>i,.kit-s-met>i{background:var(--brand)}
+.kit-s-blocked>i,.kit-s-broken>i{width:12px;height:12px;vertical-align:-2px;border:2px solid var(--ink);background:repeating-linear-gradient(135deg,var(--ink) 0 1.5px,transparent 1.5px 4px)}
+.kit-w{color:var(--brand);font-weight:600;white-space:nowrap}
+.kit-s-blocked .kit-w,.kit-s-broken .kit-w{color:var(--ink);font-weight:700}
 .kit-s-dropped .kit-w{text-decoration:line-through}
-.kit-f{white-space:nowrap}
-.kit-k{color:var(--graphite);font-weight:500}
-.kit-v{color:var(--ink);font-weight:600}
+.kit-t,.kit-f{white-space:nowrap}
+.kit-v{color:var(--ink);font-weight:500}
 .kit-p-must .kit-v{font-weight:700}
-.kit-p-could .kit-v{color:var(--graphite);font-weight:500}
+.kit-p-could .kit-v{color:var(--graphite)}
 .doc-sl{margin:0;padding:var(--s3) var(--edge) 0}
 .sl-t{margin:0;color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);font-variant-numeric:lining-nums}
 .sl-p{white-space:nowrap}
-@media (max-width:699px){.kit{gap:4px 12px}.kit-f{white-space:normal}}
+@media (max-width:699px){.kit-o{white-space:normal}}
 `;

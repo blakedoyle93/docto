@@ -43,3 +43,26 @@ describe("item 1: Notion blocks map to real records", () => {
     expect(html).toMatch(/Imported from Notion, 11 Dec 2026 ·<\/span> <span class="sl-p">\d+ statements without a source/);
   });
 });
+
+import { readFileSync } from "node:fs";
+import { KIT_CSS, statusLineText } from "../src/po-kit-view.js";
+const fixture = (f: string) => parseDoc(readFileSync(join(here, "fixtures", f), "utf8"), f).doc;
+const textOf = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const recHtml = (html: string, id: string) => { const i = html.indexOf(`id="rec-${id}"`); return html.slice(i, html.indexOf("</details>", i)); };
+
+describe("item 2: a PO kit record is its sentence, then one meta line", () => {
+  it("sentence first, one 14px line with type, state, owner and due; Blocked bold ink with a hatch, no amber; 1 open requirement", () => {
+    const doc = fixture("r2-pokit.md");
+    const html = renderDoc(doc);
+    const x1 = recHtml(html, "x1");
+    expect(x1.indexOf('class="body"')).toBeLessThan(x1.indexOf('class="kit '));
+    expect(textOf(x1.slice(x1.indexOf('<p class="kit '), x1.indexOf("</p>", x1.indexOf('<p class="kit '))))).toBe("Action · Blocked · Sam, support · due 14 Dec 2026");
+    expect(textOf(recHtml(html, "q1")).endsWith("Requirement · Must · Open")).toBe(true);
+    expect(textOf(recHtml(html, "s1")).endsWith("Assumption · Unchecked")).toBe(true);
+    expect(html).not.toMatch(/kit-k|>Owner<|>Priority</);
+    expect(KIT_CSS).toMatch(/\.kit-s-blocked \.kit-w,\.kit-s-broken \.kit-w\{color:var\(--ink\);font-weight:700\}/);
+    expect(KIT_CSS).toMatch(/\.kit-s-blocked>i,\.kit-s-broken>i\{width:12px;height:12px/);
+    expect(KIT_CSS).not.toMatch(/--warn|--amber/);
+    expect(statusLineText(doc)).toContain("1 open requirement");
+  });
+});

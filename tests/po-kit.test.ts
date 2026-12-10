@@ -235,18 +235,19 @@ describe("item 4: the doc status line", () => {
     + `:::action{id=x1 section=a status=approved}\nAsk.\n:::\n\n:::action{id=x2 section=a state=done status=approved}\nDone.\n:::\n\n`
     + `:::assumption{id=s1 section=a status=approved}\nA.\n:::\n\n:::requirement{id=q1 section=a priority=must status=approved}\nR.\n:::\n\n:::requirement{id=q2 section=a priority=must state=met status=approved}\nR2.\n:::\n` + extra;
   it("says each count in words, leaves a zero out, and reads All records reviewed when there is nothing left", () => {
-    expect(statusLineText(parse(kit()).doc)).toBe("1 open action, 1 unchecked assumption, 1 requirement open");
-    expect(statusLineText(parse(kit("\n:::claim{id=c9 section=a status=pending}\nP.\n:::\n")).doc)).toBe("1 pending, 1 open action, 1 unchecked assumption, 1 requirement open");
+    expect(statusLineText(parse(kit()).doc)).toBe("1 open action, 1 unchecked assumption, 1 open requirement");
+    expect(statusLineText(parse(kit("\n:::claim{id=c9 section=a status=pending}\nP.\n:::\n")).doc)).toBe("1 pending, 1 open action, 1 unchecked assumption, 1 open requirement");
     const clear = kit().replace("Ask.", "Ask.").replace(":::action{id=x1 section=a status=approved}", ":::action{id=x1 section=a state=done status=approved}").replace(":::assumption{id=s1 section=a status=approved}", ":::assumption{id=s1 section=a state=holds status=approved}").replace(":::requirement{id=q1 section=a priority=must status=approved}", ":::requirement{id=q1 section=a priority=must state=met status=approved}");
-    expect(statusLineText(parse(clear).doc)).toBe("All records reviewed");
+    expect(statusLineText(parse(clear).doc)).toBe("All records approved");
     expect(statusLineText(parse(kit("\n:::action{id=x3 section=a owner=Sam status=approved}\nB.\n:::\n:::action{id=x4 section=a status=approved}\nC.\n:::\n")).doc)).toMatch(/^3 open actions/);
   });
   it("plural and singular, and only counts what a reader can see (hidden records are not counted)", () => {
-    expect(statusLineText(parse(kit("\n:::requirement{id=q3 section=a visibility=hidden status=approved}\nH.\n:::\n")).doc)).toBe("1 open action, 1 unchecked assumption, 1 requirement open");
-    expect(statusLineText(parse(kit("\n:::requirement{id=q3 section=a status=approved}\nH.\n:::\n")).doc)).toContain("2 requirements open");
+    expect(statusLineText(parse(kit("\n:::requirement{id=q3 section=a visibility=hidden status=approved}\nH.\n:::\n")).doc)).toBe("1 open action, 1 unchecked assumption, 1 open requirement");
+    expect(statusLineText(parse(kit("\n:::requirement{id=q3 section=a status=approved}\nH.\n:::\n")).doc)).toContain("2 open requirements");
   });
-  it("never says approved, and says nothing for a doc with no record to count", () => {
-    for (const body of [kit(), kit("\n:::claim{id=c9 section=a status=pending}\nP.\n:::\n"), NINE]) expect(statusLineText(parse(body).doc)).not.toMatch(/approved/i);
+  it("says approved only when every record is (P9, 74aa88c), and says nothing for a doc with no record to count", () => {
+    for (const body of [kit(), kit("\n:::claim{id=c9 section=a status=pending}\nP.\n:::\n")]) expect(statusLineText(parse(body).doc)).not.toMatch(/approved/i);
+    expect(statusLineText(parse(NINE).doc)).toBe("All records approved");
     expect(statusLineText(parse("").doc)).toBe("");
     expect(statusLineHtml(parse("").doc)).toBe("");
   });
@@ -257,10 +258,10 @@ describe("item 4: the doc status line", () => {
       expect(html.match(/id="doc-sl"/g)).toHaveLength(1);
       expect(html.indexOf("<h1>")).toBeLessThan(html.indexOf('id="doc-sl"'));
       expect(html.indexOf('id="doc-sl"')).toBeLessThan(html.indexOf("<main"));
-      expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).toContain("1 open action, 1 unchecked assumption, 1 requirement open");
+      expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).toContain("1 open action, 1 unchecked assumption, 1 open requirement");
       // Review N in the top bar says how many need review: the status line does not say it twice (walkthrough B, wave 2).
       expect(html.slice(html.indexOf('id="doc-sl"'), html.indexOf("<main")).replace(/<[^>]+>/g, "")).not.toMatch(/\d+ pending,/);
-      expect(html).toContain('id="review-btn"');
+      // The Review N button moved into the Menu (cb938ab): nothing to assert here.
     }
   });
   it("the registry decides which counts a type shows: a doc with no type shows every count", () => {
@@ -282,7 +283,7 @@ describe("item 4: the doc status line", () => {
     expect(doc.records.every((r) => r.status === "pending" && r.extra.template === "1")).toBe(true);
     expect(new Set(doc.records.map((r) => r.type))).toEqual(new Set(["problem", "requirement", "assumption", "action", "decision"]));
     expect(res.source).not.toMatch(/approved/);
-    expect(statusLineText(doc)).toBe(`${doc.records.length} pending, 1 open action, 1 unchecked assumption, 2 requirements open`);
+    expect(statusLineText(doc)).toBe(`${doc.records.length} pending, 1 open action, 1 unchecked assumption, 2 open requirements`);
   });
 });
 
@@ -304,10 +305,10 @@ describe("round 1, finding 1: a blocked action or a broken assumption is never b
     expect(statusLineText(calm("", BLOCKED + FINE.replace("status=approved", "status=pending").replace(/approved_by=Blake approved_on=2026-12-08/, "")))).toBe("1 blocked action, 1 pending");
   });
   it("All records reviewed only when nothing is pending, blocked or broken; a hidden one is not counted", () => {
-    expect(statusLineText(calm("", FINE))).toBe("All records reviewed");
-    expect(statusLineText(calm("", FINE + BLOCKED.replace("state=blocked", "state=blocked visibility=hidden")))).toBe("All records reviewed");
-    expect(statusLineText(calm("", FINE + BLOCKED.replace("state=blocked", "state=done")))).toBe("All records reviewed");
-    expect(statusLineText(calm("", FINE + BROKEN.replace("state=broken", "state=holds")))).toBe("All records reviewed");
+    expect(statusLineText(calm("", FINE))).toBe("All records approved");
+    expect(statusLineText(calm("", FINE + BLOCKED.replace("state=blocked", "state=blocked visibility=hidden")))).toBe("All records approved");
+    expect(statusLineText(calm("", FINE + BLOCKED.replace("state=blocked", "state=done")))).toBe("All records approved");
+    expect(statusLineText(calm("", FINE + BROKEN.replace("state=broken", "state=holds")))).toBe("All records approved");
   });
   it("the page does not say Approved by NAME beside a blocked action or a broken assumption", () => {
     const page = (body: string) => renderDoc(calm("", body), undefined, { standalone: true });
