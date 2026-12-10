@@ -595,7 +595,10 @@ const asksBtn=document.createElement("button");
 asksBtn.type="button";asksBtn.className="btn asks-btn";asksBtn.id="asks-btn";asksBtn.hidden=true;
 asksBtn.setAttribute("aria-expanded","false");asksBtn.setAttribute("aria-controls","asks-panel");
 const asksPanel=document.getElementById("asks-panel"),asksList=document.getElementById("asks-list");
-(document.getElementById("more-pop")||document.querySelector(".tools")).insertBefore(asksBtn,document.getElementById("theme"));
+// In the Menu's first group (what comes back from readers), before the author's approved row.
+{const g=document.getElementById("mg-feedback");
+  if(g)g.insertBefore(asksBtn,document.getElementById("so"));
+  else{const t=document.getElementById("theme");(t&&t.parentNode||document.querySelector(".tools")).insertBefore(asksBtn,t);}}
 // The top bar's count: always there, opens the same panel as the Menu's asks button.
 const cmChip=document.createElement("button");
 cmChip.type="button";cmChip.className="btn cm-chip";cmChip.id="cm-chip";

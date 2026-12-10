@@ -25,6 +25,8 @@ export interface MenuParts {
   unsigned?: readonly string[];
   /** The author's page: how many records are signed off (approved, not hidden). With `unsigned` it makes the row's fraction. */
   signed?: number;
+  /** The author's page: the guided steps still have something to ask (guideLeft). The Guided steps row is hidden without it. */
+  guide?: boolean;
 }
 
 const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -65,21 +67,35 @@ export function menuHtml(p: MenuParts): string {
   return (
     `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="${NAME} menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoUse(MARK_ID, 40)}</span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
-    (p.author ? recordFirstHtml() : "") +
+    // Three groups, a hairline between the ones that have a row to show (the page script hides an empty one): what comes back from readers, the doc, the view.
+    // The comments row is put in the first group by the ask script, before the approved row.
+    `<div class="hm-g" id="mg-feedback" data-g="feedback">` +
+    (p.author ? recordFirstHtml() + signoffHtml(p.unsigned ?? [], p.signed ?? 0) : "") +
+    `</div><div class="hm-g" id="mg-doc" data-g="doc">` +
     p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
     (p.author
-      ? `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
-        `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
+      ? `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
         `<button type="button" class="hm-i" id="mi-import" hidden>Import comments</button>` +
-        `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
-        `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-        signoffHtml(p.unsigned ?? [], p.signed ?? 0)
+        `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
+        `<button type="button" class="hm-i" id="mi-guide"${p.guide ? "" : " hidden"}>Guided steps</button>` +
+        `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>`
       : "") +
+    `</div><div class="hm-g" id="mg-view" data-g="view">` +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
-    `</div></div>`
+    `</div></div></div>`
   );
+}
+
+/**
+ * Whether the guided steps still have something to ask: the doc holds template text nobody has replaced, or it is laid out as the guided doc
+ * (a section per step) and a step has no record yet. Takes what guideData gives the page.
+ */
+export function guideLeft(g: { steps: readonly { id: string }[]; sections: readonly { id: string }[]; recs: readonly { template?: true }[]; meter: { done: number; total: number } }): boolean {
+  if (g.recs.some((r) => r.template === true)) return true;
+  const have = new Set(g.sections.map((s) => s.id));
+  return g.steps.length > 0 && g.steps.every((s) => have.has(s.id)) && g.meter.done < g.meter.total;
 }
 
 export const CHROME_CSS = `
@@ -87,6 +103,8 @@ export const CHROME_CSS = `
 .hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-more-pop{width:280px}
+/* The Menu's groups: no heading and no box, one hairline over a group that follows another shown one. */
+.hm-g:not([hidden])~.hm-g{margin-top:6px;padding-top:6px;border-top:1px solid var(--hair)}
 /* The launcher: the Doctopus mark, fixed bottom right (clear of the safe area), above the page and below every panel, toast and popover. The popover opens upward from it. The page gets room at its foot so nothing is read under it. */
 :root{--launch:56px;--lift:0px}
 body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
@@ -283,6 +301,20 @@ if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="fun
 // The one Menu: Share, Jump to, the doc's own buttons and (on the author's page) the author's items. The buttons that moved in keep their own panels and their own wiring.
 const chMore=chPop(document.getElementById("more"));
 if(chMore){
+  // A group with no row to show is hidden, so its hairline never stands alone at the top, the foot or beside another. Read from the rows themselves
+  // (a hidden row, a hidden wrapper, a Jump to with no sections), so it is right while the menu is shut too.
+  const chGroups=()=>{
+    chMore.pop.querySelectorAll(".hm-g").forEach((g)=>{
+      const has=[...g.querySelectorAll("button,a[href]")].some((el)=>{
+        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.classList&&p.classList.contains("nosec")))return false;}
+        return true;
+      });
+      if(g.hidden===has)g.hidden=!has;
+    });
+  };
+  chGroups();
+  chMore.onOpen=()=>{chGroups();};
+  if(typeof MutationObserver==="function")new MutationObserver(chGroups).observe(chMore.pop,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class"]});
   const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop");
   const sb=document.getElementById("share-btn"),sp=document.getElementById("share-pop");
   // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is the Menu.

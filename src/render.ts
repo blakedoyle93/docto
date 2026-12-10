@@ -6,7 +6,7 @@ import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
 import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
-import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
+import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml, guideLeft } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
 import { ASK_CSS, askHtml, askScript } from "./ask-client.js";
@@ -1304,6 +1304,7 @@ ${menuHtml({
     // A figure whose image is not on the page cannot be approved (edit.ts): the Menu does not offer it.
     unsigned: author ? unsignedIds(doc).filter((id) => !notShown(doc, assets?.figures, id)) : [],
     signed: author ? signedCount(doc) : 0,
+    guide: author ? guideLeft(guideData(doc)) : false,
   })}
 ${assets?.standalone && assets.saved?.length ? `<script type="application/json" id="${SAVED_ID}">${JSON.stringify({ reviews: assets.saved }).replace(/</g, "\\u003c")}</script>\n` : ""}${author ? bodiesJson(doc) : rawJson(doc)}<script type="module">${script}</script>
 </body>
