@@ -99,7 +99,7 @@ Written by ui-designer, read-only. No browser was used (another agent held it), 
 - Doctopus: Reply and Resolve for the author on others' threads; Delete only on your own.
 - Test: on another person's comment the shot shows no Delete or Discard.
 
-**P17. Asking is a verb on selected text, and the answer lands at that spot.**
+**P17. Commenting is the one verb on selected text; a question in it gets its answer at that spot.** (Amended 2026-12-11, Blake: Ask and Comment were the same thing.)
 - Why: Matter shows one row (Note, Copy, Co-Reader, Remove) on the highlight; Fable raises a sheet from the bottom on a phone [mobbin 6, 7]; Readwise highlights on select with single keys [web 11]; `docs/design/02-design-direction.md` (no chat panel).
 - Doctopus: selection row of four slots at most; on touch a bottom bar, never a floating pill that fights the OS callout; answers and not-covered asks render as records under the anchor.
 - Test: a selection shot shows 4 actions or fewer. At 390 the row is docked at the foot and the selection is not under it. No right-hand chat panel exists at any width.
@@ -211,3 +211,14 @@ Each has a citation. `observed-stale` rows come from builds older than main and 
 10. **Discard offered on another person's comment (P16).** `observed-stale`: Sam's Q1 in `shots/journey-reader-1440-top.png`.
 11. **A control under 44px (P18).** `code`: `.sec-more` is a button with `min-height:30px` (`src/reader.ts:493`); it is `position:relative`, so check for an invisible hit area before calling it a fail. An 11px size outside the six-step scale: `src/reader.ts:451`.
 12. **The design doc and the code disagree (affects every polish pass).** `code`: `--r:4px` (`src/render.ts:604`) against "Radii: `--r` 2px" (DESIGN.md line 17); measure 58ch (line 9, `render.ts:604`) against 62ch (line 58).
+
+## Whole page (added 2026-12-11 after Blake caught two misses)
+
+**P25. Say it once. What is true of every record is said once at doc level; only the exception is marked.**
+- Why: Blake, 2026-12-11: "Approved by" under every record "repeated far too much". A per-component review never sees it.
+- Test: `node scripts/redundancy-scan.cjs <url>` lists no text printed 4 times or more that is the same on each record (dates masked). Each hit is either moved to the header or justified in one line.
+
+**P26. One control per job. Two controls that file or do the same thing are one.**
+- Why: Blake, 2026-12-11: Ask and Comment "should just be the same thing"; in code Ask filed kind `comment` with one box pre-ticked.
+- Test: for every action row and every record, trace each control to what it writes (kind, route, op). Two that write the same are one finding. The scan's "same name in one record" list is empty or justified.
+
