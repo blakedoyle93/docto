@@ -4,7 +4,7 @@
 import { logoUse } from "./logo.js";
 import { MARK_ID, NAME } from "./brand.js";
 
-/** Share, inside the Menu: a button that opens one item inline (like Jump to). Copy link copies this page's address, plus the record the reader is on. */
+/** Share, inside the Menu: a button that opens its items inline (like Jump to). Copy link copies this page's address, plus the record the reader is on. On a served page the script adds three downloads (Page, Markdown, Folder zip); a built page keeps Copy link only. */
 export function shareHtml(): string {
   const items = `<button type="button" class="hm-i keep" data-share="link">Copy link</button>`;
   return (
@@ -303,12 +303,47 @@ if(chMore){
     const st=typeof navParse==="function"?navParse(location.hash):null;
     return st&&st.r?base+"#r="+encodeURIComponent(st.r):base;
   }
-  // A file or a loopback address opens nowhere else; the author's page is the author view, not what a reader gets.
+  // A file or a loopback address opens nowhere else (the author's page is always one): one short line says so. What to send instead is the downloads below.
   function placeNote(){
     const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||/\\.localhost$/.test(h)||h==="[::1]"||h==="::1"||h==="[::]"||h==="::"||h==="0.0.0.0"||/^127\\./.test(h);
-    const au=root.hasAttribute("data-author");
-    const t=au?"This opens the author page and only works on this computer. To send a reader link, share the built page.":local?"This link only opens on this computer.":"";
+    const t=local||root.hasAttribute("data-author")?"This link only opens on this computer.":"";
     note.textContent=t;note.hidden=!t;
+  }
+  // A served page (docto start, docto serve) also offers real outputs to send: the page, Markdown and the share zip, made by the server on request.
+  // A built page has no server: its script is told so (render.ts fileOnly), and this never runs there.
+  if(location.protocol==="http:"&&typeof sp.insertBefore==="function"){
+    const dh=document.createElement("p");dh.className="hm-h";dh.textContent="Download";sp.insertBefore(dh,say);
+    [["page","Page"],["markdown","Markdown"],["zip","Folder zip"]].forEach((k)=>{
+      const a=document.createElement("a");a.className="hm-i keep";a.setAttribute("href","/download/"+k[0]);a.setAttribute("download","");a.setAttribute("data-dl",k[0]);a.textContent=k[1];
+      // After the line about the link, so that line reads as Copy link's and not a download's.
+      sp.insertBefore(a,say);
+    });
+    sp.setAttribute("aria-label","Share");
+    // The file is fetched first, so a refusal is said in words here and not left as a failed download. One at a time: set before anything is sent.
+    let dlBusy=false;
+    sp.addEventListener("click",(e)=>{
+      const a=e.target.closest&&e.target.closest("a[data-dl]");if(!a)return;
+      if(typeof fetch!=="function"||typeof URL!=="function"||typeof URL.createObjectURL!=="function")return;
+      e.preventDefault();
+      if(dlBusy)return;
+      dlBusy=true;say.textContent="";
+      const gone="The server is not answering. Start it again, then try once more.";
+      fetch(a.getAttribute("href"),{cache:"no-store"}).then((r)=>{
+        const none="The server answered "+r.status+" with no reason.";
+        if(!r.ok)return r.json().then((j)=>({e:j&&typeof j.error==="string"&&j.error?j.error:none}),()=>({e:none}));
+        const cd=r.headers.get("content-disposition")||"",i=cd.indexOf('filename="'),j=i<0?-1:cd.indexOf('"',i+10);
+        return r.blob().then((b)=>({b:b,name:j>i?cd.slice(i+10,j):""}),()=>({e:gone}));
+      },()=>({e:gone})).then((o)=>{
+        dlBusy=false;
+        if(o.b){
+          const u=URL.createObjectURL(o.b),t=document.createElement("a");
+          // Clicked inside the Share group and marked keep: a click anywhere else, or on a plain item, would close the Menu and take the answer with it.
+          t.className="keep";t.setAttribute("href",u);t.setAttribute("download",o.name);t.hidden=true;sp.appendChild(t);t.click();t.remove();
+          setTimeout(()=>URL.revokeObjectURL(u),10000);
+        }
+        if(chMore.open&&!sp.hidden)say.textContent=o.b?a.textContent+" downloaded":o.e;
+      });
+    });
   }
   sb.addEventListener("click",()=>{const on=sp.hidden;sp.hidden=!on;sb.setAttribute("aria-expanded",String(on));if(on)placeNote();else shareClear();chMore.place();});
   chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");sp.hidden=true;sb.setAttribute("aria-expanded","false");shareClear();
