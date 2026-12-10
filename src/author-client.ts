@@ -1346,7 +1346,7 @@ function auInline(rec){
   ta.value=start;
   const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+nm,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
   const menu=auEl("div",{class:"au-menu"});menu.hidden=true;
-  const del=auEl("button",{type:"button",text:"Delete","aria-label":"Delete "+nm});
+  const del=auEl("button",{type:"button",text:"Delete "+auTypeWord(rec).toLowerCase(),"aria-label":"Delete "+nm});
   menu.append(del);
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
   const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;
@@ -1385,9 +1385,10 @@ function auInline(rec){
     save("blur");
   }
   const menuShut=(back)=>{menu.hidden=true;more.setAttribute("aria-expanded","false");if(back)more.focus();};
-  more.addEventListener("click",()=>{
+  // Opened from the keyboard (a click with no pointer, detail 0), focus goes to Delete; a pointer click leaves focus where it was, so no ring is drawn.
+  more.addEventListener("click",(e)=>{
     const on=menu.hidden;menu.hidden=!on;more.setAttribute("aria-expanded",String(on));
-    if(on)del.focus();
+    if(on&&!(e&&e.detail>0))del.focus();
   });
   del.addEventListener("click",async()=>{
     menuShut(false);

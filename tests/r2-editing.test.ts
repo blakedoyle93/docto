@@ -196,3 +196,21 @@ describe("8. docs match the page; dead pending rules are gone", () => {
     expect(plan).not.toContain("N not signed off");
   });
 });
+
+describe("9. the ... menu's Delete: quiet popover, red words that say what goes, no underline or fill at rest", () => {
+  it("reads 'Delete claim', and a pointer click does not move focus onto it", async () => {
+    const { p } = await open();
+    const a = await edit(p, "c-plain");
+    const more = a.box.querySelector(".au-more")!;
+    await p.press(more, "click", { detail: 1 });
+    const del = a.box.querySelector(".au-menu button")!;
+    expect(del.textContent).toBe("Delete claim");
+    expect(p.document.activeElement).not.toBe(del);
+  });
+  it("no underline at rest; the ring only on keyboard focus", () => {
+    const html = renderDoc(parseDoc(DOC, "d.md").doc, { token: "t", base: "b" });
+    expect(html).toMatch(/\.au-inline \.au-menu button\{[^}]*text-decoration:none/);
+    expect(html).toMatch(/\.au-inline \.au-menu\{[^}]*border:1px solid var\(--hair\)/);
+    expect(html).not.toMatch(/\.au-inline \.au-menu button:hover,\.au-inline \.au-menu button:focus-visible\{[^}]*underline/);
+  });
+});

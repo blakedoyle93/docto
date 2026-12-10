@@ -226,6 +226,26 @@ ITEMS[8] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+ITEMS[9] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `9-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  const body = p.locator('[data-record-id="c-scattered"] > .rbody > .body');
+  await body.scrollIntoViewIfNeeded(); await body.click();
+  await p.locator('[data-record-id="c-scattered"] .au-more').click(); await p.waitForTimeout(150);
+  const del = p.locator('[data-record-id="c-scattered"] .au-menu button');
+  const st = await del.evaluate((e) => { const c = getComputedStyle(e); return { t: e.textContent, deco: c.textDecorationLine, bg: c.backgroundColor, h: e.getBoundingClientRect().height }; });
+  check(`${tag} Delete says what goes, no underline, 44px ${JSON.stringify(st)}`, st.t === "Delete claim" && st.deco === "none" && st.h >= 44);
+  await shot(p, `${tag}-author-menu-click`);
+  await del.hover(); await p.waitForTimeout(100); await shot(p, `${tag}-author-menu-hover`);
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+  const ring = await del.evaluate((e) => getComputedStyle(e).outlineStyle + " " + getComputedStyle(e).outlineWidth);
+  check(`${tag} keyboard focus shows the ring (${ring})`, /solid 2px/.test(ring));
+  await p.mouse.move(0, 0); await shot(p, `${tag}-author-menu-keyboard`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

@@ -36,10 +36,13 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 /* From 1100px the "..." sits in the gap past the measure, so it never covers the end of the first line. */
 @media (min-width:1100px){.au-inline button.au-more{top:-9px;right:-52px}.au-inline .au-menu{top:35px;right:-44px}}
 .au-inline button.au-more:hover,.au-inline button.au-more:focus-visible,.au-inline button.au-more[aria-expanded="true"]{color:var(--ink);background:var(--hair-soft)}
-.au-inline .au-menu{position:absolute;top:30px;right:-6px;z-index:3;display:grid;min-width:140px;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
+/* The "..." menu: a quiet popover (hairline, shadow), its one destructive row in red words that say what goes ("Delete claim"), no underline or fill at rest; hover is a faint red tint, keyboard focus the page's 2px pink ring. */
+.au-inline .au-menu{position:absolute;top:30px;right:-6px;z-index:3;display:grid;min-width:160px;padding:var(--s1) 0;background:var(--paper);border:1px solid var(--hair);border-radius:var(--r);box-shadow:var(--shadow)}
 .au-inline .au-menu[hidden]{display:none}
-.au-inline .au-menu button{min-height:44px;padding:0 14px;border:0;background:none;color:var(--red);text-align:left;font:500 var(--t2)/1 var(--sans);cursor:pointer}
-.au-inline .au-menu button:hover,.au-inline .au-menu button:focus-visible{background:var(--hair-soft);text-decoration:underline;text-underline-offset:.22em}
+.au-inline .au-menu button{min-height:44px;padding:0 var(--s4);border:0;border-radius:0;background:none;color:var(--red);text-align:left;text-decoration:none;font:600 var(--t2)/1 var(--sans);cursor:pointer}
+.au-inline .au-menu button:hover{background:color-mix(in oklch,var(--red) 9%,var(--paper))}
+.au-inline .au-menu button:focus{outline:none}
+.au-inline .au-menu button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px;background:color-mix(in oklch,var(--red) 9%,var(--paper))}
 .au-inline label.au-keep{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--graphite)}
 .au-discard{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--ink);border-radius:var(--r);background:var(--hair-soft)}
 .au-discard p{margin:0;font-weight:700}
