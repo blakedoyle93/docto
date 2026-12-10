@@ -55,7 +55,7 @@ export const DECISION_STATES = ["proposed", "made", "superseded", "rejected"] as
 export type DecisionState = (typeof DECISION_STATES)[number];
 
 /** Decision only: where the decision was taken. */
-export const SOURCE_KINDS = ["slack", "ticket", "notion", "verbal", "meeting", "email"] as const;
+export const SOURCE_KINDS = ["slack", "ticket", "notion", "verbal", "meeting", "email", "github", "doc", "recording"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface DecisionMeta {

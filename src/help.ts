@@ -95,7 +95,7 @@ const FLAG_WORDS: Record<string, string> = {
   owner: "NAME   Who owns the action: plain text, no markup (check warns without one)",
   due: "YYYY-MM-DD   The day the action is due (check warns when it is open and past)",
   priority: "P   must, should or could (check warns without one)",
-  source: "KIND   Where it was decided: slack, ticket, notion, verbal, meeting or email",
+  source: "KIND   Where it was decided: slack, ticket, notion, verbal, meeting, email, github (a PR or review), doc (another doc) or recording (a Loom or call recording)",
   "problem:source": "KIND   Where the words come from: slack, email, meeting, ticket, call or other",
   "impact:source": "TEXT   Where the number comes from (check warns without one)",
   "chart:source": "ID   The record the numbers come from",
@@ -248,7 +248,7 @@ export const COMMANDS: CommandDoc[] = [
   {
     name: "log", group: "Write", summary: "quick-log a decision taken after the doc was written",
     usage: ["log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--id ID] [--dry-run]"],
-    flags: [["--text T | --text-file F", "What was decided (required)"], ["--by NAME", "Who decided (required)"], ["--date YYYY-MM-DD", "When (default today)"], ["--state S", "proposed, made or rejected (default made)"], ["--source KIND", "slack, ticket, notion, verbal, meeting or email (default: the link's kind, else verbal)"], ["--url URL", "An https link to where it was decided"], ["--supersedes ID", "The decision this one replaces"], ["--section S", "Section (default: the superseded decision's, else decisions)"], ["--id ID", "Name the record yourself"], DRY],
+    flags: [["--text T | --text-file F", "What was decided (required)"], ["--by NAME", "Who decided (required)"], ["--date YYYY-MM-DD", "When (default today)"], ["--state S", "proposed, made or rejected (default made)"], ["--source KIND", "slack, ticket, notion, verbal, meeting, email, github, doc or recording (default: the link's kind, else verbal)"], ["--url URL", "An https link to where it was decided"], ["--supersedes ID", "The decision this one replaces"], ["--section S", "Section (default: the superseded decision's, else decisions)"], ["--id ID", "Name the record yourself"], DRY],
     examples: ['log holds.md --text "Hold is 15 minutes from January." --by Dana --source slack --url https://example.slack.com/archives/C1/p1'],
   },
   {
