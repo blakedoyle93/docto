@@ -48,7 +48,7 @@ function stillName(url: string | undefined): string {
 /** The line under a dated still: "Figma frame, captured 9 Dec", and once stale ", 25 days ago" (the words carry the cue). Empty when the figure has neither a day nor a link. */
 export function stillWords(f: Pick<FigureData, "captured" | "url">, age?: { days: number; stale: boolean }): string {
   const name = stillName(f.url);
-  const day = f.captured ? `captured ${shortDate(f.captured)}${age?.stale ? `, ${age.days} days ago` : ""}` : "";
+  const day = f.captured ? `captured ${shortDate(f.captured, true)}${age?.stale ? `, ${age.days} days ago` : ""}` : "";
   const words = [name, day].filter(Boolean).join(", ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

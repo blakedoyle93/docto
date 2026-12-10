@@ -55,9 +55,14 @@ export type ImportResult = { ok: true; source: string; title: string; report: Im
 export function cleanName(name: string): string {
   const base = (name.split("/").pop() ?? name).replace(/\.(md|markdown|mdx|csv)$/i, "");
   const i = base.lastIndexOf(" ");
+  return (notionId(name) ? base.slice(0, i) : base).trim() || "Untitled";
+}
+/** True when a file name ends in a Notion page id (a space and 32 hex digits): the export came from Notion. */
+export function notionId(name: string): boolean {
+  const base = (name.split("/").pop() ?? name).replace(/\.(md|markdown|mdx|csv)$/i, "");
+  const i = base.lastIndexOf(" ");
   const tail = i >= 0 ? base.slice(i + 1) : "";
-  const hex = tail.length === 32 && [...tail].every((c) => (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F"));
-  return (hex ? base.slice(0, i) : base).trim() || "Untitled";
+  return tail.length === 32 && [...tail].every((c) => (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F"));
 }
 
 const clip = (s: string, k: number): string => (s.length > k ? `${s.slice(0, k - 1)}…` : s);
@@ -220,8 +225,13 @@ const KEYS = ["A", "B", "C", "D"];
 
 // ---- the converter ----
 
-interface Line { t: string; /** 1-based line in its page. */ n: number; /** Part of a fenced code block. */ code?: boolean; open?: boolean; close?: boolean; /** Indent of the line that opened the fence. */ ind?: number }
-interface Rec { id: string; type: "note" | "claim" | "problem" | "options" | "figure" | "chart"; section: string; attrs: string; body: string; want: (r: import("./records.js").DocRecord) => boolean; at: string }
+interface Line {
+  t: string; /** 1-based line in its page. */ n: number; /** Part of a fenced code block. */ code?: boolean; open?: boolean; close?: boolean; /** Indent of the line that opened the fence. */ ind?: number;
+  /** A Notion callout (`<aside>`) or toggle (`<details>`) opening or closing on this line. */ mark?: "aside-open" | "aside-close" | "fold-open" | "fold-close";
+  /** The toggle's own line (`<summary>`). */ head?: boolean;
+  /** Embeds dropped from this line, in words ("video demo.mp4"): each leaves a "Not brought in" line where it stood. */ emb?: string[];
+}
+interface Rec { id: string; type: "note" | "claim" | "problem" | "options" | "figure" | "chart" | "action"; section: string; attrs: string; body: string; want: (r: import("./records.js").DocRecord) => boolean; at: string; /** The directive label (`:::note[label]`): a collapsed record's row. */ label?: string }
 interface Pic { alt: string; dest: string; at: string }
 
 const DROP_TAGS = new Set(["script", "style", "iframe", "embed", "object", "video", "audio", "source", "svg", "canvas", "form", "input", "button", "select", "textarea", "noscript"]);
@@ -248,6 +258,50 @@ export function claimLike(text: string): boolean {
   return hit();
 }
 
+/** Notion writes a page's properties as "Key: value" lines under the title. Only these keys are read as properties. */
+const PROPERTY_KEYS = new Set(["created", "created time", "date created", "created by", "last edited", "last edited time", "last edited by", "status", "tags", "owner", "assignee", "date"]);
+/** A property line: [key as written, value], or null. Scans for the first ": " only. */
+export function propertyOf(line: string): [string, string] | null {
+  const t = line.trim();
+  const k = t.indexOf(": ");
+  if (k < 1 || k > 20) return null;
+  const key = t.slice(0, k);
+  return PROPERTY_KEYS.has(key.toLowerCase()) && t.slice(k + 2).trim() ? [key, t.slice(k + 2).trim()] : null;
+}
+/** "December 1, 2026" (with an optional time after it, as Notion writes Created time) or 2026-12-01, as YYYY-MM-DD; null when it is neither. */
+export function dayOf(raw: string): string | null {
+  const s = raw.trim();
+  if (isDateCell(s.slice(0, 10)) && digits(s.slice(0, 4))) return s.slice(0, 10);
+  const comma = s.indexOf(",");
+  if (comma < 0) return null;
+  const head = s.slice(0, comma + 6).trim();
+  if (!isDateCell(head)) return null;
+  const sp = head.indexOf(" ");
+  const m = MONTHS.indexOf(head.slice(0, 3).toLowerCase()) + 1;
+  const d = Number(head.slice(sp + 1, head.indexOf(",")));
+  const y = head.slice(head.indexOf(",") + 1).trim();
+  const day = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const back = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(back.getTime()) || back.toISOString().slice(0, 10) !== day ? null : day;
+}
+/** A Notion status word as the doc's own status (DOC_STATUSES). Anything not done, decided, built or archived is still being worked out. */
+export function statusOf(raw: string): "researching" | "decided" | "built" | "shipped" | "archived" {
+  const s = raw.trim().toLowerCase();
+  if (["done", "complete", "completed", "shipped", "launched", "released", "live"].includes(s)) return "shipped";
+  if (["decided", "approved", "accepted"].includes(s)) return "decided";
+  if (s === "built") return "built";
+  if (s === "archived") return "archived";
+  return "researching";
+}
+/** A Notion to-do item's text after "[ ] " or "[x] ", and whether it is ticked; null when the item is not one. */
+export function taskOf(item: string): { done: boolean; text: string } | null {
+  if (item[0] !== "[" || item[2] !== "]" || (item[3] !== " " && item[3] !== "\t")) return null;
+  const c = item[1];
+  if (c !== " " && c !== "x" && c !== "X") return null;
+  const text = item.slice(4).trim();
+  return text ? { done: c !== " ", text } : null;
+}
+
 export function importDocs(inp: ImportInput): ImportResult {
   const L = IMPORT_LIMITS;
   const counts: Record<string, number> = {};
@@ -255,7 +309,8 @@ export function importDocs(inp: ImportInput): ImportResult {
   const notes: string[] = [];
   const noted = new Map<string, number>();
   /** A note that repeats is written once with a count. */
-  const note = (key: string, text: (c: number) => string) => { const c = (noted.get(key) ?? 0) + 1; noted.set(key, c); if (c === 1) notes.push(key); notesText.set(key, text); };
+  // The text is written at the end, so it reads the page it was noted on, not the last page converted.
+  const note = (key: string, text: (c: number) => string) => { const c = (noted.get(key) ?? 0) + 1; noted.set(key, c); if (c === 1) notes.push(key); const pg = page; notesText.set(key, (k) => { const was = page; page = pg; try { return text(k); } finally { page = was; } }); };
   const notesText = new Map<string, (c: number) => string>();
   const tagCounts = new Map<string, number>();
   const sections: { id: string; title: string }[] = [];
@@ -270,6 +325,15 @@ export function importDocs(inp: ImportInput): ImportResult {
   let overflow: string | null = null;
   let page = "";
   let firstPage = true;
+  /** Toggles the current line sits inside: a record made there is written visibility=collapsed, so the author's fold holds it. */
+  let foldOn = 0;
+  /** Properties read from under the title: they go to the doc's meta row (created:, status:), the rest are named in the report. */
+  let createdDay: string | null = null;
+  let docStatus: ReturnType<typeof statusOf> | null = null;
+  const props: string[] = [];
+  /** True from a first page's h1 title until its first block: only there are "Key: value" lines read as properties. */
+  let propsOpen = false;
+  let embedsSeen: string[] = [];
 
   const total = inp.pages.reduce((a, p) => a + p.text.length, 0) + inp.csvs.reduce((a, p) => a + p.text.length, 0);
   if (total > L.chars) return { ok: false, errors: [`the input is ${n(total)} characters, over the limit of ${n(L.chars)}: nothing written. Import fewer pages, or a part of the folder`] };
@@ -285,7 +349,7 @@ export function importDocs(inp: ImportInput): ImportResult {
   const section = (): string => (cur ??= newSection(implicit)).id;
   const add = (r: Omit<Rec, "id" | "section">): void => {
     if (recs.length >= L.records) { overflow ??= `more than ${n(L.records)} records`; return; }
-    recs.push({ ...r, id: `i-${recs.length + 1}`, section: section() });
+    recs.push({ ...r, attrs: foldOn > 0 ? `${r.attrs} visibility=collapsed` : r.attrs, id: `i-${recs.length + 1}`, section: section() });
   };
   /** Lines of a claim that would open or close a record (a :: start, a code fence in a quote or list) made text. Claims only: never code, titles or attributes. */
   const guard = (text: string, at: string): string => {
@@ -311,6 +375,21 @@ export function importDocs(inp: ImportInput): ImportResult {
       if (plain && !claimLike(p)) { add({ type: "note", attrs: `depth=${depth} notes=1`, body: p, want: (r) => r.type === "note" && r.body.trim() === p && r.tone === undefined && r.extra.notes === "1", at }); bump("notes"); continue; }
       add({ type: "claim", attrs: `depth=${depth} notes=1${extra}`, body: p, want: (r) => r.type === "claim" && r.body.trim() === p, at }); bump("claims");
     }
+  };
+  /** A note the import writes whatever its words: a callout (tone=info), a toggle's own line, or what was not brought in. */
+  const noteRec = (text: string, at: string, key: string, tone?: "info"): void => {
+    for (const part of chunkText(text.trim(), L.recordChars)) {
+      const p = guard(part, at);
+      if (!p.trim()) continue;
+      add({ type: "note", attrs: `depth=detail${tone ? ` tone=${tone}` : ""} notes=1`, body: p, want: (r) => r.type === "note" && r.body.trim() === p.trim() && r.tone === tone, at });
+      bump(key);
+    }
+  };
+  /** One line where something stood that the doc could not take: what it was, why, and the way out. */
+  const notBrought = (what: string, why: string, at: string, image: boolean): void => {
+    // Twenty lines say it; more would be a page of them. The rest are counted in the report.
+    if ((counts["not brought in"] ?? 0) >= 20) { note("nbi-more", (c) => `${c} more images or embeds not brought in with no line on the page (20 lines is the most an import writes)`); return; }
+    noteRec(`Not brought in: ${what} (${why}). ${image ? "Paste it here to add it." : "Open the original for it."}`, at, "not brought in");
   };
   const codeClaim = (lines: string[], at: string): void => {
     let max = 3;
@@ -406,7 +485,7 @@ export function importDocs(inp: ImportInput): ImportResult {
           const start = i;
           i = t.end;
           if (t.keep) { out += s.slice(start, i); }
-          else { countTag(t.name || "comment"); if (t.name === "details" && !t.closing) bump("toggles"); if (t.name === "aside" && !t.closing) bump("callouts"); if (t.name === "br" || t.name === "summary" || t.name === "details" || t.name === "aside" || t.name === "p" || t.name === "div") out += " "; }
+          else { countTag(t.name || "comment"); if (DROP_TAGS.has(t.name) && !t.closing && t.name !== "source") embedsSeen.push(embedWords(s.slice(start, i), t.name)); if (t.name === "details" && !t.closing) bump("toggles"); if (t.name === "aside" && !t.closing) bump("callouts"); if (t.name === "br" || t.name === "summary" || t.name === "details" || t.name === "aside" || t.name === "p" || t.name === "div") out += " "; }
           continue;
         }
       }
@@ -415,6 +494,15 @@ export function importDocs(inp: ImportInput): ImportResult {
     return out;
   };
 
+  /** An embed in words for the page: `video "demo.mp4"`, `embed from example.com/embed`. Bounded scans of one tag. */
+  const embedWords = (tag: string, name: string): string => {
+    const at = tag.toLowerCase().indexOf("src=");
+    let src = at >= 0 ? tag.slice(at + 4, at + 200) : "";
+    if (src[0] === '"' || src[0] === "'") { const q = src[0]; src = src.slice(1); const e = src.indexOf(q); src = e >= 0 ? src.slice(0, e) : src; } else src = src.split(/[ >]/)[0] ?? "";
+    src = attrText(src.replace(/^https?:\/\//i, ""), 60);
+    const kind = name === "video" || name === "audio" ? name : "embed";
+    return src ? (kind === "embed" ? `embed from ${src}` : `${kind} "${src}"`) : kind;
+  };
   /** Text of a piece with image markers resolved: the alt text stays in the text, a figure follows when the file could be used. */
   const settle = (text: string): { text: string; figs: Pic[] } => {
     if (!text.includes(IMG)) return { text, figs: [] };
@@ -430,21 +518,23 @@ export function importDocs(inp: ImportInput): ImportResult {
     }
     return { text: out, figs };
   };
-  const figure = (p: Pic, fromRel: string): boolean => {
+  /** True when the image became a figure, else why not, in words for the page. */
+  const figure = (p: Pic, fromRel: string): true | string => {
     const dest = p.dest;
     const remote = dest.includes("://");
-    if (remote) { note("remote", (c) => `${c} image${c === 1 ? "" : "s"} on the web not copied (nothing is fetched): the alt text stays in the claim`); return false; }
+    if (remote) { note("remote", (c) => `${c} image${c === 1 ? "" : "s"} on the web not copied (nothing is fetched): a "Not brought in" line stands in its place, or the alt text stays in the claim`); return "on the web; nothing is fetched"; }
     let ref = dest;
     try { ref = decodeURIComponent(dest.split("#")[0]?.split("?")[0] ?? dest); } catch { /* keep as written */ }
     const found = inp.image ? inp.image(ref, fromRel) : "no image folder was given";
     if (typeof found === "string") {
       bump("images not imported");
       const k = counts["images not imported"] as number;
-      if (k <= 10) note(`img:${page}:${ref}`, () => `${page}: image "${clip(ref, 80)}" not imported (${found}); the alt text stays`);
+      const pg = page;
+      if (k <= 10) note(`img:${pg}:${ref}`, () => `${pg}: image "${clip(ref, 80)}" not imported (${found}); a "Not brought in" line stands in its place`);
       else note("img:more", () => `${k - 10} more images not imported (the reasons are as above)`);
-      return false;
+      return found;
     }
-    if (!figures.has(found.src) && figures.size >= L.figures) { note("figs", (c) => `${c} image${c === 1 ? "" : "s"} over the limit of ${L.figures} per doc not imported; the alt text stays`); bump("images not imported"); return false; }
+    if (!figures.has(found.src) && figures.size >= L.figures) { note("figs", (c) => `${c} image${c === 1 ? "" : "s"} over the limit of ${L.figures} per doc not imported; a "Not brought in" line stands in its place`); bump("images not imported"); return `over the limit of ${L.figures} images in a doc`; }
     figures.set(found.src, found.src);
     const alt = attrText(p.alt, 300) || `Image from ${attrText(cleanName(page), 80)}`;
     const body = "";
@@ -458,7 +548,7 @@ export function importDocs(inp: ImportInput): ImportResult {
     const t = s.text.trim();
     const lone = s.figs.length === 1 && t === (oneLine(s.figs[0]?.alt ?? "") || "image");
     // A picture on its own line is a figure; when it cannot be, its alt text stays as a claim.
-    if (lone) { if (!figure(s.figs[0] as Pic, fromRel)) claim(t, at, depth, "", plain); return; }
+    if (lone) { const got = figure(s.figs[0] as Pic, fromRel); if (got !== true) notBrought(`image "${attrText(t, 120)}"`, got, at, true); return; }
     claim(t, at, depth, "", plain);
     for (const f of s.figs) figure(f, fromRel);
   };
@@ -480,6 +570,11 @@ export function importDocs(inp: ImportInput): ImportResult {
       const end = src.findIndex((l, i) => i > 0 && (l.trim() === "---" || l.trim() === "...") );
       if (end > 0 && end < 80) { from = end + 1; note(`fm:${p.rel}`, () => `${p.rel}: ${end - 1} frontmatter line${end === 2 ? "" : "s"} left out (properties are not records)`); }
     }
+    /** A toggle's `<summary>` line: its words, the closing tag left out. */
+    const summaryLine = (s: string, from: number, no: number): Line => {
+      const close = s.toLowerCase().indexOf("</summary>", from);
+      return { t: inline((close >= 0 ? s.slice(from, close) : s.slice(from)).trim(), `${p.rel} line ${no}`).trim(), n: no, head: true };
+    };
     // Pass 1: lines. Long ones are cut, fences marked, embeds dropped, tags, images and links settled, and a line that
     // would open or close a record block is made text.
     const ls: Line[] = [];
@@ -524,16 +619,32 @@ export function importDocs(inp: ImportInput): ImportResult {
             if (j < src.length) end = j; else deadTags.add(tag.name);
           }
           bump("embeds dropped");
-          note(`embed:${p.rel}:${tag.name}`, (c) => `${p.rel}: dropped ${c} <${tag.name}> embed${c === 1 ? "" : "s"}${where} (an embed is not text; open the original for it)`);
+          note(`embed:${p.rel}:${tag.name}`, (c) => `${p.rel}: dropped ${c} <${tag.name}> embed${c === 1 ? "" : "s"}${where} (an embed is not text): a "Not brought in" line stands in its place`);
           i = end;
-          ls.push({ t: "", n: no });
+          ls.push({ t: "", n: no, ...(tag.name === "source" ? {} : { emb: [embedWords(trimmed.slice(0, tag.end), tag.name)] }) });
           continue;
         }
+        // A Notion callout or toggle: its opening and closing tags become marks, so the run below can make a toned note or a fold of what sits between.
+        if (tag && (tag.name === "aside" || tag.name === "details")) {
+          const kind = tag.name === "aside" ? "aside" : "fold";
+          ls.push({ t: "", n: no, mark: `${kind}-${tag.closing ? "close" : "open"}` });
+          if (!tag.closing) bump(kind === "aside" ? "callouts" : "toggles");
+          let rest = trimmed.slice(tag.end).trim();
+          const closeTag = `</${tag.name}>`;
+          const closes = !tag.closing && rest.toLowerCase().endsWith(closeTag);
+          if (closes) rest = rest.slice(0, rest.length - closeTag.length).trim();
+          if (rest) { const r2 = tagAt(rest, 0); if (r2 && r2.name === "summary" && !r2.closing) ls.push(summaryLine(rest, r2.end, no)); else ls.push({ t: inline(rest, `${p.rel} line ${no}`).trim(), n: no }); }
+          if (closes) ls.push({ t: "", n: no, mark: `${kind}-close` });
+          continue;
+        }
+        if (tag && tag.name === "summary" && !tag.closing) { ls.push(summaryLine(trimmed, tag.end, no)); continue; }
+        if (tag && tag.name === "summary" && tag.closing && trimmed.length === tag.end) { ls.push({ t: "", n: no }); continue; }
       }
       const at = `${p.rel} line ${no}`;
+      embedsSeen = [];
       let line = trimmed ? t.slice(0, t.length - t.trimStart().length) + inline(t.trimStart(), at).trim() : "";
       if (trimmed && !line.trim()) line = "";
-      ls.push({ t: line, n: no });
+      ls.push({ t: line, n: no, ...(embedsSeen.length ? { emb: embedsSeen } : {}) });
     }
     if (fence) { ls.push({ t: "", n: src.length, code: true, close: true }); note(`unclosed:${p.rel}`, () => `${p.rel}: a code block was never closed and runs to the end of the page`); }
 
@@ -545,13 +656,31 @@ export function importDocs(inp: ImportInput): ImportResult {
       let para: Line[] = [];
       const flush = (): void => {
         if (!para.length) return;
+        // The first block under a first page's title: Notion's properties ("Created: ...", "Status: ...") go to the meta row, not into a record.
+        if (propsOpen && depth === 0 && foldOn === 0 && recs.length === 0) {
+          propsOpen = false;
+          const kv = para.map((l) => propertyOf(l.t));
+          if (kv.every((x) => x !== null)) {
+            for (const [k, v] of kv as [string, string][]) {
+              const key = k.toLowerCase();
+              const shown = `${attrText(k, 20)}: ${attrText(v, 60)}`;
+              if ((key === "created" || key === "created time" || key === "date created") && !createdDay && dayOf(v)) { createdDay = dayOf(v); props.push(`${shown} became the doc's created day`); }
+              else if (key === "status" && !docStatus) { docStatus = statusOf(v); props.push(`${shown} became the doc's status, ${docStatus}`); }
+              else props.push(`${shown} not brought in (a doc has no place for it)`);
+            }
+            para = [];
+            return;
+          }
+        }
+        propsOpen = false;
         text(para.map((l) => l.t.trim()).join(" "), `${p.rel} line ${para[0]?.n}`, p.rel, "detail", true);
         para = [];
       };
       const heading = (level: number, title: string, no: number): void => {
         flush();
         const t = settle(title).text.trim();
-        if (firstPage && level === 1 && !docTitle && !titleFromH1 && !sections.length && !recs.length) { docTitle = t; titleFromH1 = true; cur = null; return; }
+        if (firstPage && level === 1 && !docTitle && !titleFromH1 && !sections.length && !recs.length) { docTitle = t; titleFromH1 = true; propsOpen = true; cur = null; return; }
+        propsOpen = false;
         if (level >= 3) bump("headings below level 2");
         cur = newSection(t);
       };
@@ -560,6 +689,67 @@ export function importDocs(inp: ImportInput): ImportResult {
         if (overflow) return;
         const l = xs[i] as Line;
         const t = l.t;
+        if (l.mark === "aside-open") {
+          // A callout: everything up to its closing tag is one note with a tone (paragraphs kept), its images after it.
+          flush();
+          propsOpen = false;
+          const paras: string[] = [];
+          let cur2: string[] = [];
+          let j = i + 1;
+          for (; j < xs.length && (xs[j] as Line).mark !== "aside-close"; j++) {
+            const x = xs[j] as Line;
+            if (x.mark || x.open || x.close) continue;
+            if (x.t.trim()) cur2.push(x.t.trim()); else if (cur2.length) { paras.push(cur2.join(" ")); cur2 = []; }
+          }
+          if (cur2.length) paras.push(cur2.join(" "));
+          const st = settle(paras.join("\n\n"));
+          if (st.text.trim()) noteRec(st.text, `${p.rel} line ${l.n}`, "callouts as notes", "info");
+          for (const f of st.figs) figure(f, p.rel);
+          i = j + 1;
+          continue;
+        }
+        if (l.mark === "fold-open" && depth < 30) {
+          // A toggle: its line and what it holds are written collapsed, so they sit in the author's fold (one-view rule F1) once approved.
+          flush();
+          propsOpen = false;
+          let deep = 1;
+          let j = i + 1;
+          for (; j < xs.length; j++) { const m = (xs[j] as Line).mark; if (m === "fold-open") deep++; else if (m === "fold-close" && --deep === 0) break; }
+          foldOn++;
+          bump("toggles as folds");
+          const sub = xs.slice(i + 1, j);
+          const headAt = sub.findIndex((x) => x.head);
+          const label = headAt >= 0 ? attrText(settle((sub[headAt] as Line).t).text, 200).replace(/[[\]]/g, (c) => (c === "[" ? "(" : ")")) : "";
+          const rest = sub.filter((_, k) => k !== headAt);
+          const inner = rest.map((x) => x.t).join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+          // The common toggle (a line, then a few paragraphs or a list) is one record: the line is its label, so the closed row reads it and opens to the text.
+          if (label && inner && inner.length <= L.recordChars && !inner.includes(IMG) && !rest.some((x) => x.open || x.code || x.mark || x.emb || x.head)) {
+            const body = guard(inner, `${p.rel} line ${l.n}`);
+            const asClaim = claimLike(body);
+            add({ type: asClaim ? "claim" : "note", attrs: "depth=detail notes=1", body, label, want: (r) => r.type === (asClaim ? "claim" : "note") && r.label === label && r.body.trim() === body.trim(), at: `${p.rel} line ${l.n}` });
+            bump(asClaim ? "claims" : "notes");
+          } else run(sub, depth + 1);
+          foldOn--;
+          i = j + 1;
+          continue;
+        }
+        if (l.mark) { flush(); i++; continue; }
+        if (l.head) {
+          flush();
+          const h = settle(t).text.trim();
+          if (h) noteRec(`**${h.split("*").join("\\*")}**`, `${p.rel} line ${l.n}`, "notes");
+          i++;
+          continue;
+        }
+        if (l.emb) {
+          // A line that held an embed: its own words stay (unless all that is left is a label like "Embedded:"), then one line per embed.
+          flush();
+          const words = t.trim();
+          if (words && !(words.endsWith(":") && words.length <= 40)) text(words, `${p.rel} line ${l.n}`, p.rel, "detail", true);
+          for (const e of l.emb) notBrought(e, "an embed is not text", `${p.rel} line ${l.n}`, false);
+          i++;
+          continue;
+        }
         if (l.open) {
           flush();
           const body: string[] = [];
@@ -673,12 +863,25 @@ export function importDocs(inp: ImportInput): ImportResult {
       const nested = rest.some((x) => x.t.trim() && bulletOf(x.t.trim()) !== null);
       const joined = [first.t, ...dedented.map((x) => x.t)].join("\n");
       const at = `${rel} line ${first.n}`;
+      const task = taskOf(first.t);
+      if (task && !hasCode && joined.length <= L.recordChars) {
+        // A Notion to-do is an action: open, or done when ticked. Nested lines stay in its text.
+        const st = settle([task.text, ...dedented.map((x) => x.t)].join("\n"));
+        const body = guard(st.text.trim(), at);
+        const state = task.done ? "done" : "open";
+        if (body.trim()) {
+          add({ type: "action", attrs: `depth=detail state=${state}`, body, want: (r) => r.type === "action" && r.action?.state === state && r.body.trim() === body.trim(), at });
+          bump("actions");
+          for (const f of st.figs) figure(f, rel);
+          return;
+        }
+      }
       if (!hasCode && depth < 30 && joined.length <= L.recordChars) {
         if (nested) bump("nested bullets kept inside their parent");
         const s = settle(joined);
         const lone = s.figs.length === 1 && s.text.trim() === (oneLine(s.figs[0]?.alt ?? "") || "image");
         const body2 = s.text.trim().replace(/^[ \t]*\n/, "");
-        if (lone) { if (!figure(s.figs[0] as Pic, rel)) claim(body2, at); return; }
+        if (lone) { const got = figure(s.figs[0] as Pic, rel); if (got !== true) notBrought(`image "${attrText(body2, 120)}"`, got, at, true); return; }
         claim(body2, at);
         for (const f of s.figs) figure(f, rel);
         return;
@@ -804,16 +1007,21 @@ export function importDocs(inp: ImportInput): ImportResult {
   if (!made.ok) return { ok: false, errors: made.errors };
   const day = (inp.now ?? new Date()).toISOString().slice(0, 10);
   const from = oneLine(inp.source);
-  const withSource = made.source.replace("\nsections:", `\nsource: ${JSON.stringify(from)}\nsections:`);
+  // Properties found under the title fill the meta row: Notion's Created day and Status.
+  let front = made.source.replace("\nsections:", `${docStatus ? `\nstatus: ${docStatus}` : ""}\nsource: ${JSON.stringify(from)}\nsections:`);
+  if (createdDay) front = front.replace(/\ncreated: \d{4}-\d{2}-\d{2}\n/, `\ncreated: ${createdDay}\n`);
+  const withSource = front;
+  // The page says once, under the title, where the doc came from and when (render.ts importLineHtml reads these two attributes).
+  const notion = [...inp.pages, ...inp.csvs].some((x) => notionId(x.rel)) || notionId(inp.source);
   const srcRec: Rec = {
-    id: SOURCE_ID, type: "claim", section: (sections[0] as { id: string }).id, attrs: "depth=detail visibility=hidden notes=1",
+    id: SOURCE_ID, type: "claim", section: (sections[0] as { id: string }).id, attrs: `depth=detail visibility=hidden notes=1 imported=${day}${notion ? " from=notion" : ""}`,
     body: `Imported from ${from} on ${day} by ${CMD} import. The original file was not changed. Every record from the import is pending review.`, want: () => true, at: "import",
   };
   const all = [srcRec, ...recs];
   const attrOf = (r: Rec) => `id=${r.id} section=${r.section} ${r.attrs} status=pending`;
   const blocks = all.map((r) => {
     if (r.type === "chart") return `:::chart{${attrOf(r)}}\n\`\`\`csv\n${r.body}\n\`\`\`\n:::`;
-    return `:::${r.type}{${attrOf(r)}}${r.body ? `\n${r.body}` : ""}\n:::`;
+    return `:::${r.type}${r.label ? `[${r.label}]` : ""}{${attrOf(r)}}${r.body ? `\n${r.body}` : ""}\n:::`;
   });
   const out = `${withSource.replace(/\s+$/, "")}\n\n${blocks.join("\n\n")}\n`;
   if (out.length > LIMITS.docChars) return { ok: false, errors: ["the import would make a doc over the size limit: nothing written"] };
@@ -835,12 +1043,15 @@ export function importDocs(inp: ImportInput): ImportResult {
   }
 
   // --- the report ---
-  const tagged = [...tagCounts].filter(([k]) => !["details", "summary", "aside", "br"].includes(k)).slice(0, 8).map(([k, c]) => `${k} x${c}`);
+  const tagged = [...tagCounts].filter(([k]) => !["details", "summary", "aside", "br"].includes(k) && !DROP_TAGS.has(k)).slice(0, 8).map(([k, c]) => `${k} x${c}`);
   const lines: string[] = [];
   for (const k of notes) lines.push((notesText.get(k) ?? (() => k))(noted.get(k) ?? 1));
   if (tagged.length) lines.push(`HTML tags removed, their text kept: ${tagged.join(", ")}`);
-  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} kept as plain records with no toggle (notes or claims: the heading line, then what was inside)`);
-  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} kept as plain records with no callout box (notes or claims)`);
+  for (const x of props) lines.push(`Property ${x}`);
+  if (counts["toggles"]) lines.push(`${counts["toggles"]} toggle${counts["toggles"] === 1 ? "" : "s"} became a collapsed record: the toggle's line is its label (the closed row), what was inside is its text. A toggle holding code, images or another toggle is its line in bold, then each block, all collapsed`);
+  if (counts["callouts"]) lines.push(`${counts["callouts"]} callout${counts["callouts"] === 1 ? "" : "s"} became a note with tone=info`);
+  if (counts["actions"]) lines.push(`${counts["actions"]} to-do item${counts["actions"] === 1 ? "" : "s"} became ${counts["actions"] === 1 ? "an action" : "actions"} (open, or done when ticked). None has an owner, so check warns action-no-owner on each until one is set`);
+  if (counts["not brought in"]) lines.push(`${counts["not brought in"]} image${counts["not brought in"] === 1 ? "" : "s"} or embed${counts["not brought in"] === 1 ? "" : "s"} not brought in: a note saying "Not brought in: ..." stands where each was`);
   if (counts["links to pages or files"]) lines.push(`${n(counts["links to pages or files"] as number)} link${counts["links to pages or files"] === 1 ? "" : "s"} to other pages or files in the export kept as text (only http, https and mailto links are written)`);
   if (counts["dividers left out"]) lines.push(`${counts["dividers left out"]} divider line${counts["dividers left out"] === 1 ? "" : "s"} left out`);
   if (counts["headings below level 2"]) lines.push(`${counts["headings below level 2"]} heading${counts["headings below level 2"] === 1 ? "" : "s"} below level 2 became ordinary sections (sections are one flat list)`);
@@ -854,7 +1065,7 @@ export function importDocs(inp: ImportInput): ImportResult {
 export function reportText(r: ImportReport, o: { from: string; out: string; images: number }): string {
   const c = r.counts;
   const part = (k: string, one: string, many = `${one}s`) => (c[k] ? [`${n(c[k] as number)} ${c[k] === 1 ? one : many}`] : []);
-  const mapped = [...part("sections", "section"), ...part("notes", "note"), ...part("claims", "claim"), ...part("problems", "customer-words record", "customer-words records"), ...part("options", "options record"), ...part("charts", "chart"), ...part("figures", "figure"), ...part("code blocks", "code block")];
+  const mapped = [...part("sections", "section"), ...part("notes", "note"), ...part("claims", "claim"), ...part("actions", "action"), ...part("callouts as notes", "toned note"), ...part("problems", "customer-words record", "customer-words records"), ...part("options", "options record"), ...part("charts", "chart"), ...part("figures", "figure"), ...part("code blocks", "code block")];
   const lines = [
     `Imported ${o.from} to ${o.out}`,
     `  Made: ${mapped.join(", ") || "nothing"}`,

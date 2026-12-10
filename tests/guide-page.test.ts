@@ -21,7 +21,8 @@ describe("the interview", () => {
     expect(p.guide().querySelectorAll(".gd-q h4").map((h) => h.textContent)).toEqual(GUIDE_STEPS[0]!.slots.map((s, i) => `${i + 1}. ${s.q}`));
     expect(p.guide().querySelector(".gd-good")!.textContent).toContain("What good looks like");
     expect(p.guide().querySelector(".gd-good")!.textContent).toContain(GUIDE_STEPS[0]!.good);
-    expect(p.guide().querySelector(".gd-kick")!.textContent).toBe("Step 1 of 8");
+    // No "Step 1 of 8" kicker over the heading (r2 item 4): the rail marks the current step.
+    expect(p.guide().querySelector(".gd-kick")).toBeNull();
   });
   it("is not on the page until asked for; the author bar opens it and Reader view leaves it", async () => {
     const p = await openPage(await serveDoc(), { guide: false });
@@ -40,11 +41,11 @@ describe("the interview", () => {
     const gaps = () => p.gd("gaps").querySelectorAll(".gd-gap");
     expect(gaps()).toHaveLength(4);
     expect(gaps()[1]!.textContent).toBe("Not yet researched" + GUIDE_STEPS[0]!.slots[1]!.q);
-    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("0/4 · 4 gaps");
+    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("4 gaps");
     await p.fill(p.field("g-problem-job"), "Buy twelve seats for the team in one checkout.");
     expect(p.chip("g-problem-job")).toBe("Typed, not applied");
     expect(gaps().map((g) => g.getAttribute("data-gap"))).toEqual(["g-problem", "g-problem-steps", "g-problem-cost"]);
-    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("0/4 · 3 gaps");
+    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("3 gaps");
   });
   it("template text is not an answer: it reads as not yet written, counts as a gap and leaves the meter at zero", async () => {
     const tpl = templateDoc("problem", { title: "Seats", now: new Date("2026-12-07T10:00:00Z") });
@@ -58,7 +59,7 @@ describe("the interview", () => {
     // The placeholder is shown as a hint, not as the author's words.
     expect(p.field("g-problem").value).toBe("");
     expect(p.field("g-problem").placeholder).toContain("Replace this with the customer's own words.");
-    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("0/4 · 4 gaps");
+    expect(p.steps()[0]!.querySelector(".gd-sc")!.textContent).toBe("4 gaps");
     expect(p.gd("gaps").querySelectorAll(".gd-gap").map((g) => g.querySelector("b")!.textContent)).toContain("Template text, not yet written");
     // Writing it makes it an answer.
     await p.fill(p.field("g-problem"), "We picked 12 seats and were charged for 1.");
@@ -111,7 +112,7 @@ describe("answers become pending records, one diff and one write a step", () => 
   });
   it("the live preview is the section as the doc's own renderer draws it, with what is typed", async () => {
     const p = await openPage(await serveDoc());
-    expect(p.gd("preview").textContent).toContain("No records in this section yet.");
+    expect(p.gd("preview-note").textContent).toBe("Nothing to preview yet. Preview changes shows it here.");
     await p.fill(p.field("g-problem-job"), "Buy **twelve** seats.");
     const rec = p.gd("preview").querySelector('.rec[data-record-id="g-problem-job"]')!;
     expect(rec.getAttribute("data-type")).toBe("goal");
@@ -230,7 +231,7 @@ describe("nothing typed is lost", () => {
     await p.fill(p.field("g-problem-job"), "Buy twelve seats.");
     expect(p.gd("next").textContent).toBe("Skip");
     await p.gd("next").fire("click");
-    expect(p.guide().querySelector(".gd-kick")!.textContent).toBe("Step 2 of 8");
+    expect(p.steps()[1]!.getAttribute("aria-current")).toBe("step");
     expect(p.gd("back").disabled).toBe(false);
     await p.fill(p.field("g-impact-who"), "EU teams of 8 to 30.");
     await p.gd("back").fire("click");
@@ -241,7 +242,7 @@ describe("nothing typed is lost", () => {
     expect(p.field("g-impact-who").value).toBe("EU teams of 8 to 30.");
     // The tab is reloaded: same session storage, a page built again from the file.
     const again = await openPage(s, { session, guide: false });
-    expect(again.guide().querySelector(".gd-kick")!.textContent).toBe("Step 2 of 8");
+    expect(again.steps()[1]!.getAttribute("aria-current")).toBe("step");
     expect(again.field("g-impact-who").value).toBe("EU teams of 8 to 30.");
     await again.steps()[0]!.fire("click");
     expect(again.field("g-problem-job").value).toBe("Buy twelve seats.");

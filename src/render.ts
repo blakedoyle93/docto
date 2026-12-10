@@ -281,7 +281,8 @@ function demoteHeadings(html: string): string {
 }
 
 /** The types whose label changes what a reader does with the block. Every other type is told by its place and shape. */
-const LABELLED: readonly RecordType[] = ["decision", "risk", "term", "conflict", "action", "assumption", "requirement"];
+// Action, assumption and requirement say their type in their one meta line under the sentence (po-kit-view.ts kitMetaHtml), not in a label row above it (P2, P6).
+const LABELLED: readonly RecordType[] = ["decision", "risk", "term", "conflict"];
 
 /** The visible type label of a record, or "": only on a decision, risk, term or conflict, and never when the section's own title already says it. A proposed decision always says Proposed (that is a state, not a type). */
 function typeLabel(r: DocRecord, proposed: boolean, secTitle: string): string {
@@ -352,7 +353,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     // The statement first, then one meta line under it (P2, P4).
     body = `<div class="body">${bodyHtml()}</div>${decisionMetaHtml(ctx.decisions, r)}`;
   } else if (r.type === "action" || r.type === "assumption" || r.type === "requirement") {
-    body = `${kitMetaHtml(r)}<div class="body">${bodyHtml()}</div>`;
+    // The sentence first, then one 14px line: state shape, type, state, owner, due (P2, P4).
+    body = `<div class="body">${bodyHtml()}</div>${kitMetaHtml(r, ctx.doc.sections.find((x) => x.id === sec)?.title ?? "")}`;
   } else {
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${bodyHtml()}</div>` : `<div class="body">${bodyHtml()}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.

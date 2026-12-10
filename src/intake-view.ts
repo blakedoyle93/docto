@@ -38,7 +38,7 @@ export function problemHtml(r: DocRecord): string {
   const when = p.date ? `<time datetime="${p.date}">${shortDate(p.date, true)}</time>` : "";
   const open = p.questions.filter((q) => !q.done).length;
   const ask = p.questions.length
-    ? `<div class="pq-ask"><p class="pq-ask-h">Follow-up questions <span class="pq-n">${open ? `${open} open` : "all answered"}</span></p><ul>` +
+    ? `<div class="pq-ask"><p class="pq-ask-h">Follow-up questions <span class="pq-n">· ${open ? `${open} open` : "all answered"}</span></p><ul>` +
       p.questions.map((q) => `<li class="pq-q${q.done ? " pq-done" : ""}"><span class="pq-box" aria-hidden="true"></span><span class="vh">${q.done ? "Answered" : "Open"}: </span>${esc(q.text)}</li>`).join("") +
       `</ul></div>`
     : "";
@@ -50,7 +50,7 @@ export function ringHtml(n: number): string {
   return (
     `<span class="ring" role="img" aria-label="Confidence ${n} of 5">` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-t" cx="12" cy="12" r="9"/><circle class="ring-v" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${n * 20} 100" transform="rotate(-90 12 12)"/></svg>` +
-    `<span class="ring-n" aria-hidden="true">${n}/5</span></span>`
+    `<span class="ring-n" aria-hidden="true">${n} of 5</span></span>`
   );
 }
 
@@ -66,7 +66,8 @@ export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () =>
   const note = r.body ? `<p class="tile-note">${esc(r.body)}</p>` : "";
   return (
     `<div class="tile" role="group" aria-label="${esc(m.who)}"${elAttr("tile")}><p class="tile-w">${esc(m.who)}</p>` +
-    `<p class="tile-v"><b class="tile-n">${num(m.count)}</b>${of}<span class="tile-u">${esc(m.unit)}</span></p>` +
+    // With no total the unit rides the figure's baseline in the "of N" size ("18,460 GBP"), so every tile's second row lines up (P2).
+    `<p class="tile-v"><b class="tile-n">${num(m.count)}</b>${of}<span class="tile-u${of ? "" : " tile-u-in"}">${esc(m.unit)}</span></p>` +
     (bar ? `<p class="tile-share">${bar}</p>` : "") +
     note +
     (src || ring ? `<p class="tile-f">${src}${ring}</p>` : "") +
@@ -176,13 +177,14 @@ export const INTAKE_CSS = `
 .pq-foot b{color:var(--ink);font-weight:700}
 .pq-src{background:var(--paper)}
 .pq-ask{margin-top:var(--s4);padding-top:var(--s3);border-top:1px dashed var(--hair)}
-.rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s3);margin:0 0 var(--s2);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
-.pq-n{color:var(--ink)}
+/* Labels are 14px, sentence case, no tracking (DESIGN.md line 9, P2). */
+.rbody .pq-ask-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) 6px;margin:0 0 var(--s2);font:600 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.pq-n{color:var(--graphite);font-weight:500}
 .pq-q{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;padding:5px 0;font:500 var(--t2)/1.4 var(--sans)}
-.pq-box{width:16px;height:16px;margin-top:2px;border:1.5px solid var(--ink);border-radius:var(--r);background:var(--paper)}
+/* An open question is a 10px ring, the PO kit's unchecked shape: a 16px rounded square read as a tick box nobody could tick (P7). Answered: the ring filled, the words struck. */
+.pq-box{width:10px;height:10px;margin:5px 0 0 3px;box-sizing:border-box;border:1.5px solid var(--ink);border-radius:50%;background:none}
 .pq-done{color:var(--graphite);text-decoration:line-through}
-.pq-done .pq-box{border-color:var(--graphite);background:var(--graphite) linear-gradient(135deg,transparent 0 100%);position:relative}
-.pq-done .pq-box::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--paper);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.pq-done .pq-box{border-color:var(--graphite);background:var(--graphite)}
 `;
 
 export const IMPACT_CSS = `
@@ -203,6 +205,8 @@ export const IMPACT_CSS = `
 .tile-n{font:600 var(--t6)/1 var(--serif);letter-spacing:-.02em;font-variant-numeric:lining-nums tabular-nums}
 .tile-of{color:var(--graphite);font:500 var(--t3)/1.2 var(--sans);font-variant-numeric:lining-nums}
 .tile-u{flex:1 1 100%;font:500 var(--t2)/1.3 var(--sans)}
+.tile-u.tile-u-in{flex:0 1 auto;color:var(--graphite);font:500 var(--t3)/1.2 var(--sans)}
+.tiles>.rec .rail{min-width:0;max-width:100%}
 .rbody .tile-share{display:flex;align-items:center;gap:8px}
 .tile-bar{flex:1;height:6px;background:var(--hair);border-radius:var(--round);overflow:hidden}
 .tile-bar>span{display:block;height:100%;min-width:2px;background:var(--k);border-radius:var(--round)}
@@ -214,14 +218,15 @@ export const IMPACT_CSS = `
 .ring svg{width:22px;height:22px;flex:none}
 .ring-t{fill:none;stroke:var(--hair);stroke-width:3}
 .ring-v{fill:none;stroke:var(--k,var(--ink));stroke-width:3;stroke-linecap:butt}
-@media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4) var(--s4)}.tiles>.rec{max-width:none}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
+/* A phone reads tiles one under another (P19): side by side they wrapped their source lines to two words a row. */
+@media (max-width:699px){.tiles{grid-template-columns:minmax(0,1fr);gap:var(--s4)}.tiles>.rec{max-width:none}.tile-n{font-size:var(--t5)}}
 `;
 
 export const OPTIONS_CSS = `
 .opts-wrap{border:1px solid var(--hair);border-radius:var(--r);overflow-x:auto}
 .rbody table.opts{display:table;width:100%;border-collapse:collapse;font:500 var(--t2)/1.4 var(--sans)}
 .opts th,.opts td{border:0;border-bottom:1px solid var(--hair);padding:12px 14px;text-align:left;vertical-align:top}
-.opts thead th{padding:9px 14px;background:color-mix(in oklch,var(--ink) 6%,var(--paper));color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.opts thead th{padding:9px 14px;background:color-mix(in oklch,var(--ink) 6%,var(--paper));color:var(--graphite);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap}
 .opts tbody tr:last-child>*{border-bottom:0}
 .opts tbody th{font-weight:400}
 .opt-h{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
@@ -229,7 +234,7 @@ export const OPTIONS_CSS = `
 .opt-t{font:700 var(--t2)/1.4 var(--sans);color:var(--ink)}
 a.opt-t{text-decoration:underline;text-decoration-color:var(--graphite);text-underline-offset:.2em}
 a.opt-t:hover{text-decoration-color:var(--ink)}
-.opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.opt-chip{display:inline-flex;align-items:center;min-height:22px;margin:8px 0 0 34px;padding:2px 9px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.2 var(--sans);white-space:nowrap}
 .opt-chosen{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
 .opt-on>th{box-shadow:inset 4px 0 0 var(--k-evidence)}
 .opt-on .opt-k{border-color:var(--k-evidence);background:var(--k-evidence);color:var(--paper)}
@@ -242,7 +247,7 @@ a.opt-t:hover{text-decoration-color:var(--ink)}
 .opts tbody th,.opts td{border:0;padding:3px 12px;background:none}
 .opts tbody th{width:auto;padding-bottom:8px}
 .opts td[data-h]{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}
-.opts td[data-h]::before{content:attr(data-h);padding-top:2px;color:var(--graphite);font:700 var(--t1)/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;overflow-wrap:anywhere}
+.opts td[data-h]::before{content:attr(data-h);color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
 .opt-on>*{background:none}.opt-on>th{box-shadow:none}
 .opts tr.opt-on{box-shadow:inset 4px 0 0 var(--k-evidence)}
 }
@@ -274,5 +279,11 @@ a.fig-src:hover{color:var(--ink);text-decoration-color:currentColor}
 .fig-missing{display:flex;flex-direction:column;gap:4px;padding:18px 16px;border:1px dashed var(--graphite);border-radius:var(--r);color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .fig-missing b{color:var(--ink);font-weight:700}
 .fig-why{overflow-wrap:anywhere}
+/* Dark: a white-ground image is dimmed so it is not the brightest thing on the page (P20); hover or focus inside it shows it at full brightness. DESIGN.md, Figure. */
+[data-theme="dark"] .fig-img img{filter:brightness(.85)}
+@media (prefers-color-scheme:dark){:root:not([data-theme]) .fig-img img{filter:brightness(.85)}}
+.fig-img:hover img,.fig-img:focus-within img{filter:none}
+/* A phone: the pin is a 16px dot (it covered what it pointed at at 26px); the hit area stays 44px. */
+@media (max-width:699px){.hs{width:16px;height:16px;border-width:1.5px;font-size:10px}.hs::before,.hs-dn::before{inset:-14px}}
 @media print{.hs{box-shadow:none}}
 `;

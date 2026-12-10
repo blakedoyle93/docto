@@ -41,10 +41,10 @@ describe("figure: captured and url are parsed", () => {
 
 describe("figure: the caption line", () => {
   it("names the tool from the link's host", () => {
-    expect(stillWords({ url: "https://www.figma.com/design/x", captured: "2026-12-09" })).toBe("Figma frame, captured 9 Dec");
-    expect(stillWords({ url: "https://www.loom.com/share/x", captured: "2026-12-09" })).toBe("Loom video, captured 9 Dec");
-    expect(stillWords({ url: "https://grafana.example.com/d/1", captured: "2026-12-09" })).toBe("Source, captured 9 Dec");
-    expect(stillWords({ captured: "2026-12-09" })).toBe("Captured 9 Dec");
+    expect(stillWords({ url: "https://www.figma.com/design/x", captured: "2026-12-09" })).toBe("Figma frame, captured 9 Dec 2026");
+    expect(stillWords({ url: "https://www.loom.com/share/x", captured: "2026-12-09" })).toBe("Loom video, captured 9 Dec 2026");
+    expect(stillWords({ url: "https://grafana.example.com/d/1", captured: "2026-12-09" })).toBe("Source, captured 9 Dec 2026");
+    expect(stillWords({ captured: "2026-12-09" })).toBe("Captured 9 Dec 2026");
     expect(stillWords({ url: "https://figma.com/design/x" })).toBe("Figma frame");
     expect(stillWords({ url: "https://notfigma.com/design/x" })).toBe("Source");
     expect(stillWords({})).toBe("");
@@ -53,13 +53,13 @@ describe("figure: the caption line", () => {
     const src = doc('captured=2026-11-01 url="https://www.figma.com/design/abc"', "refs-stale-days: 14\n");
     const { doc: d } = parseDoc(src, FILE);
     const fresh = renderDoc(d, undefined, { today: "2026-11-05" });
-    expect(fresh).toMatch(/<a class="fig-src" href="https:\/\/www\.figma\.com\/design\/abc" target="_blank" rel="noopener noreferrer">Figma frame, captured 1 Nov<\/a>/);
+    expect(fresh).toMatch(/<a class="fig-src" href="https:\/\/www\.figma\.com\/design\/abc" target="_blank" rel="noopener noreferrer">Figma frame, captured 1 Nov 2026<\/a>/);
     const old = renderDoc(d, undefined, { today: "2026-12-10" });
-    expect(old).toMatch(/<a class="fig-src fig-old" [^>]*>Figma frame, captured 1 Nov, 39 days ago<\/a>/);
+    expect(old).toMatch(/<a class="fig-src fig-old" [^>]*>Figma frame, captured 1 Nov 2026, 39 days ago<\/a>/);
   });
   it("without a link the day is plain text", () => {
     const { doc: d } = parseDoc(doc("captured=2026-12-09"), FILE);
-    expect(renderDoc(d, undefined, { today: "2026-12-10" })).toMatch(/<span class="fig-src">Captured 9 Dec<\/span>/);
+    expect(renderDoc(d, undefined, { today: "2026-12-10" })).toMatch(/<span class="fig-src">Captured 9 Dec 2026<\/span>/);
   });
 });
 
