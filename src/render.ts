@@ -847,7 +847,7 @@ a.ref:hover{text-decoration-color:var(--ink)}
 /* Every drop-down draws its own arrow, inset from the edge (the browser's sat against the border). */
 :root select:not([multiple]){appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
 /* The two sides: one 14px graphite line under the finding, each side a link. No boxes, no "vs" (P2). */
-.conflict{margin:var(--s2) 0 0;max-width:var(--measure);color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);overflow-wrap:anywhere}
+.conflict{margin:6px 0 0;max-width:var(--measure);color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);overflow-wrap:anywhere}
 /* Inline so a long side wraps with the line; the 12px block padding keeps a 44px hit area without moving the line (a11y.ts draws .cf-t as a block for the old boxes). */
 .conflict .cf-t{display:inline;padding:12px 0;color:inherit}
 a.cf-t{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
