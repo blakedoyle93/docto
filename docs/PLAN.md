@@ -45,6 +45,10 @@ Optional attribute on any record: `refs="github:acme/app#12 github:acme/app@3f9c
 - `github`: `owner/repo#N` (issue or PR), `owner/repo@sha` (commit), or a `https://github.com/...` URL.
 - `notion`: `https://` URL on notion.so or notion.site.
 - `slack`: `https://` URL on `*.slack.com`. Link only, no fetching.
+- `ticket`: `ticket:<provider>:<KEY>@https://...` with provider `linear`, `jira` or `github-issue` (a PR goes in as `ticket:github-issue:#123@https://github.com/o/r/pull/123`). The chip shows the `ticket-status` a person or agent set; never fetched.
+- `doc`: `doc:other.md#record-id`, a record in another doc of the same folder, drawn as a quoted block (at most 4 per record; `check` stamps and compares it).
+- `link`: any `https://` page (Google Docs, Confluence, Loom, Figma...). The chip is named by host (`linkName` in `src/records.ts`), else the hostname. Link only.
+- `docto refs <doc> --list [--json]` lists every ref, still and citation with when it was last checked; a row is stale exactly when `check` warns `refs-stale` or `figure-stale`.
 - Anything else is a parse error (unknown kind, bad shape, non-https, wrong host). No network calls, ever: refs are links, not synced content.
 - Rendered as click-through chips in the record footer (`target=_blank rel="noopener noreferrer"`). Parsed form: `refs: {kind, target, href}[]`.
 
