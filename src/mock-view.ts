@@ -138,8 +138,14 @@ export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): stri
   );
 }
 
-/** A section that holds a live mock. */
-const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock)`;
+/** The drawn records that need the wide measure: a section holding one of these does not put its mock beside the text. */
+const DRAWN = `:is([data-type="flow"],[data-type="sequence"],[data-type="diagram"],[data-type="chart"],[data-type="schema"])`;
+/**
+ * A section whose live mock goes beside the text: no other drawn record is in it. With a flow, a sequence, a diagram, a
+ * chart or a schema in the section the side panel would hold those to the measure and cut them, so the mock stacks inline
+ * where the author put it and they keep their width (review-CD-critic #3). A second mock still stacks in the prose column.
+ */
+const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock):not(:has(>.rec${DRAWN}:not([hidden])))`;
 
 export const MOCK_CSS = FLOW_CSS + `
 .hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
@@ -324,7 +330,7 @@ function wireMocks(){
       else{const h=Math.min(1200,Math.max(200,Math.ceil(contentH)+2));frame.style.height=h+"px";wrap.style.height=Math.ceil(h*k)+"px";}
     };
     let key="";
-    new ResizeObserver(()=>{mockBar();const n=wrap.clientWidth+"x"+(mockSided(fig)?wrap.clientHeight:0);if(n!==key){key=n;layout();}}).observe(wrap);
+    new ResizeObserver(()=>{mockBar();const n=wrap.clientWidth+"x"+(mockSided(fig)?wrap.clientHeight:0);if(n!==key){key=n;layout();if(fig._presentSync)fig._presentSync();}}).observe(wrap);
     const hideTrace=()=>{
       if(panel.hidden)return;
       const p=body.querySelector(".pb-play");if(p&&p.getAttribute("aria-pressed")==="true")p.click();
@@ -351,7 +357,10 @@ function wireMocks(){
       layout();
     }));
     if(present){
-      present.hidden=!named.has(fig.dataset.mock);
+      // Present is offered only while the mock is beside the text and some text names one of its steps. A mock that stacks
+      // (a narrow window, or a section with other drawn records) has nothing to follow: Present is hidden and off.
+      const sync=()=>{const no=!named.has(fig.dataset.mock)||!mockSided(fig);if(present.hidden!==no)present.hidden=no;if(no&&on){on=false;present.setAttribute("aria-pressed","false");mockPresentSync();}};
+      sync();fig._presentSync=sync;
       present.addEventListener("click",()=>{on=!on;present.setAttribute("aria-pressed",String(on));mockPresentSync();say(on?"Present on: the mock follows the text":"Present off");});
     }
     frame.addEventListener("load",()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});send({k:"show",screen:ids[cur]});layout();});

@@ -82,3 +82,33 @@ describe.skipIf(!canRun)("1. drawn-scroll-cue", () => {
     try { expect(await cueOf(a.page, '[data-record-id="f-review"] .fl')).toBe(""); } finally { await a.ctx.close(); }
   });
 });
+
+describe.skipIf(!canRun)("2. mock-side-release", () => {
+  it("1440: a section with other drawn records stacks its mock inline after them, they take the wide measure, Present is hidden; a mock with only prose stays sticky", async () => {
+    const a = await open("doctopus-research.md", 1440);
+    try {
+      const g = await a.page.evaluate(() => {
+        const o: Record<string, { w: number; top: number; pos: string }> = {};
+        for (const id of ["d-context", "f-ask", "s-ask", "d-sequence", "m-ask"]) {
+          const e = document.querySelector(`[data-record-id="${id}"]`)!, b = e.getBoundingClientRect();
+          o[id] = { w: b.width, top: b.top + scrollY, pos: getComputedStyle(e).position };
+        }
+        const measure = document.querySelector('[data-record-id="d-context"]')!.closest(".doc-section")!.querySelector(".rec:not([data-type]) .body, .rec[data-type='claim'] .body, .rec .body")!.getBoundingClientRect().width;
+        return { o, measure, present: (document.querySelector('[data-record-id="m-ask"] .mock-present') as HTMLElement).hidden, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth };
+      });
+      for (const id of ["d-context", "f-ask", "s-ask", "d-sequence"]) {
+        expect(g.o[id]!.w).toBeGreaterThan(g.measure + 100);
+        expect(g.o[id]!.top).toBeLessThan(g.o["m-ask"]!.top);
+      }
+      expect(g.o["m-ask"]!.pos).not.toBe("sticky");
+      expect(g.present).toBe(true);
+      expect(g.sw).toBeLessThanOrEqual(g.cw);
+    } finally { await a.ctx.close(); }
+
+    const b = await open("why-doctopus.md", 1440);
+    try {
+      expect(await b.page.evaluate(() => getComputedStyle(document.querySelector('[data-record-id="m-ask"]')!).position)).toBe("sticky");
+    } finally { await b.ctx.close(); }
+
+  });
+});
