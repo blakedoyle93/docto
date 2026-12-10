@@ -7,11 +7,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
+import { createHash } from "node:crypto";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { startServer } from "../src/server.js";
 import { parseDoc } from "../src/parse.js";
-import { renderDoc } from "../src/render.js";
+import { DARK_PALETTE, THEME_HEAD_SCRIPT, THEME_KEY, renderDoc } from "../src/render.js";
+import { renderLibrary } from "../src/library-view.js";
+import { collectLibrary } from "../src/library.js";
+import { startPageHtml } from "../src/start-page.js";
 import { guidedDoc } from "../src/guide.js";
 import { writeWithUndo } from "../src/undo.js";
 import { CALM_SRC } from "./calm-fixture.js";
@@ -181,6 +185,127 @@ describe.skipIf(!canRun)("item 5: the grouped Menu in Chrome", () => {
         await expect.poll(() => second.page.locator("#mi-guide").isVisible()).toBe(true);
         await second.page.screenshot({ path: join(SHOTS, `5-menu-guided-${w}-light.png`) });
       } finally { await second.ctx.close(); }
+    }, 60_000);
+  }
+});
+
+const DARK_PAPER = "rgb(17, 24, 53)", LIGHT_PAPER = "rgb(251, 251, 250)";
+const sha = (s: string) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
+const libraryHtml = () => renderLibrary(collectLibrary(tmp(), { now: new Date("2026-12-11T10:00:00Z") }));
+
+describe("item 6: the theme follows the system until the reader picks", () => {
+  const pages: [string, () => string][] = [
+    ["a doc page", () => html(CALM_SRC, false)],
+    ["the author's page", () => html(CALM_SRC, true)],
+    ["a built page", () => renderDoc(parseDoc(CALM_SRC, "plan.md").doc!, undefined, { standalone: true, simple: true })],
+    ["the library", libraryHtml],
+    ["the start page", () => startPageHtml("ab12")],
+  ];
+  for (const [name, make] of pages) {
+    it(`${name}: the dark palette under prefers-color-scheme while nothing is picked, a head script before the styles, named in the policy`, () => {
+      const page = make();
+      expect(page).toContain(`@media (prefers-color-scheme:dark){:root:not([data-theme]){${DARK_PALETTE}}}`);
+      const at = page.indexOf(`<script>${THEME_HEAD_SCRIPT}</script>`);
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(page.indexOf("<style>"));
+      expect(at).toBeLessThan(page.indexOf("</head>"));
+      const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(page)![1]!;
+      expect(policy).toContain(sha(THEME_HEAD_SCRIPT));
+      expect(policy).not.toContain("unsafe-inline' 'sha");
+      expect(page).not.toContain("Light by default");
+    });
+  }
+
+  it("one storage key, read in a try; the head script holds nothing a doc could write", () => {
+    expect(THEME_KEY).toBe("docto-theme");
+    expect(THEME_HEAD_SCRIPT).toContain(`try{t=localStorage.getItem("docto-theme");}catch(e){}`);
+    expect(THEME_HEAD_SCRIPT).not.toMatch(/[<`]/);
+  });
+
+  it("print stays light whatever the theme", () => {
+    expect(html(CALM_SRC, false)).toMatch(/@media print\{[\s\S]*:root:root,:root:root\[data-theme\]\{color-scheme:light/);
+  });
+});
+
+describe.skipIf(!canRun)("item 6: the theme in Chrome", () => {
+  const look = (page: any) => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, paper: getComputedStyle(document.body).backgroundColor, label: (document.getElementById("theme") as HTMLElement).textContent, stored: localStorage.getItem("docto-theme") }));
+  const pick = async (page: any) => {
+    await page.locator("#more-btn").click();
+    await page.locator("#theme").click();
+    if (await page.locator("#more-pop").isVisible()) await page.keyboard.press("Escape");
+  };
+  for (const w of WIDTHS) {
+    it(`${w}px: system dark and no pick paints dark first; Light is picked, kept over a reload; the system no longer moves it`, async () => {
+      const s = await serve(false);
+      // Script off: the stylesheet alone follows the system, so the first paint is dark before any script runs.
+      const { ctx: bare } = await chromeContext(pw, chrome, { viewport: { width: w, height: 844 }, colorScheme: "dark", javaScriptEnabled: false });
+      try {
+        const p0 = await bare.newPage();
+        await p0.goto(`http://127.0.0.1:${s.port}/`);
+        expect(await p0.locator("body").evaluate((b: HTMLElement) => getComputedStyle(b).backgroundColor)).toBe(DARK_PAPER);
+        await p0.screenshot({ path: join(SHOTS, `6-system-dark-no-script-${w}-dark.png`) });
+      } finally { await bare.close(); }
+      const { ctx, page, problems } = await browser(w, "dark");
+      page.setDefaultTimeout(6000);
+      try {
+        // The first paint, before the page's own script has run: the head script has set the theme already.
+        await page.goto(`http://127.0.0.1:${s.port}/`, { waitUntil: "commit" });
+        await page.waitForSelector("body");
+        expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+        await page.waitForLoadState("load");
+        expect(await look(page)).toEqual({ theme: "dark", paper: DARK_PAPER, label: "Light", stored: null });
+        if (w >= 700) await page.mouse.move(4, 600);
+        await page.screenshot({ path: join(SHOTS, `6-system-dark-first-paint-${w}-dark.png`) });
+        await pick(page);
+        expect(await look(page)).toEqual({ theme: "light", paper: LIGHT_PAPER, label: "Dark", stored: "light" });
+        await page.reload();
+        expect(await look(page)).toEqual({ theme: "light", paper: LIGHT_PAPER, label: "Dark", stored: "light" });
+        await page.screenshot({ path: join(SHOTS, `6-picked-light-kept-${w}-light.png`) });
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.emulateMedia({ colorScheme: "dark" });
+        expect((await look(page)).theme).toBe("light");
+        expect(await noSideScroll(page)).toBe(true);
+        expect(problems, problems.join("\n")).toEqual([]);
+      } finally { await ctx.close(); }
+    }, 60_000);
+
+    it(`${w}px: system light and no pick is light and follows the system live; a pick on a built page holds on the library beside it`, async () => {
+      const doc = renderDoc(parseDoc(CALM_SRC, "plan.md").doc!, undefined, { standalone: true, simple: true });
+      const lib = libraryHtml();
+      const p = port();
+      const sv = createServer((q, res) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(q.url === "/index.html" ? lib : doc); });
+      await new Promise<void>((r) => sv.listen(p, "127.0.0.1", () => r()));
+      live.push(sv);
+      const { ctx, page, problems } = await browser(w, "light");
+      page.setDefaultTimeout(6000);
+      try {
+        await page.goto(`http://127.0.0.1:${p}/plan.html`);
+        expect(await look(page)).toEqual({ theme: "light", paper: LIGHT_PAPER, label: "Dark", stored: null });
+        // Nothing picked: the page moves with the system while it is open.
+        await page.emulateMedia({ colorScheme: "dark" });
+        await expect.poll(() => look(page)).toEqual({ theme: "dark", paper: DARK_PAPER, label: "Light", stored: null });
+        await page.emulateMedia({ colorScheme: "light" });
+        await expect.poll(async () => (await look(page)).theme).toBe("light");
+        await page.screenshot({ path: join(SHOTS, `6-system-light-${w}-light.png`) });
+        await pick(page);
+        expect(await look(page)).toEqual({ theme: "dark", paper: DARK_PAPER, label: "Light", stored: "dark" });
+        await page.reload();
+        expect(await look(page)).toEqual({ theme: "dark", paper: DARK_PAPER, label: "Light", stored: "dark" });
+        if (w >= 700) await page.mouse.move(4, 600);
+        await page.screenshot({ path: join(SHOTS, `6-picked-dark-kept-${w}-dark.png`) });
+        // The library built beside it: the same pick, and its own button says so.
+        await page.goto(`http://127.0.0.1:${p}/index.html`);
+        expect(await look(page)).toEqual({ theme: "dark", paper: DARK_PAPER, label: "Light", stored: "dark" });
+        await page.screenshot({ path: join(SHOTS, `6-library-${w}-dark.png`) });
+        await page.locator("#theme").click();
+        expect(await look(page)).toEqual({ theme: "light", paper: LIGHT_PAPER, label: "Dark", stored: "light" });
+        await page.screenshot({ path: join(SHOTS, `6-library-${w}-light.png`) });
+        // Print is light, whatever is picked.
+        await page.locator("#theme").click();
+        await page.emulateMedia({ media: "print" });
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ink").trim())).toBe("#141A38");
+        expect(problems, problems.join("\n")).toEqual([]);
+      } finally { await ctx.close(); }
     }, 60_000);
   }
 });

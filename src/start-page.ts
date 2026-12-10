@@ -14,7 +14,7 @@ import { importDoc } from "./import-fs.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { parseDoc } from "./parse.js";
 import { plainMsg } from "./records.js";
-import { DARK_PALETTE, LIGHT_PALETTE, contentPolicy, tidyCss, tidyScript } from "./render.js";
+import { THEME_CSS, THEME_HEAD, THEME_HEAD_SCRIPT, THEME_JS, contentPolicy, tidyCss, tidyScript } from "./render.js";
 import { BIND_HOST, isLocalHost, startServer } from "./server.js";
 
 /** The meta tag that carries the page's token (sent back in the author header on every POST). */
@@ -47,9 +47,7 @@ const START_CSS = `
 :root{--t1:12px;--t2:14px;--t3:17px;--t4:22px;--t5:32px;--t6:40px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--ease:cubic-bezier(.16,1,.3,1);--pad:20px;--measure:58ch}
-:root,[data-theme="light"]{${LIGHT_PALETTE}}
-[data-theme="dark"]{${DARK_PALETTE}}
-*,*::before,*::after{box-sizing:border-box}
+${THEME_CSS}*,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.6 var(--serif);overflow-wrap:anywhere}
 ::selection{background:var(--brand-tint);color:var(--ink)}
@@ -92,11 +90,12 @@ button,input{font:inherit;color:inherit}
 /** The page's script. Holds no backtick, so tidyScript can trim it. */
 const START_SCRIPT = `
 const root=document.documentElement,$=(id)=>document.getElementById(id);
-// Light by default, whatever the system says: dark is the person's own choice, as on the doc page.
-function isDark(){return root.dataset.theme==="dark";}
+// The theme follows the system until the person picks, as on the doc page; the pick is stored under the same key.
+${THEME_JS}
 const themeBtn=$("theme");
 function syncTheme(){themeBtn.textContent=isDark()?"Light":"Dark";}
-themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();});
+themeBtn.addEventListener("click",()=>{themeToggle();syncTheme();});
+themeFollow(syncTheme);
 syncTheme();
 const token=document.querySelector('meta[name="${START_META}"]').getAttribute("content");
 // One request at a time, for both forms: set before anything is sent, so a second click or Enter does nothing.
@@ -141,7 +140,8 @@ export function startPageHtml(token: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${contentPolicy([script], false)}">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy([THEME_HEAD_SCRIPT, script], false)}">
+${THEME_HEAD}
 <title>Start${TITLE_SUFFIX}</title>
 ${faviconLink()}
 <meta name="${START_META}" content="${token}">

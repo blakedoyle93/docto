@@ -584,6 +584,39 @@ export const DARK_PALETTE = `color-scheme:dark;
 --k-action:var(--brand);--k-assumption:var(--brand);--k-requirement:var(--brand);
 --k-risk:var(--brand);--k-conflict:var(--warn);--k-diagram:var(--brand)`;
 
+/**
+ * The theme, the same on a doc page, a built page, the library and the start page. It follows the system (prefers-color-scheme) until the reader
+ * picks with the Dark/Light button; the pick is kept in localStorage under one key and wins from then on. Print stays light (print.ts).
+ */
+export const THEME_KEY = `${STORAGE_PREFIX}-theme`;
+/** The two palettes. With no data-theme on the root (script off, or before the head script ran) the system setting picks. */
+export const THEME_CSS = `:root,[data-theme="light"]{${LIGHT_PALETTE}}
+[data-theme="dark"]{${DARK_PALETTE}}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){${DARK_PALETTE}}}
+`;
+/**
+ * Runs in the head, before the first paint, so the page never flashes the other theme: the reader's stored pick, else the system's. A classic inline
+ * script; the page's policy names it by hash like every other script (contentPolicy).
+ */
+export const THEME_HEAD_SCRIPT = `(function(){var r=document.documentElement,t=null;try{t=localStorage.getItem("${THEME_KEY}");}catch(e){}if(t!=="dark"&&t!=="light"){t="light";try{if(matchMedia("(prefers-color-scheme: dark)").matches)t="dark";}catch(e){}}r.setAttribute("data-theme",t);})();`;
+export const THEME_HEAD = `<script>${THEME_HEAD_SCRIPT}</script>`;
+/**
+ * For a page script that has `root` (the html element) in scope: isDark() is the theme in effect (the pick, else the system's), themeToggle() is the
+ * reader's pick (stored where storage is allowed, and kept for this page where it is not), themeFollow(fn) redraws when the system changes and the
+ * reader has not picked.
+ */
+export const THEME_JS = `
+const themeMq=typeof matchMedia==="function"?matchMedia("(prefers-color-scheme: dark)"):null;
+let themeChose=false;
+function themePick(){try{const t=localStorage.getItem("${THEME_KEY}");return t==="dark"||t==="light"?t:null;}catch(e){return null;}}
+function isDark(){const t=root.dataset.theme;return t==="dark"||(t!=="light"&&!!themeMq&&themeMq.matches);}
+function themeToggle(){const t=isDark()?"light":"dark";themeChose=true;root.dataset.theme=t;try{localStorage.setItem("${THEME_KEY}",t);}catch(e){}}
+function themeFollow(fn){
+  if(!themeMq||typeof themeMq.addEventListener!=="function")return;
+  themeMq.addEventListener("change",()=>{if(themeChose||themePick()!==null)return;root.dataset.theme=themeMq.matches?"dark":"light";fn();});
+}
+`;
+
 /** Direction D6 marks, last of the page's own rules. Pink rule: decided or proposed (a thin rule beside the decision text; its "Made" or "Proposed" dot is the key). Amber underline: a draft claim or a pending comment mark. Rules, not boxes: no rule over a section (one short brand-pink tick over its heading), hairline over evidence, sources in the margin on a wide screen. */
 export const D6_CSS = `
 a:not(.btn){text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
@@ -610,9 +643,7 @@ const CSS = `
 body{padding-left:var(--lead)}}
 @media (min-width:1280px){:root:has(nav.outline:not([hidden]):not([data-off])){--lead:232px;--rail:clamp(220px,calc((100vw - 232px)*.27),380px)}}
 @media print{:root{--lead:0px!important}body{padding-left:0!important}}
-:root,[data-theme="light"]{${LIGHT_PALETTE}}
-[data-theme="dark"]{${DARK_PALETTE}}
-*,*::before,*::after{box-sizing:border-box}
+${THEME_CSS}*,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.6 var(--serif);font-variant-numeric:oldstyle-nums;overflow-wrap:anywhere}
 ::selection{background:var(--blue-tint);color:var(--ink)}
@@ -1121,8 +1152,8 @@ addEventListener("scroll",spyQueue,{passive:true});addEventListener("resize",spy
 const SCRIPT = `
 const main=document.getElementById("doc");
 const root=document.documentElement;
-// Light by default, whatever the system says: dark is only ever the reader's own choice (the Dark button).
-function isDark(){return root.dataset.theme==="dark";}
+// The theme follows the system until the reader picks with the Dark/Light button; the pick is stored.
+${THEME_JS}
 const jump=document.getElementById("jump");
 
 const jumpList=document.getElementById("jump-list");
@@ -1170,7 +1201,8 @@ ${PAGE_STATE_JS}
 ${FIGURE_JS}${WIRE_JS}${NAV_JS}
 const themeBtns=document.querySelectorAll(".theme-btn");
 function syncTheme(){themeBtns.forEach(b=>{b.textContent=isDark()?"Light":"Dark";});}
-themeBtns.forEach(b=>b.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();mockTheme();}));
+themeBtns.forEach(b=>b.addEventListener("click",()=>{themeToggle();syncTheme();mockTheme();}));
+themeFollow(()=>{syncTheme();mockTheme();});
 /*ASK*//*AUTHOR*/
 syncTheme();
 // Whatever an address does to the page, the rest of the script runs: the comments are read, the page is usable.
@@ -1276,7 +1308,8 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; undo
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${contentPolicy([script, ...frames], !!assets?.standalone)}">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy([THEME_HEAD_SCRIPT, script, ...frames], !!assets?.standalone)}">
+${THEME_HEAD}
 <title>${escapeHtml(doc.title)}${TITLE_SUFFIX}</title>
 ${assets?.standalone ? ROBOTS_META + "\n" : ""}${descriptionMeta(doc) ? descriptionMeta(doc) + "\n" : ""}${ogMeta(doc) ? ogMeta(doc) + "\n" : ""}${faviconLink()}${assets?.docId ? `\n<meta name="${META_DOC}" content="${escapeHtml(assets.docId)}">\n<meta name="${META_DOC_KEY}" content="${escapeHtml(docKeyOf(assets.docId, doc.title))}">\n<meta name="${META_DOC_TITLE}" content="${escapeHtml(doc.title)}">` : ""}
 <style>

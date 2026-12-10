@@ -9,7 +9,7 @@ import type { LibDecision, LibEntry, Library, UpdatedFrom } from "./library.js";
 import { LIB_JS, buildSearchIndex } from "./library-search.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
 import { DECISION_STATES, DOC_STATUSES, REVIEW_LABELS } from "./records.js";
-import { DARK_PALETTE, LIGHT_PALETTE, contentPolicy, escapeHtml, tidyScript } from "./render.js";
+import { LIGHT_PALETTE, THEME_CSS, THEME_HEAD, THEME_HEAD_SCRIPT, THEME_JS, contentPolicy, escapeHtml, tidyScript } from "./render.js";
 import { ROBOTS_META } from "./seo-meta.js";
 
 /** Element id of the search index block. */
@@ -97,9 +97,7 @@ export const LIBRARY_CSS = `
 :root{--t1:13px;--t2:15px;--t3:18px;--t4:21px;--t5:30px;
 --serif:"Newsreader","Iowan Old Style",Georgia,serif;--sans:var(--serif);
 --r:4px;--round:999px;--pad:20px}
-:root,[data-theme="light"]{${LIGHT_PALETTE}}
-[data-theme="dark"]{${DARK_PALETTE}}
-*,*::before,*::after{box-sizing:border-box}
+${THEME_CSS}*,*::before,*::after{box-sizing:border-box}
 html{scrollbar-color:var(--graphite) var(--paper);-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--bar-h,72px) + 8px)}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t3)/1.5 var(--serif);overflow-wrap:anywhere}
 [hidden]{display:none!important}
@@ -238,15 +236,16 @@ a{color:inherit;text-decoration:none}
 export const LIBRARY_SCRIPT = `
 const D=document,$=(id)=>D.getElementById(id);
 const root=D.documentElement;
-// Light by default, whatever the system says.
-function isDark(){return root.dataset.theme==="dark";}
+// The theme follows the system until the reader picks; the pick is stored (the same key as a doc page).
+${THEME_JS}
 // The sticky bar's height, so a result scrolled to with the arrow keys stops below it.
 function barH(){const b=D.querySelector?D.querySelector(".bar"):null;if(b)root.style.setProperty("--bar-h",Math.round(b.getBoundingClientRect().height)+"px");}
 barH();if(typeof addEventListener==="function")addEventListener("resize",barH);
 if(D.fonts&&D.fonts.ready&&typeof D.fonts.ready.then==="function")D.fonts.ready.then(barH);
 const themeBtn=$("theme");
 function syncTheme(){if(themeBtn)themeBtn.textContent=isDark()?"Light":"Dark";}
-if(themeBtn)themeBtn.addEventListener("click",()=>{root.dataset.theme=isDark()?"light":"dark";syncTheme();});
+if(themeBtn)themeBtn.addEventListener("click",()=>{themeToggle();syncTheme();});
+themeFollow(syncTheme);
 syncTheme();
 const q=$("lib-q");
 // A library with no docs has no controls and nothing to run.
@@ -468,7 +467,8 @@ export function renderLibrary(lib: Library): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${contentPolicy([script], true)}">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy([THEME_HEAD_SCRIPT, script], true)}">
+${THEME_HEAD}
 <title>Library${TITLE_SUFFIX}</title>
 ${ROBOTS_META}
 <meta name="description" content="${NAME} library: ${plural(entries.length, "doc")}.">
