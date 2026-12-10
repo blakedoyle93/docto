@@ -352,8 +352,12 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 /* On the trail Proposed is a plain word above the title: 14px sentence case, no box, no tracking (P2). */
 .tr-b>.tr-k-proposed{display:block;margin:0 0 2px;padding:0;border:0;color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
-.chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--ink);border-radius:var(--round);color:var(--ink);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
-.chg:hover{background:var(--hair-soft)}
+/* "Changed 5 Dec": plain 14px graphite words, a link to the trail row, 44px tall to press (P2, P18). */
+.chg{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);letter-spacing:0;text-transform:none;text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em;white-space:nowrap}
+.chg:hover{color:var(--ink);text-decoration-color:var(--ink)}
+/* In a record's label row the link keeps the row's height: its 44px target is drawn by ::after instead (P18). */
+.slug>.chg{min-height:0}
+.slug>.chg::after{inset:-11px 0}
 /* Under the statement: one 14px graphite line, a dot before each item, clipped on the left so a dot never starts a line. A long replaces item wraps on its own. */
 .dec-meta{margin:6px 0 0}
 .dec-meta .tr-meta{gap:2px 18px;margin:-9px -4px;padding:9px 4px;overflow:clip;font-family:var(--serif)}

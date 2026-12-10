@@ -151,10 +151,12 @@ describe("chips on records", () => {
   const eng = renderLens(d, "eng");
   it("puts Changed <date> on the claim a later decision links and on the decision it supersedes", () => {
     const chip = '<a class="chg" href="#trail:d-b" data-goto="trail:d-b" title="A later decision changed this. Open it on the trail.">Changed 5 Dec</a>';
-    expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(eng)![0]).toContain(chip);
+    // r1 item 5: a claim's Changed link is on its source line, under the text; a decision keeps it in its label row.
+    expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(eng)![0]).not.toContain('class="chg"');
+    expect(/id="rec-c1"[\s\S]*?class="src-line[\s\S]*?<\/div>/.exec(eng)![0]).toContain(chip);
     expect(/id="rec-d-a"[\s\S]*?<\/summary>/.exec(eng)![0]).toContain(chip);
     expect(/id="rec-d-b"[\s\S]*?<\/summary>/.exec(eng)![0]).not.toContain('class="chg"');
-    expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(renderLens(d, "po"))![0]).toContain(chip);
+    expect(/id="rec-c1"[\s\S]*?class="src-line[\s\S]*?<\/div>/.exec(renderLens(d, "po"))![0]).toContain(chip);
   });
   it("gives no chip when the deciding decision was rejected or is not since the doc", () => {
     const rej = renderLens(doc(SHARED, BODY.replace("supersedes=d-a}", "supersedes=d-a state=rejected}")), "eng");

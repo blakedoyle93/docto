@@ -178,3 +178,37 @@ describe("item 4: the conflict record puts its finding first", () => {
     expect(cross.querySelector('#rec-c-a .rail a[data-jump="x1"]')).not.toBeNull();
   });
 });
+
+describe("item 5: a claim's confidence and Changed link sit on its source line, in words", () => {
+  const BODY = (attrs = "", ev = true) =>
+    [
+      `:::claim{id=c-low section=s confidence=2 status=approved${attrs}}\nBank approval can take up to 15 minutes.\n:::`,
+      ev ? `:::evidence{id=e1 section=s for=c-low src="Paywell SCA timing guide" status=approved}\nUp to 15 minutes.\n:::` : "",
+      `:::decision{id=d1 section=t date=2026-12-05 decided_by="Priya Rao" source=meeting changes=c-low status=approved}\nRenew by 15.\n:::`,
+    ].join("\n\n");
+  it("the chip, its group and the rest of the line share one wrapper (reader.ts finds the group from the chip's parent)", () => {
+    const rec = author("", BODY()).querySelector("#rec-c-low")!;
+    const wrap = rec.querySelector(".src-wrap")!;
+    expect(wrap.children.map((c) => c.getAttribute("class"))).toEqual(["ev-chip", "src-line src-tail", "evidence"]);
+    expect(text(wrap.querySelector(".src-tail"))).toMatch(/Confidence 2 of 5/);
+  });
+  it("the ring and the Changed link leave the summary row", () => {
+    const sum = author("", BODY()).querySelector("#rec-c-low > summary")!;
+    expect(sum.querySelector(".conf")).toBeNull();
+    expect(sum.querySelector(".chg")).toBeNull();
+  });
+  it("a claim with no source says so on the same line", () => {
+    const rec = author("", BODY("", false)).querySelector("#rec-c-low")!;
+    const line = rec.querySelector("div.src-line")!;
+    expect(text(line.querySelector(".nosrc"))).toBe("No source");
+    expect(line.querySelector(".conf-w")).not.toBeNull();
+    expect(rec.querySelector("summary .nosrc")).toBeNull();
+  });
+  it("Changed is plain graphite words, not an uppercase pill", () => {
+    const css = renderDoc(parse("", BODY()), { token: "t", base: "b" });
+    const rule = css.match(/\n\.chg\{[^}]*\}/)![0];
+    expect(rule).toContain("color:var(--graphite)");
+    expect(rule).toContain("text-transform:none");
+    expect(rule).toContain("border:0");
+  });
+});

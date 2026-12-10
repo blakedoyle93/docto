@@ -357,6 +357,9 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // The ring says something only when it is low (1 or 2 of 5) or the claim is disputed: a row of 4s and 5s is noise.
   const cc = r.type === "claim" && !ctx.simple ? claimConfidence(ctx.doc, r, undefined, ctx.confidence) : undefined;
   const conf = cc && (cc.disputed > 0 || (cc.level >= 1 && cc.level <= 2)) ? confidenceHtml(cc) : "";
+  // A claim's ring and its Changed link sit on its source line, in words (P3, P2): "checkout config · Confidence 2 of 5 · Changed 5 Dec".
+  const chg = changedChip(ctx.decisions, r.id);
+  const lineTail = r.type === "claim" ? `${conf ? `<span class="conf-w">${conf}<span aria-hidden="true">Confidence ${cc!.level} of 5</span></span>` : ""}${chg}` : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
@@ -383,9 +386,13 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const staleWords = oldest ? `, checked ${oldest.days} days ago` : "";
   const nested = () =>
     (nSrc
-      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}"${staleWords ? ` data-stale="${escapeHtml(staleWords)}"` : ""} hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}${staleWords}</span></button>` +
-        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r, ctx)}</div>`
-      : "") +
+      ? `<div class="src-wrap"><button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}"${staleWords ? ` data-stale="${escapeHtml(staleWords)}"` : ""} hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}${staleWords}</span></button>${lineTail ? `<span class="src-line src-tail">${lineTail}</span>` : ""}` +
+        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r, ctx)}</div></div>`
+      : noSource
+        ? `<div class="src-line"><span class="nosrc">No source</span>${lineTail}</div>`
+        : lineTail
+          ? `<div class="src-line">${lineTail}</div>`
+          : "") +
     // What is left out of the chip: for the author only evidence a conflict names, drawn open. A reader sees neither it nor unapproved evidence, only the claim's own pending mark.
     (waitKids.length && ctx.author
       ? `<div class="ev-pending" role="group" aria-label="Evidence in conflict">${waitKids.join("")}</div>`
@@ -414,15 +421,15 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
-  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
-  const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
+  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
+  const marks = marks0;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
-  const quiet = !label && !marks0 && !conf && autoTitle;
+  const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle;
   const head =
     `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
-    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
+    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${r.type === "claim" ? "" : conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
   // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
@@ -732,10 +739,30 @@ body{counter-reset:sec}
 .appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
 .appr-d>summary::-webkit-details-marker{display:none}
 .appr-d>.appr{margin:0 0 var(--s2);padding:0}
-.nosrc{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
-/* A quiet claim that has no source says so: its row is then drawn. */
-.rec.q[open]>summary:has(.nosrc){position:relative;height:auto;min-height:0;margin:0 0 var(--s1);overflow:visible}
-.rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
+/* The source line under a claim: the chip, then its confidence and Changed link in words, one 14px graphite line, a dot between items (P2, P3).
+   The chip, the rest of its line and its group share one wrapper: reader.ts and ask-client.ts find the group from the chip's parent.
+   A dot that would start a wrapped row is clipped (overflow-clip-margin keeps focus rings). The chip carries the dot before the tail on its own end;
+   under 700px the tail takes its own row, without that dot. */
+.src-line{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);overflow:clip;overflow-clip-margin:4px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
+.src-wrap{display:flex;flex-wrap:wrap;align-items:center}
+.src-wrap>.evidence{flex:0 0 100%;min-width:0}
+.src-wrap>.ev-chip{margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1)}
+.src-wrap>.ev-chip:has(+.src-tail)::after{content:"\\00b7" / "";margin-left:2px}
+.src-wrap>.src-tail{margin-left:8px}
+.src-wrap>.ev-chip[hidden]+.src-tail{margin-left:0}
+@media (max-width:699px){
+.src-wrap>.src-tail{flex:0 0 100%;margin-left:0}
+.src-wrap>.ev-chip:has(+.src-tail)::after{content:none}
+}
+.src-line>*{position:relative}
+.src-line>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
+.conf-w{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.src-line .conf{width:16px;height:16px;margin:0;order:0}
+.src-line .conf svg{width:16px;height:16px}
+.src-line .conf-n{display:none}
+.src-line .conf-l{order:0;font:inherit;letter-spacing:0;text-transform:none}
+.src-line .conf-l::before{content:"\\00b7" / "";margin-right:6px}
+.nosrc{white-space:nowrap}
 .rec>summary .status{display:inline-flex}
 .status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}

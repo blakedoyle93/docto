@@ -33,7 +33,8 @@ describe("type labels only where the type changes what you do", () => {
   it("a record with nothing to say above its text is a quiet record", () => {
     const po = lens("po");
     expect(rec(po, "c-none").classList.contains("q")).toBe(true);
-    expect(rec(po, "c-weak").classList.contains("q")).toBe(false);
+    // r1 item 5: a weak claim's ring rides its source line now, so its summary row has nothing to say either.
+    expect(rec(po, "c-weak").classList.contains("q")).toBe(true);
     expect(rec(po, "d-wait").classList.contains("q")).toBe(false);
   });
 });
@@ -152,14 +153,16 @@ describe("the ring and the No source marker", () => {
   it("PO: a strong claim has no ring; a weak one (1 or 2) does; a claim with nothing has none", () => {
     const po = lens("po");
     expect(summary(po, "c-ev").querySelector(".conf")).toBeNull();
-    expect(summary(po, "c-weak").querySelector(".conf")!.getAttribute("data-level")).toBe("1");
+    // r1 item 5: the ring sits on the source line, with its words, not in the summary row.
+    expect(summary(po, "c-weak").querySelector(".conf")).toBeNull();
+    expect(rec(po, "c-weak").querySelector(".src-line .conf")!.getAttribute("data-level")).toBe("1");
     expect(summary(po, "c-none").querySelector(".conf")).toBeNull();
     expect(po.querySelector(".conf-l")).toBeNull();
   });
   it("a disputed claim keeps its ring whatever the number", () => {
     const src = CALM_SRC + `\n:::conflict{id=x1 section=what depth=summary between=c-ev,c-none status=approved}\nThey disagree.\n:::\n`;
     const po = parseHtml(renderLens(parseDoc(src, "c.md").doc, "po"));
-    expect(summary(po, "c-ev").querySelector(".conf")!.classList.contains("conf-disputed")).toBe(true);
+    expect(rec(po, "c-ev").querySelector(".src-line .conf")!.classList.contains("conf-disputed")).toBe(true);
   });
   it("a claim with no evidence says No source, shown in the Engineer lens only", () => {
     expect(summary(lens("eng"), "c-none").querySelector(".nosrc")!.textContent).toBe("No source");
