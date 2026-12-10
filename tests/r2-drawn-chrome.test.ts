@@ -1,0 +1,84 @@
+// Round 2, drawn records (review-CD-critic.md build list 1-7), in real Chrome against the example docs.
+// Skipped, and said so, without Playwright.
+import { describe, it, expect, afterAll } from "vitest";
+import { createRequire } from "node:module";
+import { cpSync, existsSync, mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startServer } from "../src/server.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
+
+const req = createRequire(import.meta.url);
+function loadPlaywright(): any {
+  try { return req("playwright"); } catch { /* fall through */ }
+  try { return req(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "playwright")); } catch { return null; }
+}
+const pw = loadPlaywright();
+const chrome = process.env.DOCTO_CHROME || "";
+const canRun = !!pw && (!chrome || existsSync(chrome));
+if (!canRun) console.log("r2 drawn-record tests skipped: no Playwright");
+
+const servers: { close: () => void }[] = [];
+afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
+
+// The examples are copied, so nothing a page does touches the repo.
+let fx = "";
+const fixtures = () => { if (!fx) { fx = mkdtempSync(join(tmpdir(), "docto-r2drawn-")); cpSync(join(process.cwd(), "examples"), fx, { recursive: true }); } return fx; };
+
+async function open(doc: string, w: number, opts: { scheme?: "light" | "dark"; author?: boolean; h?: number } = {}) {
+  const s = await startServer({ file: join(fixtures(), doc), port: 0, author: !!opts.author });
+  servers.push(s);
+  const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: opts.h ?? 900 }, colorScheme: opts.scheme ?? "light", reducedMotion: "reduce" });
+  const page = await ctx.newPage();
+  const errs: string[] = [];
+  page.on("pageerror", (e: Error) => errs.push(String(e)));
+  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/`, { waitUntil: "load" });
+  await page.waitForTimeout(700);
+  return { ctx, page, errs };
+}
+
+/** "L", "R", "LR" or "": the edges of a frame that show the fade, read from the drawn pseudo-elements, not the attributes. */
+const cueOf = (page: any, sel: string) => page.evaluate((q: string) => {
+  const f = document.querySelector(q)!, c = f.querySelector(":scope>.fl-cue")!;
+  const on = (p: string) => getComputedStyle(c, p).opacity === "1" && parseFloat(getComputedStyle(c, p).width) === 24;
+  return (on("::before") ? "L" : "") + (on("::after") ? "R" : "");
+}, sel);
+
+describe.skipIf(!canRun)("1. drawn-scroll-cue", () => {
+  it("390: a cut drawing fades on each cut edge, the fade goes at the scroll end; schema tables fade right; print has none", async () => {
+    const a = await open("why-doctopus.md", 390);
+    try {
+      const sel = '[data-record-id="f-review"] .fl';
+      const st = await a.page.evaluate((q: string) => { const f = document.querySelector(q)!; return { cls: f.className, sl: f.scrollLeft, max: f.scrollWidth - f.clientWidth }; }, sel);
+      expect(st.cls).toContain("fl-scroll");
+      expect(st.max).toBeGreaterThan(0);
+      const at = (x: number) => a.page.evaluate(([q, v]: [string, number]) => { const f = document.querySelector(q)!; f.scrollLeft = v; }, [sel, x]);
+      await at(st.max / 2); await a.page.waitForTimeout(100);
+      expect(await cueOf(a.page, sel)).toBe("LR");
+      await at(st.max); await a.page.waitForTimeout(100);
+      expect(await cueOf(a.page, sel)).toBe("L");
+      await at(0); await a.page.waitForTimeout(100);
+      expect(await cueOf(a.page, sel)).toBe("R");
+      await a.page.emulateMedia({ media: "print" });
+      expect(await a.page.evaluate((q: string) => getComputedStyle(document.querySelector(q)!.querySelector(".fl-cue")!).display, sel)).toBe("none");
+      expect(a.errs).toEqual([]);
+    } finally { await a.ctx.close(); }
+
+    const b = await open("doctopus-research.md", 390);
+    try { expect(await cueOf(b.page, '[data-record-id="d-context"] .fl')).toContain("R"); } finally { await b.ctx.close(); }
+
+    const c = await open("schema-refunds.md", 390);
+    try {
+      const m = await c.page.evaluate(() => { const r = document.querySelector(".sch-reg[data-mr]") as HTMLElement | null; return r ? getComputedStyle(r).maskImage : ""; });
+      expect(m).toContain("linear-gradient");
+      await c.page.emulateMedia({ media: "print" });
+      expect(await c.page.evaluate(() => getComputedStyle(document.querySelector(".sch-reg")!).maskImage)).toBe("none");
+    } finally { await c.ctx.close(); }
+  });
+
+  it("1440: a drawing that fits its frame has no fade", async () => {
+    const a = await open("why-doctopus.md", 1440);
+    try { expect(await cueOf(a.page, '[data-record-id="f-review"] .fl')).toBe(""); } finally { await a.ctx.close(); }
+  });
+});

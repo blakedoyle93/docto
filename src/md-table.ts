@@ -492,6 +492,12 @@ export const MD_TABLE_CSS = `
 .md-table:not(.sch-reg):not(.sch-erd)[data-ml],.md-table:not(.sch-reg):not(.sch-erd)[data-mr],.cb-scroll[data-ml],.cb-scroll[data-mr]{--mk-l:linear-gradient(#000,#000);--mk-r:linear-gradient(#000,#000);-webkit-mask-image:var(--mk-l),var(--mk-r);mask-image:var(--mk-l),var(--mk-r);-webkit-mask-composite:source-in;mask-composite:intersect}
 .md-table:not(.sch-reg):not(.sch-erd)[data-ml],.cb-scroll[data-ml]{--mk-l:linear-gradient(to right,#000 var(--sl,0px),transparent var(--sl,0px),#000 calc(var(--sl,0px) + 24px))}
 .md-table:not(.sch-reg):not(.sch-erd)[data-mr],.cb-scroll[data-mr]{--mk-r:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+/* A schema region has no sticky first column: its left fade starts at the edge. The ERD keeps its frame's hairline on the cut side (the last px of the mask stays solid). */
+.md-table:is(.sch-reg,.sch-erd):is([data-ml],[data-mr]){--mk-l:linear-gradient(#000,#000);--mk-r:linear-gradient(#000,#000);-webkit-mask-image:var(--mk-l),var(--mk-r);mask-image:var(--mk-l),var(--mk-r);-webkit-mask-composite:source-in;mask-composite:intersect}
+.md-table.sch-reg[data-ml]{--mk-l:linear-gradient(to right,transparent,#000 24px)}
+.md-table.sch-reg[data-mr]{--mk-r:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+.md-table.sch-erd[data-ml]{--mk-l:linear-gradient(to right,#000 1px,transparent 1px,#000 25px)}
+.md-table.sch-erd[data-mr]{--mk-r:linear-gradient(to right,#000 calc(100% - 25px),transparent calc(100% - 1px),#000 calc(100% - 1px))}
 .md-table .ta-c{text-align:center}
 .md-table .ta-r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 .md-table tbody tr:last-child>*{border-bottom:0}

@@ -5,6 +5,7 @@ import type { Sequence, SeqStep } from "./sequence.js";
 import { playbackHtml, sequenceSteps } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_TOOLS } from "./flow-tools.js";
+import { FLOW_CUE } from "./flow-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -116,6 +117,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
   return (
     `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="900" data-min="0.85">` +
     FLOW_TOOLS +
+    FLOW_CUE +
     `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     `${lanes}${body.join("")}${heads}</svg></div>`
