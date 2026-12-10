@@ -141,10 +141,10 @@ function wirePlayback(root){
     if(!fl||!Array.isArray(steps)||!steps.length)return;
     const isSeq=pb.getAttribute("data-pb")==="sequence";
     const nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")],edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];
-    // A flow record's step list is the control itself (flowStepsHtml): a row a step, in the order of the walk, and
-    // no caption strip, arrows or dots. A sequence and a mock trace keep those, with their list beside them.
+    // A flow or sequence record's step list is the control itself (flowStepsHtml, sequenceStepsHtml): a row a step, in
+    // the order of the walk, and no caption strip, arrows or dots. A mock trace keeps those, with its list beside it.
     const list=pb.classList.contains("pb-list");
-    const rows=list?[...pb.querySelectorAll(".fl-steps>li")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    const rows=list?[...pb.querySelectorAll(".fl-steps>li:not(.hop-note)")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
     const btns=list?rows.map(r=>r.querySelector(".fl-step")):[];
     const cap=pb.querySelector(".pb-t"),count=pb.querySelector(".pb-k"),play=pb.querySelector(".pb-play"),prev=pb.querySelector(".pb-prev"),next=pb.querySelector(".pb-next");
     if(!play||(!list&&(!cap||!count||!prev||!next)))return;
@@ -163,22 +163,23 @@ function wirePlayback(root){
         const m=s?edges[s.m]:null;
         edges.forEach((e,k)=>mark(e,e===m,!!seenE[k]));
         nodes.forEach(p=>mark(p,!!m&&(p.getAttribute("data-id")===m.getAttribute("data-from")||p.getAttribute("data-id")===m.getAttribute("data-to")),false));
-        rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.m));
+        if(!list)rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.m));
       }else{
         // The box the step left from stays lit with the ones before it.
         if(s&&s.e!==undefined&&edges[s.e])seenN[edges[s.e].getAttribute("data-from")]=1;
         nodes.forEach(n=>{const id=n.getAttribute("data-id");mark(n,!!s&&id===s.n,!!seenN[id]);});
         edges.forEach((e,k)=>mark(e,!!s&&k===s.e,!!seenE[k]));
-        if(list){
-          // One tab stop for the list: the row being shown, or the first when none is.
-          const stopAt=on?i:0;
-          rows.forEach((r,k)=>{
-            r.classList.toggle("pb-now",k===i);
-            const b=btns[k];if(!b)return;
-            if(k===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");
-            b.setAttribute("tabindex",k===stopAt?"0":"-1");
-          });
-        }else rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
+        if(!list)rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
+      }
+      if(list){
+        // One tab stop for the list: the row being shown, or the first when none is. A row is a step, flow or sequence.
+        const stopAt=on?i:0;
+        rows.forEach((r,k)=>{
+          r.classList.toggle("pb-now",k===i);
+          const b=btns[k];if(!b)return;
+          if(k===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");
+          b.setAttribute("tabindex",k===stopAt?"0":"-1");
+        });
       }
       if(count)count.textContent=on?"Step "+(i+1)+" of "+steps.length:idleCount;
       if(cap)cap.textContent=on?String(s.c):idle;

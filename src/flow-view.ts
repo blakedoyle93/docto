@@ -251,20 +251,21 @@ export const FLOW_CSS = `
 .pb-list .pb-play{min-height:44px;min-width:44px;padding:0;border:0;background:none;color:var(--blue);font:600 var(--t2)/1 var(--sans);text-align:left;cursor:pointer}
 .pb-list .pb-play::before{content:none}
 .pb-list .pb-play:hover{text-decoration:underline;text-underline-offset:3px}
-.flowrec .fl-steps{display:block;margin:0;padding:0;list-style:none}
-.flowrec .fl-steps>li{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-height:44px;padding:0 4px 0 12px;border-top:1px solid var(--hair);color:var(--ink);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;overflow-wrap:anywhere}
-.flowrec .fl-steps>li:hover{background:var(--brand-tint)}
-.flowrec .fl-steps>li.pb-now{font-weight:700;background:none;box-shadow:inset 3px 0 0 var(--brand)}
+:is(.flowrec,.seqrec) .fl-steps{display:block;margin:0;padding:0;list-style:none}
+:is(.flowrec,.seqrec) .fl-steps>li{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-height:44px;padding:0 4px 0 12px;border-top:1px solid var(--hair);color:var(--ink);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;overflow-wrap:anywhere}
+:is(.flowrec,.seqrec) .fl-steps>li:hover{background:var(--brand-tint)}
+:is(.flowrec,.seqrec) .fl-steps>li.pb-now{font-weight:700;background:none;box-shadow:inset 3px 0 0 var(--brand)}
 .fl-step{flex:none;align-self:stretch;min-width:24px;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);font-variant-numeric:lining-nums tabular-nums;text-align:left;cursor:pointer}
 .fl-step:focus-visible{outline-offset:-2px}
 .fl-step-t{flex:1 1 0;min-width:0;padding:8px 0}
-/* A linked box in a row reads as its bold name in the link colour: no box, and it sits in the line like a word, so a wrapped row keeps its line spacing. Its 44px press area is an unseen box over it. */
-.flowrec .fl-steps .hop-link{position:relative;display:inline;min-height:0;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--blue);font:inherit;font-weight:700;text-align:left;cursor:pointer}
-.flowrec .fl-steps .hop-link::after{content:"";position:absolute;left:50%;top:50%;width:100%;min-width:44px;height:44px;translate:-50% -50%}
-.flowrec .fl-steps .hop-link:hover,.flowrec .fl-steps .hop-link:focus-visible{text-decoration:underline;text-underline-offset:3px}
+/* A linked box in a row reads as its bold name in the link colour, underlined: no box, and it sits in the line like a word, so a wrapped row keeps its line spacing. Its 44px press area is an unseen box over it. */
+:is(.flowrec,.seqrec) .fl-steps .hop-link{position:relative;display:inline;min-height:0;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--blue);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+:is(.flowrec,.seqrec) .fl-steps .hop-link::after{content:"";position:absolute;left:50%;top:50%;width:100%;min-width:44px;height:44px;translate:-50% -50%}
+:is(.flowrec,.seqrec) .fl-steps .hop-link{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+:is(.flowrec,.seqrec) .fl-steps .hop-link:hover,:is(.flowrec,.seqrec) .fl-steps .hop-link:focus-visible{text-decoration-thickness:2px}
 @media print{
-.flowrec>.pb-list{display:block}.pb-head{display:none!important}
-.flowrec .fl-steps>li,.flowrec .fl-steps>li.pb-now{min-height:0;font-weight:500;box-shadow:none;background:none}
+.flowrec>.pb-list,.seqrec>.pb-list{display:block}.pb-head{display:none!important}
+:is(.flowrec,.seqrec) .fl-steps>li,:is(.flowrec,.seqrec) .fl-steps>li.pb-now{min-height:0;font-weight:500;box-shadow:none;background:none}
 .fl-step{min-height:0}
 .fl-tools,.fl-off-paper,.fl-cue{display:none!important}
 .fl-paper{margin:0 auto}

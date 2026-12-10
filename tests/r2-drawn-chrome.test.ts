@@ -112,3 +112,51 @@ describe.skipIf(!canRun)("2. mock-side-release", () => {
 
   });
 });
+
+describe.skipIf(!canRun)("3. one-player", () => {
+  const SQ = '[data-record-id="s-ask"]';
+  it("1440: the sequence's step list is its playback: a pressed row lights its message, arrow keys walk the rows; no strip, dots or prev/next", async () => {
+    const a = await open("doctopus-research.md", 1440);
+    try {
+      const shape = await a.page.evaluate((q: string) => { const r = document.querySelector(q)!; return { list: !!r.querySelector(".pb.pb-list[data-pb=sequence]"), old: r.querySelectorAll(".pb-cap,.pb-bar,.pb-dot,.pb-prev,.pb-next,.hops-alt").length }; }, SQ);
+      expect(shape).toEqual({ list: true, old: 0 });
+      await a.page.locator(`${SQ} .fl-step[data-i="2"]`).click();
+      const lit = () => a.page.evaluate((q: string) => { const r = document.querySelector(q)!; return { msg: [...r.querySelectorAll(".sq-msg.pb-now")].map((m) => (m as HTMLElement).dataset.i), cur: (r.querySelector(".fl-step[aria-current=step]") as HTMLElement | null)?.dataset.i }; }, SQ);
+      expect(await lit()).toEqual({ msg: ["2"], cur: "2" });
+      await a.page.keyboard.press("ArrowDown");
+      expect(await lit()).toEqual({ msg: ["3"], cur: "3" });
+      await a.page.keyboard.press("ArrowUp"); await a.page.keyboard.press("ArrowUp");
+      expect(await lit()).toEqual({ msg: ["1"], cur: "1" });
+      expect(a.errs).toEqual([]);
+    } finally { await a.ctx.close(); }
+  });
+
+  it("390: the list shows with no drawing, and no line starts with a colon", async () => {
+    const a = await open("doctopus-research.md", 390);
+    try {
+      const g = await a.page.evaluate((q: string) => {
+        const r = document.querySelector(q)!;
+        const list = r.querySelector(".pb-list") as HTMLElement;
+        // Every colon sits on the line of the text before it.
+        const bad: string[] = [];
+        const walk = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const t = n.textContent ?? "";
+          for (let k = t.indexOf(":"); k >= 0; k = t.indexOf(":", k + 1)) {
+            const rg = document.createRange(); rg.setStart(n, k); rg.setEnd(n, k + 1);
+            const c = rg.getBoundingClientRect();
+            const prev = document.createRange();
+            if (k > 0) { prev.setStart(n, k - 1); prev.setEnd(n, k); } else { const el = n.previousSibling as Element | null; if (!el) continue; prev.selectNode(el); }
+            const pr = prev.getClientRects(); const last = pr[pr.length - 1];
+            if (last && Math.abs(last.top - c.top) > 4) bad.push(t);
+          }
+        }
+        return { drawing: getComputedStyle(r.querySelector(".sq")!).display, rows: list.querySelectorAll(".fl-step").length, shown: list.getBoundingClientRect().height > 0, bad };
+      }, SQ);
+      expect(g.drawing).toBe("none");
+      expect(g.rows).toBeGreaterThan(1);
+      expect(g.shown).toBe(true);
+      expect(g.bad).toEqual([]);
+    } finally { await a.ctx.close(); }
+  });
+});
