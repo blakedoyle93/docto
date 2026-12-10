@@ -8,6 +8,7 @@ import { IMAGE_CSS, imageScript } from "./author-image-client.js";
 import { WALK_CSS, walkScript } from "./walkthrough-client.js";
 import { AGENT_CSS, agentScript } from "./agent-client.js";
 import { SOURCE_KINDS } from "./records.js";
+import { wordDiff } from "./word-diff.js";
 
 export const AUTHOR_CSS = `
 /* The author's own bar is only where a panel opens: its buttons are in the header's Menu (Guided steps, New doc). */
@@ -38,6 +39,10 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-diff{margin:0;padding:8px;border:1px solid var(--hair);border-radius:var(--r);overflow:auto;max-height:240px;font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace;white-space:pre;overflow-wrap:normal}
 .au-diff .add{color:var(--k-evidence)}
 .au-diff .del{color:var(--red)}
+/* A risky edit's preview is the record's own words (P11): removed words struck in graphite, added words underlined, wrapped in the measure. Strike and underline tell them apart without colour. */
+.au-wdiff{margin:var(--s2,8px) 0 0;max-width:var(--measure);white-space:pre-wrap;overflow-wrap:anywhere;font:400 var(--t3)/1.55 var(--serif,inherit);color:var(--ink)}
+.au-wdiff del{color:var(--graphite);text-decoration:line-through;text-decoration-thickness:1px}
+.au-wdiff ins{color:var(--ink);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;background:none}
 .au-err{margin:0;padding:8px;border:1px solid var(--red);border-radius:var(--r);color:var(--red)}
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
@@ -217,6 +222,13 @@ async function auPostNow(op,args,dry,extra){
   j.status=r.status;
   if(!r.ok&&!j.errors)j.errors=[j.error||("Request failed ("+r.status+")")];
   return j;
+}
+${wordDiff.toString()}
+// The preview of a risky edit: the words as they were and will be, in one wrapped paragraph.
+function auWordDiffNode(a,b){
+  const p=auEl("p",{class:"au-wdiff","aria-label":"Change preview"});
+  for(const [k,t] of wordDiff(a,b))p.append(k===0?t:auEl(k<0?"del":"ins",{text:t}));
+  return p;
 }
 function auDiffNode(d){
   const pre=auEl("pre",{class:"au-diff",tabindex:"0","aria-label":"Change preview"});
@@ -1262,7 +1274,8 @@ function auProposer(o){
     const j=await auPost(op,args,true);busy=false;
     if(!j.ok){fail(j);return;}
     pending={op,args};actions.hidden=false;apply.disabled=false;
-    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+    if(o.view)result.replaceChildren(...o.view(j));
+    else result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
     if(focusApply)apply.focus();
   }
   // Resolves true when the change is written (and the page drawn again), false when it is not (the reason is shown in result).
@@ -1308,14 +1321,15 @@ function auInline(rec){
   const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;
   // Focus goes back to the record's row only when the person asked for the save with the keyboard (or pressed Apply); a save caused by clicking elsewhere never takes focus from where they went.
   let wantFocus=false,closed=false,saving=null;
-  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus})});
+  // The preview shows the words that change, not the file: struck old words, underlined new ones.
+  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus}),view:()=>[auEl("p",{class:"au-note",text:approved&&!keep.checked?"Not saved yet. Saving takes its approval off.":"Not saved yet."}),auWordDiffNode(start,ta.value)]});
   const dx=auProposer();
   px.apply.addEventListener("click",()=>{wantFocus=true;});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
   const sum=rec.querySelector(":scope > summary");
   // Focus goes back to the record's body, not its summary row: focusing the summary draws the header row and moves the text under the pointer.
-  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);box.remove();rec.classList.remove("au-editing");if(back)auFocusBody(rec);};
+  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);document.removeEventListener("keydown",pvDoc);box.remove();rec.classList.remove("au-editing");if(back)auFocusBody(rec);};
   const args=()=>{const a={id,key:"text",value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
   const propose=async(focusApply)=>{await px.propose("set",args(),!!focusApply);keepRow.hidden=!(approved&&px.ready());};
   // Resolves true when this editor has nothing left to do (unchanged, or written and drawn), false when it stays open (a preview waits for Apply, or the write was refused).
@@ -1356,7 +1370,24 @@ function auInline(rec){
     if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save("key");}
   });
   // Esc cancels: what was typed is dropped and the record is as the file has it. (Esc with the "..." open only shuts that.)
+  // While a preview waits: Enter applies it, Esc cancels it (the typed words stay in the box). Also when the click that left
+  // the box landed on plain page text (focus on the body), so the keys work without going back into the box.
+  const pvKey=(e)=>{
+    if(closed||!px.ready()||e.isComposing||e.keyCode===229)return false;
+    if(e.key==="Enter"&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();wantFocus=true;px.apply.click();return true;}
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();px.clear();keepRow.hidden=true;ta.focus();return true;}
+    return false;
+  };
+  const pvDoc=(e)=>{
+    if(!box.isConnected){document.removeEventListener("keydown",pvDoc);return;}
+    const a=document.activeElement;
+    if(a&&a!==document.body&&!box.contains(a))return;
+    if(box.contains(e.target))return;
+    pvKey(e);
+  };
+  document.addEventListener("keydown",pvDoc);
   box.addEventListener("keydown",(e)=>{
+    if(pvKey(e))return;
     if(e.key!=="Escape"||e.isComposing||e.keyCode===229)return;
     e.preventDefault();e.stopPropagation();
     if(!menu.hidden){menuShut(true);return;}
