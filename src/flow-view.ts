@@ -333,7 +333,7 @@ export function flowStepsHtml(f: Flow, title: string, elements?: Map<string, Ele
   );
 }
 
-/** A standalone flow record body: drawing, step list (the playback), caption. */
+/** A standalone flow record body: drawing, step list (the playback), caption. The record's title row already says the caption, so the figcaption is kept for a screen reader and the ask script but not shown (said once). */
 export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: Map<string, ElementRef>): string {
   // A left-to-right flow too wide for paper at a readable size also carries a top-to-bottom drawing of itself, which is
   // the one printed (flowPrintOn). Same boxes, arrows and keys. On a screen the drawing as written is always the one shown.
@@ -346,7 +346,7 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
     const L = layoutFlow(down, true, true);
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
-  return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
 }
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */

@@ -101,7 +101,11 @@ function traceHtml(r: DocRecord, t: MockTrace, m: MockData): string {
   return `<template data-trace="${esc(t.id)}"${label ? ` data-title="${esc(label)}"` : ""}>${flowSvg(f, title, "trace-" + t.id)}<p class="mock-payload" aria-hidden="true" hidden></p>${playbackHtml(flowSteps(f), "flow", title)}${flowListHtml(f)}</template>`;
 }
 
-/** A mock, live: the framed app, drawn the same wherever the page is read. */
+/**
+ * A mock, live: the framed app, drawn the same wherever the page is read. Said once: the step list marks the current
+ * step and the title row says the caption, so the live caption and the figcaption are kept for a screen reader (and as
+ * the Skip mock target) but not shown.
+ */
 export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): string {
   const m = r.mock!;
   const nonce = randomBytes(12).toString("base64");
@@ -127,14 +131,14 @@ export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): stri
     `<div class="mock-device"><div class="mock-bezel"><div class="mock-screen">` +
     `<iframe class="mock-frame" sandbox="allow-scripts" title="${cap}. Mock, step ${at + 1} of ${n}: ${esc(labels[at] as string)}" referrerpolicy="no-referrer" srcdoc="${esc(frameDoc(m, nonce))}"></iframe>` +
     `</div></div></div>` +
-    `<p class="mock-live" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
+    `<p class="mock-live vh" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
     `<ol class="mock-steps" aria-label="Steps of this mock">${steps}</ol>` +
     `<div class="mock-trace" role="region" aria-label="What happens when pressed" hidden tabindex="-1">` +
     `<div class="mock-trace-head"><b class="mock-trace-title"></b><button type="button" class="mock-trace-close">Close</button></div>` +
     `<div class="mock-trace-body"></div></div>` +
     m.traces.map((t) => traceHtml(r, t, m)).join("") +
     flatHtml(m) +
-    `<figcaption id="after-${esc(r.id)}">${cap}</figcaption></figure>`
+    `<figcaption class="vh" id="after-${esc(r.id)}">${cap}</figcaption></figure>`
   );
 }
 
@@ -186,6 +190,8 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-frame{display:block;width:100%;height:320px;border:0;background:var(--paper);transform-origin:0 0}
 .mock-live{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s3) 0 0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
 .mock-live b{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
+/* Hidden while the step list shows the current step: it stays the polite live region. */
+.mock-live.vh{min-height:0;margin:0;padding:0}
 .mock-steps{margin:var(--s2) 0 0;padding:0;list-style:none}
 .mock-step{display:flex;align-items:baseline;gap:10px;width:100%;min-height:44px;padding:8px 4px 8px 12px;border:0;border-top:1px solid var(--hair);background:none;color:var(--ink);font:500 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .mock-step[aria-current="step"]{font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}

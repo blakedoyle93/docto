@@ -186,7 +186,7 @@ export function sequenceStepsHtml(seq: Sequence, title: string, elements?: Map<s
 }
 
 export function sequenceRecordHtml(seq: Sequence, caption: string, id = "", elements?: Map<string, ElementRef>): string {
-  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id, elements)}${sequenceStepsHtml(seq, caption, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id, elements)}${sequenceStepsHtml(seq, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
 }
 
 /** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */

@@ -194,3 +194,34 @@ describe.skipIf(!canRun)("4. drawn-labels", () => {
     }
   });
 });
+
+describe.skipIf(!canRun)("5. say-once", () => {
+  it("390: a drawn record's caption is shown once (the title row) and kept for a screen reader and the ask script; Skip mock lands on after-<id>", async () => {
+    const a = await open("doctopus-research.md", 390);
+    try {
+      const g = await a.page.evaluate(() => {
+        const out: Record<string, unknown> = {};
+        for (const id of ["d-context", "f-ask", "s-ask", "m-ask"]) {
+          const r = document.querySelector(`[data-record-id="${id}"]`)!;
+          const fc = r.querySelector(":scope > .rbody > figure > figcaption") as HTMLElement;
+          const title = (r.querySelector(":scope > summary .rtitle") as HTMLElement).innerText.trim();
+          const cs = getComputedStyle(fc), b = fc.getBoundingClientRect();
+          out[id] = { same: fc.textContent!.trim() === title, seen: b.width > 2 && b.height > 2, display: cs.display, hidden: fc.closest("[aria-hidden=true]") !== null };
+        }
+        // The ask script's text for a diagram: the figcaption right under figure.diagram (ask-client.ts domainNodes).
+        out.ask = (document.querySelector('[data-record-id="d-context"] > .rbody > figure.diagram > figcaption') as HTMLElement | null)?.textContent ?? "";
+        const live = document.querySelector('[data-record-id="m-ask"] .mock-live')!;
+        out.live = { polite: live.getAttribute("aria-live"), seen: live.getBoundingClientRect().height > 2 };
+        return out;
+      });
+      for (const id of ["d-context", "f-ask", "s-ask", "m-ask"]) expect(g[id]).toEqual({ same: true, seen: false, display: "block", hidden: false });
+      expect(g.ask).toContain("Records feed lenses");
+      expect(g.live).toEqual({ polite: "polite", seen: false });
+
+      await a.page.locator('[data-record-id="m-ask"] .mock-skip').focus();
+      await a.page.keyboard.press("Enter");
+      await a.page.waitForTimeout(150);
+      expect(await a.page.evaluate(() => ({ hash: location.hash, target: document.querySelector(":target")?.tagName }))).toEqual({ hash: "#after-m-ask", target: "FIGCAPTION" });
+    } finally { await a.ctx.close(); }
+  });
+});
