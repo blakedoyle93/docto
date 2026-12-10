@@ -85,7 +85,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-chip{flex:none;padding:3px 8px;border-radius:999px;font:700 var(--t1)/1.2 var(--sans);background:var(--hair);color:var(--ink)}
 .gd-q[data-state="saved"] .gd-chip{background:color-mix(in oklch,var(--k-evidence) 18%,transparent);color:var(--k-evidence)}
 .gd-q[data-state="gap"] .gd-chip,.gd-q[data-state="template"] .gd-chip,.gd-q[data-state="typed"] .gd-chip,.gd-q[data-state="edited"] .gd-chip{background:var(--amber-soft);color:var(--amber)}
-.gd-q[data-state="gap"],.gd-q[data-state="template"]{border:1px dashed var(--amber);background:repeating-linear-gradient(135deg,var(--amber-soft) 0 12px,transparent 12px 24px)}
+.gd-q[data-state="gap"],.gd-q[data-state="template"]{border:1px dashed var(--amber);background:transparent}
 .gd-hint{color:var(--graphite)}
 .gd label{display:grid;gap:4px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.04em;color:var(--graphite)}
 .gd input[type=text],.gd select,.gd textarea{width:100%;min-width:0;min-height:44px;padding:10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.45 var(--sans);letter-spacing:0}
@@ -111,8 +111,8 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-prev-body .chip{width:auto}
 .gd-prev-body .rtitle{flex:1 1 100%;order:3}
 .gd-prev-body .pulls{display:none}
-.gd-gap{display:grid;gap:2px;margin:8px 0 0;padding:10px 12px;border:1px dashed var(--amber);border-radius:var(--r);background:repeating-linear-gradient(135deg,var(--amber-soft) 0 12px,transparent 12px 24px)}
-.gd-gap b{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--amber)}
+.gd-gap{display:grid;gap:2px;margin:8px 0 0;padding:10px 12px;border:1px dashed var(--amber);border-radius:var(--r);background:transparent}
+.gd-gap b{font:600 var(--t1)/1.3 var(--sans);color:var(--amber)}
 @media (min-width:900px){
 .gd{grid-template-columns:230px minmax(0,1fr) minmax(0,1fr);align-items:start}
 .gd-top{grid-column:1/-1}
