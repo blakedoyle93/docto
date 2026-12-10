@@ -100,7 +100,7 @@ export function guideLeft(g: { steps: readonly { id: string }[]; sections: reado
 
 export const CHROME_CSS = `
 .hm-host{position:relative}
-.hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
+.hm-pop{position:fixed;z-index:10;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-more-pop{width:280px}
 /* The Menu's groups: no heading and no box, one hairline over a group that follows another shown one. */

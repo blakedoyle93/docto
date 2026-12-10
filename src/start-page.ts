@@ -63,7 +63,8 @@ button,input{font:inherit;color:inherit}
 .start h1{font:500 var(--t6)/1.1 var(--serif);letter-spacing:-.015em}
 .lede{margin-top:var(--s2);font:400 var(--t4)/1.4 var(--serif)}
 .st-form{margin-top:var(--s6)}
-.st-form+.st-form{margin-top:var(--s5)}
+.st-form+.st-form{margin-top:var(--s6)}
+#start-import label{font-weight:500;color:var(--graphite)}
 .st-form label{display:block;margin-bottom:var(--s1);font:600 var(--t2)/1.4 var(--sans)}
 .st-row{display:flex;gap:var(--s2);align-items:stretch}
 .st-row input{flex:1 1 auto;min-width:0;min-height:44px;padding:0 var(--s3);border:1px solid var(--ink);border-radius:var(--r);background:var(--surface);color:var(--ink);font:400 var(--t3)/1.3 var(--sans)}
