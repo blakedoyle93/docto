@@ -16,6 +16,10 @@ async function serve(startServer, example, port, author) {
   const file = join(dir, example.split("/").pop());
   if (example.includes("refs-demo")) { cpSync(dirname(root + "/" + example), dir, { recursive: true }); }
   else copyFileSync(root + "/" + example, file);
+  if (example.endsWith("problem-doc.md")) {
+    cpSync(root + "/examples/assets", join(dir, "assets"), { recursive: true });
+    cpSync(root + "/examples/fixtures/problem-doc-reviews", join(dir, "reviews"), { recursive: true });
+  }
   return { server: await startServer({ file, port, author }), file };
 }
 
@@ -130,6 +134,48 @@ ITEMS[4] = async ({ browser, w, h, scheme, A }) => {
   check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
   await ctx.close();
 };
+
+ITEMS[5] = async ({ browser, w, h, scheme, A, R }) => {
+  const tag = `5-${w}-${scheme}`;
+  for (const [port, who] of [[A, "author"], [R, "reader"]]) {
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    const rec = p.locator('[data-record-id="ch-weeks"]');
+    await rec.scrollIntoViewIfNeeded(); await p.waitForTimeout(400);
+    const badge = rec.locator(".el-n").first();
+    check(`${tag} ${who} comment mark is the glyph`, (await badge.locator("svg").count()) === 1 && !/\d/.test(await badge.innerText()));
+    const bg = await badge.evaluate((e) => getComputedStyle(e).backgroundColor);
+    const ink = await p.evaluate(() => getComputedStyle(document.body).color);
+    check(`${tag} ${who} mark is not an ink disc (${bg})`, bg !== ink);
+    if (w === 1440) {
+      const card = rec.locator(".query").first();
+      if (await card.count()) {
+        const cb = await card.boundingBox(); const key = await rec.locator(".ch-key").boundingBox();
+        check(`${tag} ${who} thread sits above the chart's key (${Math.round(cb.y)} < ${Math.round(key.y)})`, cb.y < key.y);
+        const part = await rec.locator('[data-el="4 Nov"]').first().boundingBox();
+        check(`${tag} ${who} thread level with its part (${Math.round(cb.y)} vs ${Math.round(part.y)})`, Math.abs(cb.y - part.y) <= 40);
+      }
+    }
+    const chip = p.locator(".cm-chip");
+    if (who === "author" && await chip.isVisible()) {
+      const lab = await chip.getAttribute("aria-label"), txt = (await chip.innerText()).replace(/\s+/g, " ").trim();
+      check(`${tag} chip "${txt}" name "${lab}" share "open"`, /open/.test(txt) ? /^1 open/.test(lab) : true);
+    }
+    await shot(p, `${tag}-${who}-chart-thread`);
+    // The hover dot on a plain record: outline; at 390 on the source line.
+    const c = p.locator('.rec[data-type="claim"]').first();
+    await c.scrollIntoViewIfNeeded(); await c.locator(":scope > .rbody > .body").hover(); await p.waitForTimeout(300);
+    const dot = p.locator(".el-dot");
+    if (await dot.isVisible()) {
+      const db = await dot.boundingBox(); const body = await c.locator(":scope > .rbody > .body").boundingBox();
+      if (w === 390) { const foot = await c.locator(":scope > .rbody > .src-wrap").boundingBox(); check(`${tag} ${who} dot on the source line (dot ${Math.round(db.y)} foot ${foot && Math.round(foot.y)})`, !!foot && db.y >= foot.y - 8 && db.y <= foot.y + foot.height); }
+      check(`${tag} ${who} dot does not cover the words`, db.x >= body.x + body.width - 2 || db.y >= body.y + body.height - 2 || db.y + db.height <= body.y + 2);
+      await shot(p, `${tag}-${who}-hover-dot`);
+    } else check(`${tag} ${who} hover dot shows`, who === "reader");
+    check(`${tag} ${who} no page errors ` + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+ITEMS[5].fixture = "problem";
 
 (async () => {
   const items = process.argv.slice(2).map(Number);

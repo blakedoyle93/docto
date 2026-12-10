@@ -130,3 +130,24 @@ describe("4. the editor's controls are named by type and first words, not the re
     for (const el of a.box.querySelectorAll("[aria-label]")) expect(el.getAttribute("aria-label")).not.toContain("c-plain");
   });
 });
+
+describe("5. comment marks: outline glyph, count only past one, 'open' in name and label, thread ahead of a chart's key", () => {
+  const html = renderDoc(parseDoc(DOC, "d.md").doc, {});
+  it("the hover dot and the keyboard button are outline marks on the paper, hidden under an open Menu", () => {
+    expect(html).toMatch(/\.el-dot\{position:fixed;[^}]*border:1px solid var\(--hair\);[^}]*background:var\(--paper\);color:var\(--ink\)/);
+    expect(html).toMatch(/\.ask-rec\{[^}]*background:var\(--paper\);color:var\(--ink\)/);
+    expect(html).toContain("body:has(.hm-pop:not([hidden])) .el-dot{display:none}");
+  });
+  it("a part's badge is the comment glyph; the number shows only when there is more than one", () => {
+    expect(html).toContain("if(n>1)b.append(String(n));");
+    expect(html).toMatch(/\.el-n\{[^}]*background:var\(--paper\);color:var\(--ink\)/);
+  });
+  it("every count says 'open': the chip's name, the outline's and Jump's counts, the section picker", () => {
+    for (const gone of ['" need action', '" needs action', '"Nothing needs action', 'need action)"']) expect([gone, html.includes(gone)]).toEqual([gone, false]);
+    expect(html).toContain('c.setAttribute("aria-label",k+" open")');
+  });
+  it("at 390 the whole-record dot sits on the source line; a chart's caption and key give way to the thread", () => {
+    expect(html).toContain(':scope > .rbody > .src-wrap, :scope > .rbody > .rec-foot');
+    expect(html).toContain('n.style.transform=sh?"translateY("');
+  });
+});

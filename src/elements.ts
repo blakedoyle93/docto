@@ -210,12 +210,13 @@ export function tableAttrs(html: string, els: Map<string, ElementRef>): string {
 }
 
 export const ELEMENTS_CSS = `
-.el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);cursor:pointer;box-shadow:var(--shadow)}
+/* The comment mark is an outline glyph on the paper, never a filled ink disc: an ink disc with a number is the chart's annotation (P3), and a filled disc is the brightest thing on a dark page. */
+.el-dot{position:fixed;z-index:8;left:var(--ex,0);top:var(--ey,0);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid var(--hair);border-radius:50%;background:var(--paper);color:var(--ink);cursor:pointer}
 .el-dot::before{content:"";position:absolute;inset:-4px}
 /* While the highlight toolbar is up it carries Comment: the hover dot steps away instead of sitting on the toolbar's corner. */
-body:has(#ask-pop:not([hidden])) .el-dot{display:none}
+body:has(#ask-pop:not([hidden])) .el-dot,body:has(.hm-pop:not([hidden])) .el-dot{display:none}
 .el-dot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
-.el-dot:hover,.el-dot:focus-visible{background:var(--ink)}
+.el-dot:hover,.el-dot:focus-visible{background:var(--hair-soft);border-color:var(--ink)}
 [data-el]{scroll-margin:120px}
 .ch-row[data-el]>button.el-n{right:auto;left:calc(100% + 2px);top:50%;margin-top:-11px}
 @media (max-width:699px){.ch-row[data-el]>button.el-n{left:auto;right:0;top:-4px;margin-top:0}}
@@ -243,17 +244,20 @@ body:has(#ask-pop:not([hidden])) .el-dot{display:none}
 .fl-edge[data-el]:focus-visible,.fl-node[data-el]:focus-visible{outline:none}
 .fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
 .fl-node[data-el]:focus-visible>rect,.fl-node[data-el]:focus-visible>polygon{stroke:var(--blue);stroke-width:3}
-.el-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:2px solid var(--paper);border-radius:var(--round);background:var(--ink);color:var(--paper);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
-button.el-n{position:absolute;right:-6px;top:-10px;z-index:1;border-radius:11px 11px 11px 3px}
+.el-n{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:22px;height:22px;padding:0 3px;border:0;border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
+.el-n svg{width:16px;height:16px;fill:var(--paper);stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+button.el-n{position:absolute;right:-6px;top:-10px;z-index:1}
 .chp-col[data-el]>button.el-n{top:auto;bottom:5px;right:50%;transform:translateX(50%);z-index:4}
 button.el-n::before{content:"";position:absolute;inset:-11px}
 .fig-img>button.el-n{right:auto;top:auto;transform:translate(6px,-28px)}
 .opts th>button.el-n{position:static;margin:0 0 0 8px;vertical-align:middle}
-.el-n.done{background:var(--graphite)}
+.el-n.done{color:var(--graphite)}
 g.el-n{cursor:pointer}
-g.el-n circle{fill:var(--ink);stroke:var(--paper);stroke-width:2}
-g.el-n.done circle{fill:var(--graphite)}
-g.el-n text{fill:var(--paper);font:700 11px var(--sans);pointer-events:none}
+g.el-n circle{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+g.el-n.done circle{stroke:var(--graphite)}
+g.el-n text{fill:var(--ink);font:700 11px var(--sans);pointer-events:none}
+g.el-n path{fill:none;stroke:var(--ink);stroke-width:1.3;stroke-linejoin:round;pointer-events:none}
+g.el-n.done path{stroke:var(--graphite)}
 g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle:not(.el-hit){stroke:var(--blue);stroke-width:3}
 g.el-n circle.el-hit,g.el-n.done circle.el-hit{fill:transparent;stroke:none;pointer-events:all}
 .el-flash{animation:el-flash 1.6s var(--ease)}
@@ -350,6 +354,9 @@ function elPlaceWhole(){
   const hit=(px,py)=>obs.find(b=>px<b.right+4&&px+28>b.left-4&&py<b.bottom+4&&py+28>b.top-4);
   const x0=rb.right-28;
   let px=x0,py=Math.min(Math.max(rb.top-26,barB+4),rb.bottom-28);
+  // Under 700px there is no margin: the dot sits at the right end of the record's source line, never on its words (P18).
+  const foot=w<700&&elAt.querySelectorAll?[...elAt.querySelectorAll(":scope > .rbody > .src-wrap, :scope > .rbody > .rec-foot")].find(f=>f.getBoundingClientRect&&f.getBoundingClientRect().height>0):null,fb=foot?foot.getBoundingClientRect():null;
+  if(fb&&fb.height>0&&fb.top>barB+4&&fb.top<h)py=fb.top+Math.max(0,(fb.height-28)/2);
   for(let i=0;i<16;i++){
     const o=hit(px,py);if(!o)break;
     if(o.left-32>=rb.left){px=o.left-32;}
@@ -621,10 +628,14 @@ function elBadges(list){
       h.setAttribute("class","el-hit");h.setAttribute("cx",t.getAttribute("data-bx"));h.setAttribute("cy",t.getAttribute("data-by"));h.setAttribute("r",String(elHitR(t)));
       c.setAttribute("cx",t.getAttribute("data-bx"));c.setAttribute("cy",t.getAttribute("data-by"));c.setAttribute("r","10");
       x.setAttribute("x",t.getAttribute("data-bx"));x.setAttribute("y",String(Number(t.getAttribute("data-by"))+4));x.setAttribute("text-anchor","middle");
-      x.textContent=String(n);b.append(h,c,x);t.append(b);
+      if(n>1){x.textContent=String(n);b.append(h,c,x);}
+      else{const g=document.createElementNS(SVGNS,"path"),bx=Number(t.getAttribute("data-bx")),by=Number(t.getAttribute("data-by"));g.setAttribute("d","M"+(bx-5)+" "+(by-4.5)+"h10v7h-5.5l-2.5 2v-2h-2z");b.append(h,c,g);}
+      t.append(b);
       return;
     }
-    const b=el("button","el-n"+(g.open?"":" done"),String(n));b.type="button";
+    // The comment glyph, with the count beside it only when there is more than one.
+    const b=el("button","el-n"+(g.open?"":" done"));b.type="button";
+    b.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg>';if(n>1)b.append(String(n));
     b.setAttribute("aria-label",name);b.setAttribute("data-el-thread",g.ids[0]);b.setAttribute("data-el-threads",g.ids.join(" "));
     if(n>1)b.setAttribute("aria-haspopup","menu");
     // A button cannot sit inside a table row or another button: it goes in the row's heading cell, or beside the hotspot.

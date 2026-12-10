@@ -141,7 +141,7 @@ export const ASK_CSS = `
 }
 .rec-foot{display:flex;min-height:0}
 /* The record's keyboard button: the part icon's look (.el-dot), out of sight and out of the pointer's way until it has keyboard focus. The pointer and touch use the page's one .el-dot, placed beside the record (elements.ts, elPlace). */
-.ask-rec{position:absolute;top:4px;right:4px;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;min-height:0;min-width:0;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--ink);color:var(--paper);box-shadow:var(--shadow);cursor:pointer;opacity:0;pointer-events:none}
+.ask-rec{position:absolute;top:4px;right:4px;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;min-height:0;min-width:0;padding:0;border:1px solid var(--hair);border-radius:50%;background:var(--paper);color:var(--ink);cursor:pointer;opacity:0;pointer-events:none}
 .ask-rec::before{content:"";position:absolute;inset:-8px}
 .ask-rec svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .ask-rec:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--blue);outline-offset:2px}
@@ -248,7 +248,7 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .rec[data-type="chart"]>.rbody[data-qside]{grid-template-columns:minmax(0,1fr);margin-right:0}
 .rec[data-type="chart"]>.rbody[data-qside]>.qcol[data-abs="1"]{grid-column:1;justify-self:end;width:var(--rail)}
 }
-@media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol>.query{margin-inline-start:0!important;width:auto!important;max-width:42em}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}}
+@media print{.q-count{display:none!important}.qcol[data-abs="1"]{height:auto}.qcol>.query,.qcol>.q-count{position:static!important}.qcol>.query{margin-inline-start:0!important;width:auto!important;max-width:42em}.qcol[data-many="1"]>.query{display:block!important}.query[data-open="0"]>:not(header){display:block}.q-line{display:none}.rec[data-type="chart"] .chart>:is(figcaption,.ch-key){transform:none!important}}
 .jump li{display:block}
 /* The asks list: a panel of its own under the header, at the right; a sheet from the bottom on a phone. Never inside the header. */
 .asks-btn{white-space:nowrap}
@@ -661,7 +661,7 @@ function asksApplyFilter(){
     else if(!rows.length)t=location.protocol==="http:"?(isAuthor()?"No comments yet.":"No comments yet. Select words in the page and choose Comment to start one."):"No comments on this copy yet. Select words in the page and choose Comment to write one.";
     else if(asksMine&&!me())t="Mine needs your name. It is asked for the first time you write a comment or a reply.";
     else if(asksMine||asksSec)t="Nothing here for "+(asksMine?"you":"this section")+(asksMine&&asksSec?" in this section":"")+". Turn off Mine or pick All sections.";
-    else if(asksFilter==="open")t="Nothing needs action."+(n.fyi?" "+n.fyi+" FYI.":"")+(n.resolved?" "+n.resolved+" resolved.":"");
+    else if(asksFilter==="open")t="Nothing open."+(n.fyi?" "+n.fyi+" FYI.":"")+(n.resolved?" "+n.resolved+" resolved.":"");
     else if(asksFilter==="fyi")t="No FYI comments.";
     else if(asksFilter==="resolved")t="Nothing resolved yet.";
     else t="Nothing here yet.";
@@ -732,7 +732,7 @@ function secDecorate(){
     list.querySelectorAll("a").forEach(a=>{
       a.querySelectorAll(".sec-n").forEach(x=>x.remove());
       const k=secOpen.get((a.getAttribute("href")||"").slice(1));
-      if(k){const c=el("span","sec-n",String(k));c.setAttribute("aria-label",k+" need action");c.title=k+" need action";a.append(c);}
+      if(k){const c=el("span","sec-n",String(k));c.setAttribute("aria-label",k+" open");c.title=k+" open";a.append(c);}
     });
   });
 }
@@ -1815,6 +1815,7 @@ function qLayout(){
       cnt.setAttribute("aria-expanded",String(spread));
     };
     if(!grid){
+      if(body)body.querySelectorAll(":scope > .chart > figcaption, :scope > .chart > .ch-key").forEach(n=>{n.style.transform="";});
       delete col.dataset.abs;
       [...col.children].forEach(c=>{c.style.top="";});
       fold(cards.length>3);
@@ -1825,8 +1826,11 @@ function qLayout(){
     const base=col.getBoundingClientRect().top;
     const rail=body.querySelector(":scope > .rail"),rb=rail?rail.getBoundingClientRect():null;
     let floor=rb&&rb.height>0?rb.bottom-base+6:0;
-    // A chart's own right column (its caption and key) is above the cards.
-    if(body.dataset.qside==="1"&&body.parentElement.getAttribute("data-type")==="chart")body.querySelectorAll(":scope > .chart > figcaption, :scope > .chart > .ch-key").forEach(n=>{const r=n.getBoundingClientRect();if(r.height>0)floor=Math.max(floor,r.bottom-base+6);});
+    // A chart's own right column (its caption and key) gives way to the cards: a thread sits level with the part it is about (P15),
+    // and the caption or key that would meet it moves down under the stack (a transform, so the plot beside it does not move).
+    const chartSide=body.dataset.qside==="1"&&body.parentElement.getAttribute("data-type")==="chart"?[...body.querySelectorAll(":scope > .chart > figcaption, :scope > .chart > .ch-key")]:[];
+    chartSide.forEach(n=>{n.style.transform="";});
+    chartSide.sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);
     const wants=cards.map(c=>({e:c,want:qTargetTop(c,base)}));
     const first=wants.length?Math.min(...wants.map(w=>w.want)):0;
     // Stack: each card at the height of its target, pushed down past the one above.
@@ -1838,6 +1842,11 @@ function qLayout(){
       return y;
     };
     const end=place(wants.slice());
+    if(chartSide.length&&cards.length){
+      const top=Math.min(...cards.map(c=>parseFloat(c.style.top)||0));
+      let y=end+8;
+      chartSide.forEach(n=>{const r=n.getBoundingClientRect();if(r.height<=0)return;const t0=r.top-base,b0=r.bottom-base;if(b0<=top-4)return;const sh=Math.max(0,y-t0);n.style.transform=sh?"translateY("+Math.round(sh)+"px)":"";y=b0+sh+8;});
+    }
     // More than three, or a stack taller than the record: one count line.
     const m=cards.length>3||(cards.length>1&&end-4>body.getBoundingClientRect().height+24);
     fold(m);
@@ -2289,7 +2298,7 @@ function applyAsks(){
   const o0=el("option","","All sections");o0.value="";secSel.append(o0);
   [...main.querySelectorAll(".doc-section")].forEach(s1=>{
     const v=secs.get(s1.id);if(!v)return;
-    const o=el("option","",v.title+" ("+v.open+" need action)");o.value=s1.id;secSel.append(o);
+    const o=el("option","",v.title+" ("+v.open+" open)");o.value=s1.id;secSel.append(o);
   });
   if(asksSec&&!secs.has(asksSec))asksSec="";
   secSel.value=asksSec;
@@ -2312,12 +2321,13 @@ function applyAsks(){
   // A zero is not a control: the count hides at 0 for both (the Menu's Comments row still opens the list).
   cmChip.hidden=!shown;
   // The title says what the number counts, and never less than what is placed.
-  const say=(o,f)=>(o?o+(o===1?" needs":" need")+" action":"")+(o&&f?", ":"")+(f?f+" FYI":"");
+  // One word for the count: what the chip's label says ("open") is what its name says.
+  const say=(o,f)=>(o?o+" open":"")+(o&&f?", ":"")+(f?f+" FYI":"");
   const pFyi=items.filter(it=>it.inLens&&bucketOf(it.a)==="fyi").length;
   const cnt=isAuthor()?say(open,fyi):placed+(placed===1?" open comment":" open comments")+" on this page: "+say(placed-pFyi,pFyi);
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
-  asksBtn.textContent=shown?shown+(shown===1?" comment":" comments"):"Comments";
+  asksBtn.textContent=shown?shown+(isAuthor()?" open":"")+(shown===1?" comment":" comments"):"Comments";
   asksBtn.setAttribute("aria-label",(shown?shown+" open "+(shown===1?"comment":"comments"):"Comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
   const note=document.getElementById("asks-note"),lines=[];
