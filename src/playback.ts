@@ -98,13 +98,14 @@ export const PLAYBACK_CSS = `
 .pb-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .pb:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
 .rbody .pb-cap,.pb-cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
-.pb-k{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
+.pb-k{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
 .pb-t{flex:1 1 12em;min-width:0}
 .pb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.pb-bar>button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--hair);border-radius:8px;background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.pb-bar>button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--hair);border-radius:8px;background:var(--paper);color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .pb-bar>button:hover:not(:disabled){border-color:var(--ink)}
 .pb-bar>button:disabled{opacity:.4;cursor:default}
-.pb-bar>.pb-play{min-width:84px;padding:0 16px;border-color:var(--ink);background:var(--ink);color:var(--paper)}
+/* Play is the line variant with a graphite edge (3:1 on paper), not a solid: the page keeps one solid button. */
+.pb-bar>.pb-play{min-width:84px;padding:0 16px;border-color:var(--graphite);background:var(--paper);color:var(--ink)}
 .pb-play::before{content:"";width:0;height:0;margin-right:8px;border:6px solid transparent;border-left:9px solid currentColor;border-right:0}
 .pb-play[aria-pressed="true"]::before{width:3px;height:12px;border:0;border-left:3px solid currentColor;border-right:3px solid currentColor;box-sizing:content-box}
 .pb-prev,.pb-next{font-size:var(--t4)!important;line-height:1}
@@ -141,10 +142,10 @@ function wirePlayback(root){
     if(!fl||!Array.isArray(steps)||!steps.length)return;
     const isSeq=pb.getAttribute("data-pb")==="sequence";
     const nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")],edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];
-    // A flow record's step list is the control itself (flowStepsHtml): a row a step, in the order of the walk, and
-    // no caption strip, arrows or dots. A sequence and a mock trace keep those, with their list beside them.
+    // A flow or sequence record's step list is the control itself (flowStepsHtml, sequenceStepsHtml): a row a step, in
+    // the order of the walk, and no caption strip, arrows or dots. A mock trace keeps those, with its list beside it.
     const list=pb.classList.contains("pb-list");
-    const rows=list?[...pb.querySelectorAll(".fl-steps>li")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    const rows=list?[...pb.querySelectorAll(".fl-steps>li:not(.hop-note)")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
     const btns=list?rows.map(r=>r.querySelector(".fl-step")):[];
     const cap=pb.querySelector(".pb-t"),count=pb.querySelector(".pb-k"),play=pb.querySelector(".pb-play"),prev=pb.querySelector(".pb-prev"),next=pb.querySelector(".pb-next");
     if(!play||(!list&&(!cap||!count||!prev||!next)))return;
@@ -163,22 +164,23 @@ function wirePlayback(root){
         const m=s?edges[s.m]:null;
         edges.forEach((e,k)=>mark(e,e===m,!!seenE[k]));
         nodes.forEach(p=>mark(p,!!m&&(p.getAttribute("data-id")===m.getAttribute("data-from")||p.getAttribute("data-id")===m.getAttribute("data-to")),false));
-        rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.m));
+        if(!list)rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.m));
       }else{
         // The box the step left from stays lit with the ones before it.
         if(s&&s.e!==undefined&&edges[s.e])seenN[edges[s.e].getAttribute("data-from")]=1;
         nodes.forEach(n=>{const id=n.getAttribute("data-id");mark(n,!!s&&id===s.n,!!seenN[id]);});
         edges.forEach((e,k)=>mark(e,!!s&&k===s.e,!!seenE[k]));
-        if(list){
-          // One tab stop for the list: the row being shown, or the first when none is.
-          const stopAt=on?i:0;
-          rows.forEach((r,k)=>{
-            r.classList.toggle("pb-now",k===i);
-            const b=btns[k];if(!b)return;
-            if(k===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");
-            b.setAttribute("tabindex",k===stopAt?"0":"-1");
-          });
-        }else rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
+        if(!list)rows.forEach((r,k)=>r.classList.toggle("pb-now",!!s&&k===s.e));
+      }
+      if(list){
+        // One tab stop for the list: the row being shown, or the first when none is. A row is a step, flow or sequence.
+        const stopAt=on?i:0;
+        rows.forEach((r,k)=>{
+          r.classList.toggle("pb-now",k===i);
+          const b=btns[k];if(!b)return;
+          if(k===i)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");
+          b.setAttribute("tabindex",k===stopAt?"0":"-1");
+        });
       }
       if(count)count.textContent=on?"Step "+(i+1)+" of "+steps.length:idleCount;
       if(cap)cap.textContent=on?String(s.c):idle;

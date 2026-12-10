@@ -2,9 +2,10 @@
 // Pan, zoom, fit and print reuse the flow wiring (the container carries the same `.fl` hooks); this file adds
 // message highlight and the participant jump link.
 import type { Sequence, SeqStep } from "./sequence.js";
-import { playbackHtml, sequenceSteps } from "./playback.js";
+import { sequenceSteps } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_TOOLS } from "./flow-tools.js";
+import { FLOW_CUE } from "./flow-view.js";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const safeId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -116,6 +117,7 @@ export function sequenceSvg(seq: Sequence, title: string, uid = "", elements?: M
   return (
     `<div class="fl sq" data-w="${W}" data-h="${H}" data-maxh="900" data-min="0.85">` +
     FLOW_TOOLS +
+    FLOW_CUE +
     `<svg class="fl-svg sq-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     `${lanes}${body.join("")}${heads}</svg></div>`
@@ -140,45 +142,59 @@ export const SEQ_CSS = `
 .sq.hl .sq-part:not(.on){opacity:.45}
 .sq.hl .sq-msg.on{color:var(--ink)}.sq.hl .sq-msg.on line{stroke-width:2.5}
 .seqrec{margin:0;max-width:880px}
-@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}.seqrec[data-narrow-list] .hops-alt>summary{display:none}.seqrec[data-narrow-list] .hops{margin-top:0}}
+@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}}
 @media print{.seqrec[data-narrow-list] .sq{display:block}}
 .rec[data-type="sequence"]>.rbody{max-width:none}
 .seqrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 .hops li.hop-note{color:var(--graphite);font-style:italic}
+.seqrec>.pb-list{display:block;margin-top:var(--s2)}
+.seqrec .fl-steps>li.hop-note{cursor:default;font-weight:400}
+.seqrec .fl-steps>li.hop-note:hover{background:none}
+.seqrec .fl-steps>li.hop-note>.fl-step-t{padding-left:34px}
+@media print{.seqrec>.pb-list{display:block}}
 @media print{.sq.hl .sq-msg:not(.on),.sq.hl .sq-note,.sq.hl .sq-part:not(.on){opacity:1}}`;
 
-/** The accessible alternative: every step in order, participant names with a record link as buttons. */
-export function sequenceListHtml(seq: Sequence, elements?: Map<string, ElementRef>): string {
+/**
+ * A sequence's step list, which is also its playback, on the flow record's pattern (flowStepsHtml): one numbered row a
+ * message, in order, always shown under the drawing (and alone under 480px, where the drawing is hidden). A row's number
+ * is its button; Play is a text control on the list's first line. A note is its own plain row with no number, before
+ * the message it is read out with. A participant that links to a record is an underlined name in its row.
+ */
+export function sequenceStepsHtml(seq: Sequence, title: string, elements?: Map<string, ElementRef>): string {
+  const steps = sequenceSteps(seq);
+  if (steps.length < 2) return "";
   const who = (p: string) => {
     const rec = seq.links[p];
-    const name = seq.labels?.[p] ?? p;
-    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${esc(name)}</button>` : `<b>${esc(name)}</b>`;
+    const name = esc(seq.labels?.[p] ?? p);
+    return rec ? `<button type="button" class="hop-link" data-jump="${esc(rec)}">${name}</button>` : `<b>${name}</b>`;
   };
-  // Under 480px the list is the view, so its message rows are commentable too, under the same keys as the drawing.
   let m = 0;
   const rows = seq.steps
-    .map((s) =>
-      s.kind === "msg"
-        ? `<li${elAttrs(elements?.get(String(m++)))}>${who(s.from)} <span class="hop-arrow" aria-hidden="true">${s.dashed ? "⇢" : "→"}</span> ${who(s.to)} <span class="hop-label">${esc(s.label)}</span></li>`
-        : `<li class="hop-note">Note over ${s.over.map(who).join(", ")}: ${esc(s.text)}</li>`,
-    )
+    .map((s) => {
+      if (s.kind === "note") return `<li class="hop-note"><span class="fl-step-t">Note over ${s.over.map(who).join(", ")}: ${esc(s.text)}</span></li>`;
+      const i = m++;
+      const ref = elements?.get(String(i));
+      const text = `${who(s.from)} <span class="hop-arrow" aria-hidden="true">${s.dashed ? "⇢" : "→"}</span> ${who(s.to)} <span class="hop-label">${esc(s.label)}</span>`;
+      return `<li${elAttrs(ref, { cell: true })}><button type="button" class="fl-step" data-i="${i}" tabindex="${i ? -1 : 0}" aria-label="Step ${i + 1}: ${esc((steps[i] as { c: string }).c)}"${ref ? ' aria-keyshortcuts="c"' : ""}>${i + 1}</button><span class="fl-step-t">${text}</span></li>`;
+    })
     .join("");
-  return `<details class="hops-alt"><summary>List view</summary><ol class="hops">${rows}</ol></details>`;
+  return (
+    `<div class="pb pb-list" data-pb="sequence" role="group" aria-label="Step through: ${esc(title)}" data-steps="${esc(JSON.stringify(steps))}">` +
+    `<p class="pb-head"><button type="button" class="pb-play" aria-pressed="false">Play</button></p>` +
+    `<ol class="hops fl-steps">${rows}</ol><span class="pb-say" aria-live="polite"></span></div>`
+  );
 }
 
 export function sequenceRecordHtml(seq: Sequence, caption: string, id = "", elements?: Map<string, ElementRef>): string {
-  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id, elements)}${playbackHtml(sequenceSteps(seq), "sequence", caption)}${sequenceListHtml(seq, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="seqrec" data-narrow-list>${sequenceSvg(seq, caption, id, elements)}${sequenceStepsHtml(seq, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
 }
 
 /** Call wireSequences(root) after content is placed. Pan, zoom and print come from wireFlows. Uses flashRecord. */
 export const SEQ_SCRIPT = `
-function seqNarrowSync(alt,narrow){if(alt&&narrow.matches)alt.open=true;}
 function wireSequences(root){
   root.querySelectorAll(".seqrec:not([data-wired])").forEach(fig=>{
     fig.dataset.wired="1";
-    // Under 480px the drawing needs a pan to read every lane, so the list is the view: open it and hide the drawing (CSS).
-    const narrow=matchMedia("(max-width:479px)"),alt=fig.querySelector(".hops-alt");
-    const sync=()=>seqNarrowSync(alt,narrow);sync();narrow.addEventListener("change",sync);
+    // Under 480px the drawing needs a pan to read every lane, so the step list is the view and the drawing is hidden (CSS).
     const sq=fig.querySelector(".sq"),msgs=[...sq.querySelectorAll(".sq-msg")],parts=[...sq.querySelectorAll(".sq-part")];
     fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
     let pinned=null;

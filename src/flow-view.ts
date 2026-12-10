@@ -33,6 +33,8 @@ export const FLOW_PHONE_LABEL = 13.75;
  */
 export const FLOW_PAPER_W = 1000;
 export { FLOW_TOOLS };
+/** The edge cue of a drawing wider than its frame: a 24px fade to paper on each side that has more to see (data-ml, data-mr, set by the page script). Drawn over the drawing, under the tools, never in print. */
+export const FLOW_CUE = `<span class="fl-cue" aria-hidden="true"></span>`;
 
 /** One 16 x 16 line drawing per kind. Fixed strings: nothing from the doc is ever written into them. */
 const KIND_ICONS: Record<FlowKind, string> = {
@@ -118,6 +120,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
   return (
     `<div class="fl${decor.phone ? " fl-phone" : ""}" data-w="${L.width}" data-h="${L.height}"${decor.phone ? ` data-min="${FLOW_PHONE_MIN}"` : ""}${first ? ` data-fx="${first.x}" data-fw="${first.w}"` : ""}${decor.fill ? ` data-fill="1" data-maxh="${decor.maxh ?? 720}"` : ""}>` +
     FLOW_TOOLS +
+    FLOW_CUE +
     `<svg class="fl-svg" viewBox="0 0 ${L.width} ${L.height}" role="group" aria-label="${esc(title)}" preserveAspectRatio="xMidYMin meet">` +
     `<defs><marker id="${esc(arrow)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.6L10 5L0 9.4z" fill="currentColor"/></marker></defs>` +
     // The top-to-bottom drawing is tight: an arrow's label can sit against a box. There the arrows are drawn last, so a
@@ -215,6 +218,14 @@ export const FLOW_CSS = `
 .fl.fl-tb>.fl-tools{top:var(--fl-tb)}
 .fl-scroll.fl-tb>.fl-tools{top:0;translate:0 var(--fl-tb)}
 .fl.fl-band>.fl-svg{margin-top:var(--fl-band)}
+/* More to see at an edge (data-ml, data-mr): a 24px fade to paper on that side, over the drawing and under the tools. The frame's own hairline stays on the cut side. In a frame that pans, the cue covers the frame; in one that scrolls, it is a sticky band (as the tools are) as tall as the frame (--fl-ch). */
+.fl-cue{position:absolute;inset:0;z-index:1;pointer-events:none}
+.fl-scroll>.fl-cue{position:sticky;display:block;inset:auto;left:0;top:0;width:100%;height:0}
+.fl-cue::before,.fl-cue::after{content:"";position:absolute;top:0;width:24px;height:var(--fl-ch,100%);opacity:0;transition:opacity 150ms ease}
+.fl-cue::before{left:0;background:linear-gradient(to right,var(--paper),transparent)}
+.fl-cue::after{right:0;background:linear-gradient(to left,var(--paper),transparent)}
+.fl[data-ml]>.fl-cue::before,.fl[data-mr]>.fl-cue::after{opacity:1}
+@media (prefers-reduced-motion:reduce){.fl-cue::before,.fl-cue::after{transition:none}}
 .fl-node rect,.fl-node polygon{fill:color-mix(in oklch,var(--k-diagram) 7%,var(--paper));stroke:var(--k-diagram);stroke-width:1.5;stroke-linejoin:round}
 .fl-node text{fill:var(--ink);font:600 13px var(--sans);pointer-events:none}
 .fl-ico{fill:none;stroke:var(--k-diagram);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
@@ -240,28 +251,29 @@ export const FLOW_CSS = `
 .pb-list .pb-play{min-height:44px;min-width:44px;padding:0;border:0;background:none;color:var(--blue);font:600 var(--t2)/1 var(--sans);text-align:left;cursor:pointer}
 .pb-list .pb-play::before{content:none}
 .pb-list .pb-play:hover{text-decoration:underline;text-underline-offset:3px}
-.flowrec .fl-steps{display:block;margin:0;padding:0;list-style:none}
-.flowrec .fl-steps>li{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-height:44px;padding:0 4px 0 12px;border-top:1px solid var(--hair);color:var(--ink);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;overflow-wrap:anywhere}
-.flowrec .fl-steps>li:hover{background:var(--brand-tint)}
-.flowrec .fl-steps>li.pb-now{font-weight:700;background:none;box-shadow:inset 3px 0 0 var(--brand)}
+:is(.flowrec,.seqrec) .fl-steps{display:block;margin:0;padding:0;list-style:none}
+:is(.flowrec,.seqrec) .fl-steps>li{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-height:44px;padding:0 4px 0 12px;border-top:1px solid var(--hair);color:var(--ink);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;overflow-wrap:anywhere}
+:is(.flowrec,.seqrec) .fl-steps>li:hover{background:var(--brand-tint)}
+:is(.flowrec,.seqrec) .fl-steps>li.pb-now{font-weight:700;background:none;box-shadow:inset 3px 0 0 var(--brand)}
 .fl-step{flex:none;align-self:stretch;min-width:24px;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);font-variant-numeric:lining-nums tabular-nums;text-align:left;cursor:pointer}
 .fl-step:focus-visible{outline-offset:-2px}
 .fl-step-t{flex:1 1 0;min-width:0;padding:8px 0}
-/* A linked box in a row reads as its bold name in the link colour: no box, and it sits in the line like a word, so a wrapped row keeps its line spacing. Its 44px press area is an unseen box over it. */
-.flowrec .fl-steps .hop-link{position:relative;display:inline;min-height:0;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--blue);font:inherit;font-weight:700;text-align:left;cursor:pointer}
-.flowrec .fl-steps .hop-link::after{content:"";position:absolute;left:50%;top:50%;width:100%;min-width:44px;height:44px;translate:-50% -50%}
-.flowrec .fl-steps .hop-link:hover,.flowrec .fl-steps .hop-link:focus-visible{text-decoration:underline;text-underline-offset:3px}
+/* A linked box in a row reads as its bold name in the link colour, underlined: no box, and it sits in the line like a word, so a wrapped row keeps its line spacing. Its 44px press area is an unseen box over it. */
+:is(.flowrec,.seqrec) .fl-steps .hop-link{position:relative;display:inline;min-height:0;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--blue);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+:is(.flowrec,.seqrec) .fl-steps .hop-link::after{content:"";position:absolute;left:50%;top:50%;width:100%;min-width:44px;height:44px;translate:-50% -50%}
+:is(.flowrec,.seqrec) .fl-steps .hop-link{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+:is(.flowrec,.seqrec) .fl-steps .hop-link:hover,:is(.flowrec,.seqrec) .fl-steps .hop-link:focus-visible{text-decoration-thickness:2px}
 @media print{
-.flowrec>.pb-list{display:block}.pb-head{display:none!important}
-.flowrec .fl-steps>li,.flowrec .fl-steps>li.pb-now{min-height:0;font-weight:500;box-shadow:none;background:none}
+.flowrec>.pb-list,.seqrec>.pb-list{display:block}.pb-head{display:none!important}
+:is(.flowrec,.seqrec) .fl-steps>li,:is(.flowrec,.seqrec) .fl-steps>li.pb-now{min-height:0;font-weight:500;box-shadow:none;background:none}
 .fl-step{min-height:0}
-.fl-tools,.fl-off-paper{display:none!important}
+.fl-tools,.fl-off-paper,.fl-cue{display:none!important}
 .fl-paper{margin:0 auto}
 .fl,.fl.fl-scroll{overflow:visible;break-inside:avoid}
 .fl-svg{height:auto!important;width:100%!important;margin-top:0!important;cursor:default}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:1}
 }
-.fl-group text{fill:var(--graphite);font:600 11px var(--sans);letter-spacing:.04em;text-transform:uppercase}
+.fl-group text{fill:var(--graphite);font:600 12px var(--sans)}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:.22}
 .fl.hl .fl-node.on rect,.fl.hl .fl-node.on polygon{stroke-width:2.5}
 .fl.hl .fl-edge.on{color:var(--ink)}`;
@@ -321,7 +333,7 @@ export function flowStepsHtml(f: Flow, title: string, elements?: Map<string, Ele
   );
 }
 
-/** A standalone flow record body: drawing, step list (the playback), caption. */
+/** A standalone flow record body: drawing, step list (the playback), caption. The record's title row already says the caption, so the figcaption is kept for a screen reader and the ask script but not shown (said once). */
 export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: Map<string, ElementRef>): string {
   // A left-to-right flow too wide for paper at a readable size also carries a top-to-bottom drawing of itself, which is
   // the one printed (flowPrintOn). Same boxes, arrows and keys. On a screen the drawing as written is always the one shown.
@@ -334,7 +346,7 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
     const L = layoutFlow(down, true, true);
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
-  return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption>${esc(caption)}</figcaption></figure>`;
+  return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
 }
 
 /** Parent-side wiring; call wireFlows(root) after content is placed. Uses flashRecord from the ask script. */
@@ -475,8 +487,18 @@ function wireFlows(root){
       const scaleBtn=fl.querySelector('[data-z="reset"]');
       // At the start scale a fitted flow's button names the other view; zoomed in or out it shows the percent and puts the start view back.
       const atStart=()=>Math.abs(vb.w-g.vw)<g.vw*0.01;
+      // The edge cue: more to see at the left or the right, whether the frame scrolls (a strip) or the view is panned or zoomed in.
+      let lastCh="";
+      const cue=()=>{
+        const sl=fl.scrollLeft,l=(!!sw&&sl>1)||vb.x>0.5,r=(!!sw&&sl+fl.clientWidth<fl.scrollWidth-1)||vb.x+vb.w<W-0.5;
+        if(l!==fl.hasAttribute("data-ml")){if(l)fl.setAttribute("data-ml","");else fl.removeAttribute("data-ml");}
+        if(r!==fl.hasAttribute("data-mr")){if(r)fl.setAttribute("data-mr","");else fl.removeAttribute("data-mr");}
+        const ch=fl.clientHeight+"px";if(ch!==lastCh&&typeof fl.style.setProperty==="function"){lastCh=ch;fl.style.setProperty("--fl-ch",ch);}
+      };
+      fl.addEventListener("scroll",()=>cue(),{passive:true});
       const apply=()=>{
         svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);const t=zoomed()?"none":"";if((svg.style.touchAction||"")!==t)svg.style.touchAction=t;
+        cue();
         if(scaleBtn){
           const two=FIT&&atStart(),pc=two?(fit?"Actual size":"Fit"):Math.round(g.vw/vb.w*100)+"%";
           if(scaleBtn.textContent!==pc){scaleBtn.textContent=pc;scaleBtn.setAttribute("aria-label",two?(fit?"Show at actual size":"Fit the whole drawing"):"Reset zoom, now "+pc);}
@@ -510,7 +532,8 @@ function wireFlows(root){
       const place=()=>{
         fl.classList.remove("fl-tb","fl-band");
         if(!tools)return;
-        const boxes=[];nodes.forEach(n=>{const r=n.getBoundingClientRect();if(r.width&&r.height)boxes.push(r);});
+        // A box is a flow's node or a sequence's lane head (a sequence has no .fl-node: its heads run along the top).
+        const boxes=[];fl.querySelectorAll(".fl-node,.sq-part").forEach(n=>{const r=n.getBoundingClientRect();if(r.width&&r.height)boxes.push(r);});
         const at=()=>{let l=1/0,t=1/0,r=-1/0,b=-1/0;tools.querySelectorAll("button").forEach(x=>{const q=x.getBoundingClientRect();l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom);});return {l,t,r,b};};
         const covers=(q)=>boxes.some(x=>(sw||(x.left<q.r&&x.right>q.l))&&x.top<q.b&&x.bottom>q.t);
         const q=at();if(!(q.b>q.t)||!covers(q))return;

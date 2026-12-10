@@ -101,7 +101,11 @@ function traceHtml(r: DocRecord, t: MockTrace, m: MockData): string {
   return `<template data-trace="${esc(t.id)}"${label ? ` data-title="${esc(label)}"` : ""}>${flowSvg(f, title, "trace-" + t.id)}<p class="mock-payload" aria-hidden="true" hidden></p>${playbackHtml(flowSteps(f), "flow", title)}${flowListHtml(f)}</template>`;
 }
 
-/** A mock, live: the framed app, drawn the same wherever the page is read. */
+/**
+ * A mock, live: the framed app, drawn the same wherever the page is read. Said once: the step list marks the current
+ * step and the title row says the caption, so the live caption and the figcaption are kept for a screen reader (and as
+ * the Skip mock target) but not shown.
+ */
 export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): string {
   const m = r.mock!;
   const nonce = randomBytes(12).toString("base64");
@@ -127,19 +131,25 @@ export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): stri
     `<div class="mock-device"><div class="mock-bezel"><div class="mock-screen">` +
     `<iframe class="mock-frame" sandbox="allow-scripts" title="${cap}. Mock, step ${at + 1} of ${n}: ${esc(labels[at] as string)}" referrerpolicy="no-referrer" srcdoc="${esc(frameDoc(m, nonce))}"></iframe>` +
     `</div></div></div>` +
-    `<p class="mock-live" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
+    `<p class="mock-live vh" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
     `<ol class="mock-steps" aria-label="Steps of this mock">${steps}</ol>` +
     `<div class="mock-trace" role="region" aria-label="What happens when pressed" hidden tabindex="-1">` +
     `<div class="mock-trace-head"><b class="mock-trace-title"></b><button type="button" class="mock-trace-close">Close</button></div>` +
     `<div class="mock-trace-body"></div></div>` +
     m.traces.map((t) => traceHtml(r, t, m)).join("") +
     flatHtml(m) +
-    `<figcaption id="after-${esc(r.id)}">${cap}</figcaption></figure>`
+    `<figcaption class="vh" id="after-${esc(r.id)}">${cap}</figcaption></figure>`
   );
 }
 
-/** A section that holds a live mock. */
-const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock)`;
+/** The drawn records that need the wide measure: a section holding one of these does not put its mock beside the text. */
+const DRAWN = `:is([data-type="flow"],[data-type="sequence"],[data-type="diagram"],[data-type="chart"],[data-type="schema"])`;
+/**
+ * A section whose live mock goes beside the text: no other drawn record is in it. With a flow, a sequence, a diagram, a
+ * chart or a schema in the section the side panel would hold those to the measure and cut them, so the mock stacks inline
+ * where the author put it and they keep their width (review-CD-critic #3). A second mock still stacks in the prose column.
+ */
+const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock):not(:has(>.rec${DRAWN}:not([hidden])))`;
 
 export const MOCK_CSS = FLOW_CSS + `
 .hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
@@ -150,20 +160,25 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-flat{display:grid;gap:12px;margin:0 0 8px}
 .mock-flat-screen{margin:0;break-inside:avoid}
 .mock-flat-screen:not(:first-child){display:none}
-.mock-flat-screen figcaption{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
+.mock-flat-screen figcaption{font:600 var(--t2)/1.4 var(--sans);margin:0 0 4px}
 .mock-flat-shadow{max-width:390px;border:1px solid var(--hair)}
 .mock-steps{display:block}
 .mock-step{display:block;width:auto;min-height:0;padding:2px 0;border:0}
 }
-.mock-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin:0 0 var(--s2);font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
-.mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}
+.mock-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin:0 0 var(--s2);font:600 var(--t2)/1 var(--sans)}
+/* Labels around the device are sentence case at the secondary size, no tracking (DESIGN.md: labels). "Mock, not built" is plain graphite words, no box. */
+.mock-badge{color:var(--graphite)}
 .mock-tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
 .mock-seg{display:inline-flex}
-.mock-dev,.mock-present{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.mock-dev,.mock-present{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--graphite);margin-left:-1px;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .mock-dev:first-child{margin-left:0}
 .mock-present{margin-left:0}
-.mock-dev[aria-pressed="true"],.mock-present[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+/* The chosen size and Present when on: the schema's segmented pattern, a brand tint with a 3px brand rule and brand text (never the tint alone). */
+.mock-dev:hover{background:var(--brand-tint)}
+.mock-dev[aria-pressed="true"],.mock-present[aria-pressed="true"]{background:var(--brand-tint);color:var(--brand);box-shadow:inset 0 -3px 0 var(--brand)}
 .mock-skip{display:inline-flex;align-items:center;min-height:44px;color:var(--blue)}
+/* A keyboard skip link: seen only while it has focus, as "Skip to the doc" is. */
+.mock-skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The device: a bezel drawn in CSS, no image. Phone is 390 wide inside it and never wider than the column; desktop is a 1024 screen scaled to the panel. */
 .mock-device{margin:0 auto;width:100%}
 .mock[data-device="phone"] .mock-device{max-width:414px}
@@ -174,7 +189,9 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-screen{position:relative;overflow:hidden;border:1px solid var(--hair);background:var(--paper)}
 .mock-frame{display:block;width:100%;height:320px;border:0;background:var(--paper);transform-origin:0 0}
 .mock-live{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s3) 0 0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
-.mock-live b{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
+.mock-live b{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
+/* Hidden while the step list shows the current step: it stays the polite live region. */
+.mock-live.vh{min-height:0;margin:0;padding:0}
 .mock-steps{margin:var(--s2) 0 0;padding:0;list-style:none}
 .mock-step{display:flex;align-items:baseline;gap:10px;width:100%;min-height:44px;padding:8px 4px 8px 12px;border:0;border-top:1px solid var(--hair);background:none;color:var(--ink);font:500 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .mock-step[aria-current="step"]{font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}
@@ -324,7 +341,7 @@ function wireMocks(){
       else{const h=Math.min(1200,Math.max(200,Math.ceil(contentH)+2));frame.style.height=h+"px";wrap.style.height=Math.ceil(h*k)+"px";}
     };
     let key="";
-    new ResizeObserver(()=>{mockBar();const n=wrap.clientWidth+"x"+(mockSided(fig)?wrap.clientHeight:0);if(n!==key){key=n;layout();}}).observe(wrap);
+    new ResizeObserver(()=>{mockBar();const n=wrap.clientWidth+"x"+(mockSided(fig)?wrap.clientHeight:0);if(n!==key){key=n;layout();if(fig._presentSync)fig._presentSync();}}).observe(wrap);
     const hideTrace=()=>{
       if(panel.hidden)return;
       const p=body.querySelector(".pb-play");if(p&&p.getAttribute("aria-pressed")==="true")p.click();
@@ -351,7 +368,10 @@ function wireMocks(){
       layout();
     }));
     if(present){
-      present.hidden=!named.has(fig.dataset.mock);
+      // Present is offered only while the mock is beside the text and some text names one of its steps. A mock that stacks
+      // (a narrow window, or a section with other drawn records) has nothing to follow: Present is hidden and off.
+      const sync=()=>{const no=!named.has(fig.dataset.mock)||!mockSided(fig);if(present.hidden!==no)present.hidden=no;if(no&&on){on=false;present.setAttribute("aria-pressed","false");mockPresentSync();}};
+      sync();fig._presentSync=sync;
       present.addEventListener("click",()=>{on=!on;present.setAttribute("aria-pressed",String(on));mockPresentSync();say(on?"Present on: the mock follows the text":"Present off");});
     }
     frame.addEventListener("load",()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});send({k:"show",screen:ids[cur]});layout();});
