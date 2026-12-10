@@ -73,12 +73,17 @@ describe("library page: search", () => {
     // Title, then a decision, then a claim.
     expect(p.titles()).toEqual(["Seat holds", "Cache plan", "Refund policy"]);
     expect(p.live()).toMatch(/3 of 5 docs/);
-    const snip = p.snippet(p.cards()[1]!);
-    expect(snip.hidden).toBe(false);
-    const marks = snip.querySelectorAll("mark");
-    expect(marks.map((m) => m.textContent)).toEqual(["seat"]);
-    expect(snip.textContent).toContain("Ship the read cache for seat maps.");
-    expect(snip.querySelector("a")!.getAttribute("href")).toBe("cache.html#r=d3");
+    // The hit is the card's latest decision: marked in place, no second copy (review-J J7), and the title opens it.
+    const cache = p.cards()[1]!;
+    expect(p.snippet(cache).hidden).toBe(true);
+    expect(cache.querySelector(".card-dd bdi")!.querySelectorAll("mark").map((m) => m.textContent)).toEqual(["seat"]);
+    expect(cache.querySelector(".card-dd bdi")!.textContent).toBe("Ship the read cache for seat maps.");
+    expect(cache.querySelector(".card-t")!.getAttribute("href")).toBe("cache.html#r=d3");
+    const refunds = p.snippet(p.cards()[2]!);
+    expect(refunds.hidden).toBe(false);
+    expect(refunds.querySelectorAll("mark").map((m) => m.textContent)).toEqual(["Seat"]);
+    await p.search("");
+    expect(cache.querySelector(".card-dd bdi")!.querySelectorAll("mark")).toHaveLength(0);
   });
 
   it("waits for the typing to stop: five keystrokes are one search", async () => {
@@ -292,7 +297,10 @@ describe("library page: a snippet says when what it quotes is not approved", () 
     expect(await label("walruses")).toBe("Claim");
     expect(await label("zebras")).toBe("Claim · to review");
     expect(await label("okapis")).toBe("Claim · draft");
-    expect(await label("quagga")).toBe("Decision · to review");
+    // The only decision is the latest one, shown on the card: marked there, with no snippet (review-J J7).
+    await p.search("quagga");
+    expect(p.snippet(p.cards()[0]!).hidden).toBe(true);
+    expect(p.cards()[0]!.querySelector(".card-dd mark")!.textContent).toBe("quagga");
   });
 });
 

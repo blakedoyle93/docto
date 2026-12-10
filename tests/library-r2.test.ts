@@ -77,3 +77,29 @@ describe("J2 + J8: the hit is the obvious target; more hits in a doc are counted
     expect(p.snippet(p.cards().find((c) => c.querySelector(".card-t")!.textContent === "Beta")!).querySelector("a.more")).toBeNull();
   });
 });
+
+describe("J4-J7: each fact once on a card", () => {
+  it("no conflict pill, no doc count line, Created in the tooltip, no sections, no No status pill, no Latest decision label; a proposed decision says Proposed by", async () => {
+    const lib = withConflict();
+    const html = renderLibrary(lib);
+    const p = openPage(html);
+    const fight = p.cards()[0]!;
+    expect(fight.querySelector(".conf")).toBeNull();
+    expect(fight.querySelector(".card-a")!.textContent).toBe("1 open conflict");
+    expect(html).not.toMatch(/class="lib-sum"|\bsections?\b<|Latest decision|>No status</);
+    expect(fight.querySelector(".card-n")!.textContent).toBe("3 records");
+    // The count line is read out but shown only while a search or filter is on.
+    expect(p.$("lib-live").className).toBe("lib-live vh");
+    await p.search("up");
+    expect(p.$("lib-live").className).toBe("lib-live");
+    await p.search("");
+    expect(p.$("lib-live").className).toBe("lib-live vh");
+    const root = tempDir("r2-prop");
+    put(root, "a.md", docSource({ title: "Alpha", front: "created: 2026-11-02\nupdated: 2026-12-04\n", body: decision("d1", "Try the quagga plan.", "status=pending state=proposed decided_by=Ada") }), "2026-12-05");
+    const lib2 = collectLibrary(root, { now: NOW });
+    expect(lib2.entries[0]!.passages.find((x) => x.kind === 1)!.text).toMatch(/Proposed by Ada$/);
+    const alpha = openPage(renderLibrary(lib2)).cards()[0]!;
+    expect(alpha.querySelector(".card-up")!.getAttribute("title")).toMatch(/Created 2 Nov 2026/);
+    expect(alpha.querySelector(".card-dt")!.textContent).not.toMatch(/Created/);
+  });
+});

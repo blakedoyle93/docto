@@ -68,20 +68,21 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   }
   const status = e.status ?? "none";
   const meta: string[] = [];
-  if (e.updated) meta.push(`<span class="card-up" title="${esc(updatedFromText(e))}">Updated ${esc(day(e.updated))}</span>`);
-  if (e.created) meta.push(esc(`Created ${day(e.created)}`));
+  // Created only in the Updated tooltip: on most cards it is the same day (review-J J6).
+  const upTip = `${updatedFromText(e)}${e.created ? `. Created ${day(e.created)}` : ""}`;
+  if (e.updated) meta.push(`<span class="card-up" title="${esc(upTip)}">Updated ${esc(day(e.updated))}</span>`);
   if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
   if (e.verified) meta.push(esc(`Review by ${day(e.verified.until)}`));
-  const counts = [plural(e.sections, "section"), plural(e.records, "record")];
-  // A count of records to review is neutral: amber is kept for what Needs attention counts (the reasons block above).
-  const flags = `${e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
+  // Records and the count to review on one line; the to-review count is neutral, amber is kept for what Needs attention
+  // counts (the reasons block under the title, which also says any open conflict, so no conflict pill here).
+  const flags = e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : "";
   const l = e.latest;
-  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-ar="${attnRank(e)}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-ar="${attnRank(e)}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}"${l ? ` data-ld="r=${esc(encodeURIComponent(l.id))}"` : ""}>` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
     (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
-    `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.join(" · ")}</span></p>` +
-    `<p class="card-n"><span>${counts.join(" · ")}</span>${flags}</p>` +
-    (l ? `<p class="card-d"><span class="k">Latest decision</span> ${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
+    `<p class="card-m">${e.status ? `<span class="st st-${status}">${cap(e.status)}</span>` : ""}<span class="card-dt">${meta.join(" · ")}</span></p>` +
+    `<p class="card-n"><span>${plural(e.records, "record")}</span>${flags}</p>` +
+    (l ? `<p class="card-d">${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
     (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
     `<p class="card-s" hidden></p></li>`;
 }
@@ -159,7 +160,6 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .card-d{color:var(--ink);align-items:baseline}
 .card-dd{flex:1 1 12rem;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .st,.ds{display:inline-block;padding:4px 8px 3px;border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
-.st-none{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
 .st-researching{border-color:var(--k-claim)}
 .st-decided{background:var(--k-decision);border-color:var(--k-decision);color:var(--paper)}
 .st-built{background:var(--k-claim);border-color:var(--k-claim);color:var(--paper)}
@@ -263,6 +263,8 @@ const cards=[...docsList.querySelectorAll(".card")],decs=[...decsList.querySelec
 const snips=cards.map(c=>c.querySelector(".card-s")),heads=cards.map(c=>c.querySelector(".card-t"));
 // A card title's own address: while a search is on the title (and Enter) go to the hit, and back here when it is cleared.
 const homes=heads.map(h=>h.getAttribute("href"));
+// The latest decision's sentence on each card: a hit on that decision is marked in place, with no second copy below.
+const lds=cards.map(c=>c.querySelector(".card-dd bdi")),ldText=lds.map(b=>b?b.textContent:""),marked=cards.map(()=>false);
 const KIND=["Title","Decision","Claim","Text"];
 // The first sort offered is the one the page opens in: Needs attention first when a doc needs it, else Last changed.
 const SORT0=(sortSel.querySelector("option")||{value:"updated"}).value;
@@ -294,6 +296,8 @@ const SORTS={
   updated:(a,b)=>a.dataset.updated>b.dataset.updated?-1:a.dataset.updated<b.dataset.updated?1:byTitle(a,b),
   status:(a,b)=>(+a.dataset.so)-(+b.dataset.so)||byTitle(a,b)
 };
+// The count line is read out always, and shown only while a search or a filter narrows the list (the switch says the total).
+function seen(v){const c=v?"lib-live":"lib-live vh";if(live.className!==c)live.className=c;}
 function quoted(){return st.q.trim()?" \\u201c"+st.q.trim().slice(0,60)+"\\u201d":"";}
 function applyDocs(){
   const hits=libSearch(IX,st.q);
@@ -305,28 +309,35 @@ function applyDocs(){
     const ok=(!sts.length||sts.includes(c.dataset.status))&&(!st.attn||c.dataset.attn==="1")&&(!tgs.length||tgs.every(t=>cardTags[j].includes(t)))&&(!rank||rank.has(i));
     if(c.hidden!==!ok)c.hidden=!ok;
     const sn=snips[j];
-    const href=homes[j];
+    const href=homes[j],ld=lds[j];
+    let inPlace=false;
     if(ok&&rank){
       const r=rank.get(i),p=r.p,to=href&&IX.pa[p]?href+"#"+IX.pa[p]:href;
       if(href&&heads[j].getAttribute("href")!==to)heads[j].setAttribute("href",to);
+      inPlace=!!ld&&IX.pk[p]===1&&IX.pa[p]===c.dataset.ld;
       sn.replaceChildren();
-      const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"to review"):"");
-      const body=href?D.createElement("a"):D.createElement("span");
-      if(href)body.setAttribute("href",to);
-      paint(body,libSnippet(IX.pt[p],st.q,180));
-      sn.append(k,body);
-      if(href&&r.m>0){const more=D.createElement("a");more.className="more";more.setAttribute("href",href);more.textContent="and "+r.m.toLocaleString("en-US")+" more in this doc";sn.append(" ",more);}
-      sn.hidden=false;
+      if(inPlace)paint(ld,libSnippet(ldText[j],st.q,ldText[j].length*4+4));
+      else{
+        const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"to review"):"");
+        const body=href?D.createElement("a"):D.createElement("span");
+        if(href)body.setAttribute("href",to);
+        paint(body,libSnippet(IX.pt[p],st.q,180));
+        sn.append(k,body);
+      }
+      if(href&&r.m>0){const more=D.createElement("a");more.className="more";more.setAttribute("href",href);more.textContent=(inPlace?"":"and ")+r.m.toLocaleString("en-US")+" more in this doc";if(!inPlace)sn.append(" ");sn.append(more);}
+      sn.hidden=!sn.firstChild;
     }else{
       if(href&&heads[j].getAttribute("href")!==href)heads[j].setAttribute("href",href);
       if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
     }
+    if(inPlace)marked[j]=true;else if(marked[j]){marked[j]=false;ld.textContent=ldText[j];}
     if(ok)shown++;
   });
   const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS[SORT0]);
   order(docsList,[...cards].sort(cmp));
   const filtered=sts.length||st.attn||tgs.length||rank;
   live.textContent=filtered?shown.toLocaleString("en-US")+" of "+plural(cards.length,"doc")+(rank?" for"+quoted():""):plural(cards.length,"doc");
+  seen(!!filtered);
   docsList.hidden=shown===0;
   none.hidden=shown!==0;
   if(shown===0)noneT.textContent="No docs match"+quoted()+(sts.length||st.attn||tgs.length?" with these filters":"")+".";
@@ -344,6 +355,7 @@ function applyDecs(){
     if(r.hidden!==!ok)r.hidden=!ok;
     if(ok)shown++;
   });
+  seen(!!(sts.length||toks.length));
   live.textContent=sts.length||toks.length?shown.toLocaleString("en-US")+" of "+plural(decs.length,"decision")+(toks.length?" for"+quoted():""):plural(decs.length,"decision");
   decsList.hidden=shown===0;
   none.hidden=shown!==0;
@@ -539,14 +551,14 @@ ${tail}<script type="module">${script}</script>
     (lib.unreached ? `<p class="lib-cap lib-partial" role="note">Partial library: ${n(lib.unreached)} of ${plural(entries.length, "doc")} were not built because the build ran out of time. They are listed below as Not built. Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS.</p>\n` : "") +
     (lib.capped ? `<p class="lib-cap" role="note">This library shows the first ${n(entries.length)} docs it found. The folder holds more: ${CMD} library stops at ${n(entries.length)}. Build a subfolder to see the rest.</p>\n` : "") +
     (index.cut ? `<p class="lib-part" role="note">Search reads the title, decisions and first ${n(index.perDoc)} characters of each doc here: ${plural(index.cut, "doc is", "docs are")} longer than that, and a word further in is only found by opening the doc.</p>\n` : "");
-  return `${head}<div class="lib-top"><p class="lib-sum">${plural(entries.length, "doc")}${failed ? `, ${n(failed)} not built` : ""} · ${plural(rows.length, "decision")}</p>` +
+  return `${head}<div class="lib-top">${failed ? `<p class="lib-sum">${n(failed)} not built</p>` : ""}` +
     `<div class="seg" role="group" aria-label="View"><button type="button" data-view="docs" aria-pressed="true">Docs <span class="fn">${n(entries.length)}</span></button><button type="button" data-view="decisions" aria-pressed="false">Decisions <span class="fn">${n(rows.length)}</span></button></div></div>
 ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search the library</label><input id="lib-q" type="search" placeholder="Search titles, decisions and text" autocomplete="off" spellcheck="false" aria-controls="lib-docs lib-decs"><kbd aria-hidden="true">/</kbd></div>
 <div class="lib-ctl" data-for="docs"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
     (attn ? `<button type="button" class="fchip fchip-attn" id="lib-attn" aria-pressed="false">Needs attention <span class="fn">${n(attn)}</span></button>` : "") +
     `<label class="lib-sort">Sort <select id="lib-sort">${attn ? `<option value="need">Needs attention first</option>` : ""}<option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
 ${tagRow}<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
-<p class="lib-live" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
+<p class="lib-live vh" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
 <ol class="cards" id="lib-docs">
 ${first.map((x) => cardHtml(x.e, x.i, tagAt)).join("\n")}
 </ol>
