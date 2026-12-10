@@ -248,7 +248,6 @@ function conflictHtml(r: DocRecord, ctx: DrawCtx): string {
   return `<p class="conflict">Between ${side(a)} and ${side(b)}</p>`;
 }
 
-// Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
 /** Text records that can be a section's lead at Summary (PARA_T in the page script), nested evidence aside. */
 const LEAD_TYPES: readonly RecordType[] = ["claim", "goal", "term", "answer", "summary"];
 const STATUS_LABELS = REVIEW_LABELS;
@@ -411,10 +410,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
       ? `<div class="ev-pending" role="group" aria-label="Evidence in conflict">${waitKids.join("")}</div>`
       : "");
   // Review state is information for every reader: a record nobody has approved says so, in every view. Evidence under a claim says it once, in its group's heading ("1 pending", "1 in conflict"), not again on each item.
-  // A pending record says so to a screen reader and to the eye through its dashed amber rule (see .rec[data-status="pending"]) and its section's "N pending"; the row of words is not drawn again on every record.
+  // On the author's page a pending record says so to a screen reader only (no rule, no row: cb938ab, U2b); the Menu's "N of M approved" row lists them.
   // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
   const isLede = ctx.lede.has(r.id);
-  // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N not signed off" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
+  // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N of M approved" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
   const NOT_REVIEWED = "Not approved yet";
   // Review state is the author's: a reader of the shared page sees no "Not reviewed yet" word, tooltip or rail (U2b).
   const pendMark = r.status === "pending" && ctx.author ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
@@ -445,10 +444,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${r.type === "claim" ? "" : conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
-  // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
+  // The footer: Ask (not in the calm view). No approval stamp on the record (P25, LEDGER R2-E): the header says who approved once
+  // (docApprovalLine). The author page keeps the stamp's node, hidden, for the one quiet line in the record's "..." menu; a reader finds it on the id's hover title.
   const foot =
-    `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
-    `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
+    `<div class="rec-foot">${appr && ctx.author ? `<span class="appr" hidden>${escapeHtml(appr)}</span>` : ""}` +
     `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
@@ -747,8 +746,7 @@ body{counter-reset:sec}
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
-.fold>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform 120ms var(--ease)}
-.fold[open]>summary::before{transform:rotate(45deg)}
+/* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}
 .fold-body>.rec:last-child{margin-bottom:0}
@@ -779,10 +777,6 @@ body{counter-reset:sec}
 [data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="schema"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
 .rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
 @media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
-.appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t2)/1.55 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
-.appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
-.appr-d>summary::-webkit-details-marker{display:none}
-.appr-d>.appr{margin:0 0 var(--s2);padding:0}
 /* The source line under a claim: the chip, then its confidence and Changed link in words, one 14px graphite line, a dot between items (P2, P3).
    The chip, the rest of its line and its group share one wrapper: reader.ts and ask-client.ts find the group from the chip's parent.
    A dot that would start a wrapped row is clipped (overflow-clip-margin keeps focus rings). The chip carries the dot before the tail on its own end;
@@ -961,10 +955,7 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}
 .rel-more>summary{position:relative}
 }
-/* The approval wall: every pending record carries a dashed amber rule hanging in the gutter, in the calm view, print and with script off. The section counts them once ("N pending"); the record says it to a screen reader. */
-/* No dashed "not reviewed" rail on the shared page: review state is the author's (U2b). */
-.sec-pend{margin-right:auto;color:var(--warn);font:600 var(--t2)/1.4 var(--serif);font-variant-numeric:lining-nums;white-space:nowrap}
-.sec-pend::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:.12em}
+/* No dashed "not reviewed" rule on either page: review state is the author's Menu row (cb938ab, U2b). */
 /* Cut-off cue: a box that scrolls on its own fades out where more lies beyond its edge, and the fade is gone at the end. A CSS scroll-driven mask (Chromium 115+, Safari 26+): the fade length --fb / --fr runs to 0 over the last 36px of scrolling. Where unsupported (or not scrollable) there is no mask and nothing changes. Print is never masked. */
 @property --fb{syntax:"<length>";inherits:false;initial-value:0px}
 @property --fr{syntax:"<length>";inherits:false;initial-value:0px}
@@ -1377,7 +1368,7 @@ ${SKIP_HTML}
     `<div class="tools"></div></div></header>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)), doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined)}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)), doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined)}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

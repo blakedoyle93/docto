@@ -1,0 +1,4 @@
+- 'group "Edit claim: A doc is only the start."':
+  - 'textbox "Text of claim: A doc is only the start."': A doc is only the start. Decisions keep being made after it, in Slack threads, tickets, Notion or out loud, and the doc is read back later to learn why.
+  - 'button "More for claim: A doc is only the start." [expanded]': …
+  - 'button "Delete claim: A doc is only the start."': Delete

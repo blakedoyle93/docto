@@ -145,7 +145,10 @@ function agWorking(){
 function agReviewN(){
   if(typeof auVerItems!=="function")return 0;
   // The queue also holds the records changed since they were approved (pick 2), with or without an agent's review.
-  return typeof auQueueOn==="function"&&auQueueOn()?auMarkItems().length:auVerItems().length;
+  // With no queue, the changes since the last saved version count only when someone else made them: the author's own edits and
+  // approvals (the report's who is "page") are never theirs to review (a fresh Approve all of 38 is not "38 to review").
+  if(typeof auQueueOn==="function"&&auQueueOn())return auMarkItems().length;
+  return auVer&&auVer.ref&&auVer.ref.who==="page"?0:auVerItems().length;
 }
 // What the pill says now: {kind,text,base,work,stop,click,act,fade} or null. base is the text without the clock (said once to the live region).
 function agView(){

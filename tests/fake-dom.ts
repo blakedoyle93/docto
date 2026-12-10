@@ -330,6 +330,7 @@ export class El {
   static clicked: El[] = [];
   click(): void { El.clicked.push(this); void this.fire("click"); }
   addEventListener(type: string, fn: Handler): void { (this.listeners[type] ??= []).push(fn); }
+  removeEventListener(type: string, fn: Handler): void { const l = this.listeners[type]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
   /** Fire an event here and let it bubble. Resolves when every (possibly async) handler has finished. */
   async fire(type: string, init: Partial<FakeEvent> = {}): Promise<FakeEvent> {
     let stopped = false;
@@ -371,6 +372,7 @@ export class Doc {
   querySelector(sel: string): El | null { return this.root.querySelector(sel); }
   querySelectorAll(sel: string): El[] { return this.root.querySelectorAll(sel); }
   addEventListener(type: string, fn: Handler): void { this.root.addEventListener(type, fn); }
+  removeEventListener(type: string, fn: Handler): void { this.root.removeEventListener(type, fn); }
 }
 
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link"]);

@@ -8,6 +8,7 @@ import { IMAGE_CSS, imageScript } from "./author-image-client.js";
 import { WALK_CSS, walkScript } from "./walkthrough-client.js";
 import { AGENT_CSS, agentScript } from "./agent-client.js";
 import { SOURCE_KINDS } from "./records.js";
+import { wordDiff } from "./word-diff.js";
 
 export const AUTHOR_CSS = `
 /* The author's own bar is only where a panel opens: its buttons are in the header's Menu (Guided steps, New doc). */
@@ -26,7 +27,7 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-panel{margin:8px 0;padding:12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;font:400 var(--t2)/1.4 var(--sans)}
 .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
 .au-panel label,.au-panel .au-lbl{display:grid;gap:4px;font:700 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
-.au-panel select,.au-panel input[type=text],.au-panel input[type=date],.au-panel textarea,.au-ren input[type=text]{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
+.au-panel select,.au-panel input[type=text],.au-panel input[type=date],.au-panel textarea{min-height:44px;padding:8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans);text-transform:none;letter-spacing:0;max-width:100%}
 .au-panel textarea{width:100%;min-height:88px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:var(--t1)}
 .au-panel .au-wide{flex:1 1 100%}
 .au-panel label.au-keep{display:inline-flex;flex-direction:row;align-items:center;gap:6px;min-height:44px;font:400 var(--t2)/1 var(--sans);text-transform:none;letter-spacing:0;color:var(--ink)}
@@ -38,19 +39,27 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 .au-diff{margin:0;padding:8px;border:1px solid var(--hair);border-radius:var(--r);overflow:auto;max-height:240px;font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace;white-space:pre;overflow-wrap:normal}
 .au-diff .add{color:var(--k-evidence)}
 .au-diff .del{color:var(--red)}
+/* A risky edit's preview is the record's own words (P11): removed words struck in graphite, added words underlined, wrapped in the measure. Strike and underline tell them apart without colour. */
+.au-wdiff{margin:var(--s2,8px) 0 0;max-width:var(--measure);white-space:pre-wrap;overflow-wrap:anywhere;font:400 var(--t3)/1.55 var(--serif,inherit);color:var(--ink)}
+.au-wdiff del{color:var(--graphite);text-decoration:line-through;text-decoration-thickness:1px}
+.au-wdiff ins{color:var(--ink);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;background:none}
 .au-err{margin:0;padding:8px;border:1px solid var(--red);border-radius:var(--r);color:var(--red)}
 .au-err ul{list-style:disc;padding-left:20px}
 .au-note{margin:0;color:var(--graphite);font-size:var(--t1)}
 .au-why{margin:0;flex:1 1 100%;color:var(--graphite);font:400 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0}
-.au-ren{display:grid;gap:8px;margin:0 0 var(--s4)}
-.au-ren .au-row{align-items:center}
-.au-ren input[type=text]{flex:1 1 240px;min-width:0;font-size:var(--t3)}
-.au-ren button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
+html[data-author] .doc-section>.sec-head>h2[contenteditable]{outline:none;caret-color:var(--ink)}
+html[data-author] .doc-section>.sec-head>h2[contenteditable]:focus-visible{outline:none}
+.au-ren{margin:var(--s1) 0 var(--s3)}
+.au-ren:has(>div:empty){display:none}
+.au-ren .au-note{margin:0;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:calc(var(--toast-h,0px) + var(--lift,0px))}
 html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56px) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
-.au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
-.au-undo .au-why{flex:1 1 auto;margin:0}
+/* One row: what was done, then Undo, on the text's left edge (--toast-x, set from the title) and no wider than the measure. */
+.au-undo{position:fixed;font-size:17px;left:var(--toast-x,var(--edge));bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s3);margin:0;box-sizing:border-box;min-height:44px;max-width:min(var(--measure),calc(100vw - var(--toast-x,var(--pad)) - var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:0 var(--s1) 0 var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
+.au-undo .au-why{flex:1 1 auto;margin:0;font:400 var(--t2)/1.4 var(--sans);color:var(--ink)}
+.au-panel.au-undo button.au-do[data-au="undo"]{min-height:44px;padding:0 var(--s2);border:0;background:none;color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em}
+.au-panel.au-undo button.au-do[data-au="undo"]:hover:not(:disabled){background:var(--hair-soft);color:var(--ink)}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
 @media print{.au-undo,.au-ren,.au-changes{display:none!important}}
 .au-changes{position:fixed;left:var(--edge);bottom:calc(var(--toast-h,0px) + var(--s4) + var(--lift,0px));z-index:9;margin:0;width:min(520px,calc(100vw - 2*var(--pad)));max-height:min(70dvh,560px);overflow:auto;background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow);box-sizing:border-box}
@@ -218,6 +227,13 @@ async function auPostNow(op,args,dry,extra){
   if(!r.ok&&!j.errors)j.errors=[j.error||("Request failed ("+r.status+")")];
   return j;
 }
+${wordDiff.toString()}
+// The preview of a risky edit: the words as they were and will be, in one wrapped paragraph.
+function auWordDiffNode(a,b){
+  const p=auEl("p",{class:"au-wdiff","aria-label":"Change preview"});
+  for(const [k,t] of wordDiff(a,b))p.append(k===0?t:auEl(k<0?"del":"ins",{text:t}));
+  return p;
+}
 function auDiffNode(d){
   const pre=auEl("pre",{class:"au-diff",tabindex:"0","aria-label":"Change preview"});
   for(const line of d.split("\\n")){pre.append(auEl("span",{class:line[0]==="+"?"add":line[0]==="-"?"del":"",text:line+"\\n"}));}
@@ -351,10 +367,28 @@ function auQuickLog(trail){
 // Like every change here it is previewed first; Apply puts the kept version back.
 // quick: right after a delete or a sign off the toast says what was done and Undo is one press (it puts the file back as it was before
 // that one change; the server refuses if the file has moved since, and an approval is never brought back by it).
+// The toast's words for a kept change. The stored "what" ("set c-x (in the browser)") is a key the server reads back
+// (versions.ts tells page edits from outside ones by it), so it is never changed: only how it reads here.
+function auTypeWord(rec){const t=rec&&rec.dataset?rec.dataset.type:"";const w={evidence:"Source",note:"Note",claim:"Claim",decision:"Decision",risk:"Risk",goal:"Goal",term:"Term",summary:"Summary"}[t];return w||"Record";}
+function auWhatSay(w){
+  w=String(w||"");
+  const br=w.endsWith(" (in the browser)"),s=br?w.slice(0,-17):w;
+  let m;
+  if((m=/^set (\\S+)$/.exec(s)))return "Edit saved.";
+  if((m=/^delete (\\S+)$/.exec(s)))return "Deleted.";
+  if(s.startsWith("rename section"))return "Section renamed.";
+  if((m=/^sign off (\\d+) records?$/.exec(s)))return "Approved "+m[1]+(m[1]==="1"?" record.":" records.");
+  if((m=/^(?:guided step [^:]*: )?(\\d+) edits?$/.exec(s)))return m[1]==="1"?"Edit saved.":m[1]+" edits saved.";
+  if(s.startsWith("add figure"))return "Figure added.";
+  if(s.startsWith("add"))return "Added.";
+  if(s==="accept suggestion")return "Suggestion accepted.";
+  if(s.startsWith("revert")||s.startsWith("put back"))return "Put back.";
+  return br?"Change saved.":"The doc changed outside this page.";
+}
 function auUndoBox(what,quick){
   const box=auEl("div",{class:"au-panel au-undo",role:"status","aria-label":"Undo"});
-  const say=auEl("p",{class:"au-why",text:quick?quick:"Last change: "+what+"."});
-  const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo last change"});
+  const say=auEl("p",{class:"au-why",text:quick?quick:auWhatSay(what)});
+  const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo","aria-label":"Undo: "+(quick?quick:auWhatSay(what))});
   const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
   const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const actions=auEl("div",{class:"au-actions"},apply,cancel);actions.hidden=true;
@@ -367,7 +401,6 @@ function auUndoBox(what,quick){
     actions.hidden=true;result.replaceChildren(err);
   };
   if(quick){
-    go.textContent="Undo";go.setAttribute("aria-label","Undo: "+quick);
     go.addEventListener("click",async()=>{
       // Set before the await: a second press does nothing.
       if(busy)return;busy=true;go.disabled=true;
@@ -389,6 +422,7 @@ function auUndoBox(what,quick){
   cancel.addEventListener("click",()=>{actions.hidden=true;result.replaceChildren();});
   box.append(say,go,result,actions);
   if(typeof ResizeObserver==="function")new ResizeObserver(()=>auToastSize()).observe(box);
+  if(typeof addEventListener==="function"&&!auUndoBox.wired){auUndoBox.wired=true;addEventListener("resize",()=>auToastSize());}
   return box;
 }
 // The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
@@ -417,6 +451,8 @@ function auCornerClear(t){
   if(ab.width>0&&ab.bottom>tb.top&&ab.top<tb.bottom&&ab.right>tb.left&&ab.left<tb.right)scrollBy(0,ab.bottom-tb.top+16);
 }
 function auToastSize(){
+  const ed=main.querySelector("h1")||main.querySelector(".rec");
+  if(ed&&ed.getBoundingClientRect)document.documentElement.style.setProperty("--toast-x",Math.max(0,Math.round(ed.getBoundingClientRect().left))+"px");
   const t=auCorner();
   const h=t?Math.ceil(t.getBoundingClientRect().height)+32:0;
   document.documentElement.style.setProperty("--toast-h",h+"px");
@@ -502,9 +538,15 @@ async function auVerLoad(){
 }
 // The records changed since approved that are still undecided (one put back is hidden until the next report, as a Changes row is).
 function auSinceRef(it){return {id:typeof it.ver==="string"?it.ver:""};}
+// The records this tab's author changed by hand (kept for the tab): their own edit is never theirs to review, so a record they
+// changed after it was approved is not in the "N to review" queue (it waits in the Menu's approved list like any pending record).
+const AU_MINE_KEY="${STORAGE_PREFIX}-au-mine";
+function auMine(){try{const a=JSON.parse(sessionStorage.getItem(AU_MINE_KEY)||"[]");return new Set(Array.isArray(a)?a.filter(x=>typeof x==="string"):[]);}catch(e){return new Set();}}
+function auMineAdd(id){if(typeof id!=="string"||!id)return;try{const m=auMine();m.add(id);sessionStorage.setItem(AU_MINE_KEY,JSON.stringify([...m].slice(-500)));}catch(e){}}
 function auSinceItems(){
   if(!auVer||!Array.isArray(auVer.since))return [];
-  return auVer.since.filter(it=>!auVerDone.has(auVerKey(auSinceRef(it),it)));
+  const mine=auMine();
+  return auVer.since.filter(it=>!mine.has(it.id)&&!auVerDone.has(auVerKey(auSinceRef(it),it)));
 }
 // True while there is a review queue: an agent's review, or records changed since approved.
 function auQueueOn(){return !!auVer&&(auVer.review||auSinceItems().length>0);}
@@ -887,7 +929,7 @@ function auDiffDraw(box,it){
   if(it.since===true)fold.append(auEl("p",{class:"au-why au-back au-since",text:"Changed since approved"}));
   const bare=it.since===true&&!it.ver;
   if(bare)fold.hidden=false;
-  else if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you signed it off. Keep signs it off again."}));
+  else if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you approved it. Keep approves it again."}));
   else{
     const rec=host.closest?host.closest(".rec"):null;
     const prose=host.querySelector(":scope > .body")||host.querySelector(":scope > .pq");
@@ -1250,6 +1292,8 @@ function auProposer(o){
   let pending=null,busy=false;
   const fail=(j)=>{
     pending=null;actions.hidden=true;
+    // A refusal the caller can say in plain words (o.refused gives the nodes, or null for the server's list).
+    if(o.refused&&j.status!==409){const v=o.refused(j);if(v){result.replaceChildren(...v);return;}}
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
     if(j.status===409)auStale(box);
@@ -1262,7 +1306,8 @@ function auProposer(o){
     const j=await auPost(op,args,true);busy=false;
     if(!j.ok){fail(j);return;}
     pending={op,args};actions.hidden=false;apply.disabled=false;
-    result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
+    if(o.view)result.replaceChildren(...o.view(j));
+    else result.replaceChildren(auEl("p",{class:"au-note",text:"Preview only, nothing written yet."}),auDiffNode(j.diff));
     if(focusApply)apply.focus();
   }
   // Resolves true when the change is written (and the page drawn again), false when it is not (the reason is shown in result).
@@ -1270,6 +1315,7 @@ function auProposer(o){
     if(busy)return false;busy=true;
     const j=await auPost(op,args,false);busy=false;
     if(j.ok){
+      if(args&&typeof args.id==="string")auMineAdd(args.id);
       let ex=extra||{};
       // The server kept no copy (j.undo is false): the toast must not offer an Undo that cannot work, and says so.
       if(j.undo===false&&typeof ex.quick==="string"){ex=Object.assign({},ex);ex.say=ex.quick+" It cannot be undone.";delete ex.quick;}
@@ -1295,27 +1341,75 @@ function auFocusBody(rec){
   rb.setAttribute("tabindex","-1");rb.style.outline="none";
   rb.focus({preventScroll:true});
 }
+// A refused delete in plain words (P22): no ids, no red box. When all that holds it is its own evidence, one action deletes
+// it with its sources: the same delete op with with-evidence, one write and one undo step, checked again by the server.
+let auDelByKey=false;
+function auDelRefused(rec,id,j,dx){
+  const errs=Array.isArray(j.errors)?j.errors.map(String):[],head=errs[0]||"";
+  const n=errs.slice(1).filter(e=>e.startsWith("  ")).length;
+  const word=auTypeWord(rec).toLowerCase();
+  const line=auEl("p",{class:"au-note"});
+  const box=auEl("div",{class:"au-refused",role:"status"},line);
+  if(head.indexOf("review item")>=0){line.textContent="This "+word+" has "+(n===1?"a comment":n+" comments")+" on it. Resolve "+(n===1?"it":"them")+" first.";return [box];}
+  if(!(head.indexOf(" link")>=0&&n>0))return null;
+  line.textContent="This "+word+" is still needed by "+(n===1?"another record.":n+" other records.");
+  (async()=>{
+    const d=await auPost("delete",{id:id,"with-evidence":"1"},true);
+    if(!d||!d.ok){line.textContent=(n===1?"Another record points":n+" other records point")+" at this "+word+". Change "+(n===1?"it":"them")+" first.";return;}
+    line.textContent="This "+word+" has "+n+(n===1?" source.":" sources.");
+    const go=auEl("button",{type:"button",class:"au-delall",text:"Delete with its sources"});
+    go.addEventListener("click",async()=>{go.disabled=true;const ok=await dx.write("delete",{id:id,"with-evidence":"1"},{quick:auTypeWord(rec)+" and its sources deleted."});if(!ok)go.disabled=false;});
+    box.append(go);
+    // From the keyboard, focus goes to the one action; after a pointer click it stays put, so no ring is drawn.
+    if(auDelByKey)go.focus({preventScroll:true});
+  })();
+  return [box];
+}
+// A record as a screen reader hears it: its type and first words ("claim: A doc is only the start"), never its id.
+function auRecName(rec,text){
+  const w=[];let cur="";const t=String(text||"");
+  for(let i=0;i<t.length&&w.length<6;i++){const c=t[i];if(c===" "||c==="\\n"||c==="\\t"||c==="\\r"){if(cur){w.push(cur);cur="";}}else if("*_\`#>[]".indexOf(c)<0)cur+=c;}
+  if(cur&&w.length<6)w.push(cur);
+  return auTypeWord(rec).toLowerCase()+(w.length?": "+w.join(" "):"");
+}
+// "Approved by Sam on 2026-12-09" (the hidden stamp the server leaves in the footer) as the header says it: "Approved by Sam, 9 Dec 2026".
+function auApprLine(rec){
+  const n=rec&&rec.querySelector?rec.querySelector(":scope > .rbody > .rec-foot > .appr"):null;
+  const t=n?String(n.textContent||"").trim():"";
+  if(!t)return "";
+  const i=t.lastIndexOf(" on "),d=i>=0?t.slice(i+4):"";
+  if(d.length!==10||d[4]!=="-"||d[7]!=="-")return t;
+  const mo=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(d.slice(5,7))-1];
+  if(!mo)return t;
+  const head=t.slice(0,i);
+  return head+(head==="Approved"?" ":", ")+Number(d.slice(8,10))+" "+mo+" "+d.slice(0,4);
+}
 function auInline(rec){
   const id=rec.dataset.recordId,start=AU_BODIES[id];
-  const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+id,"data-au-inline":id});
-  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+id,rows:String(Math.min(16,Math.max(3,start.split("\\n").length+1)))});
+  const nm=auRecName(rec,start);
+  const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+nm,"data-au-inline":id});
+  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+nm,rows:"1"});
   ta.value=start;
-  const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+id,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
+  const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+nm,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
   const menu=auEl("div",{class:"au-menu"});menu.hidden=true;
-  const del=auEl("button",{type:"button",text:"Delete","aria-label":"Delete "+id});
+  const del=auEl("button",{type:"button",text:"Delete "+auTypeWord(rec).toLowerCase(),"aria-label":"Delete "+nm});
+  // Who approved this record, said once and only here (the header says it for the doc): one quiet line above Delete.
+  const ap=auApprLine(rec);
+  if(ap)menu.append(auEl("p",{class:"au-appr",text:ap}));
   menu.append(del);
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
   const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;
   // Focus goes back to the record's row only when the person asked for the save with the keyboard (or pressed Apply); a save caused by clicking elsewhere never takes focus from where they went.
   let wantFocus=false,closed=false,saving=null;
-  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus})});
-  const dx=auProposer();
+  // The preview shows the words that change, not the file: struck old words, underlined new ones.
+  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus,quick:"Edit saved."}),view:()=>[auEl("p",{class:"au-note",text:approved&&!keep.checked?"Not saved yet. Saving takes its approval off.":"Not saved yet."}),auWordDiffNode(start,ta.value)]});
+  const dx=auProposer({refused:(j)=>auDelRefused(rec,id,j,dx)});
   px.apply.addEventListener("click",()=>{wantFocus=true;});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
   const sum=rec.querySelector(":scope > summary");
   // Focus goes back to the record's body, not its summary row: focusing the summary draws the header row and moves the text under the pointer.
-  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);box.remove();rec.classList.remove("au-editing");if(back)auFocusBody(rec);};
+  const shut=(back)=>{closed=true;document.removeEventListener("click",outside,true);document.removeEventListener("keydown",pvDoc);box.remove();rec.classList.remove("au-editing");if(back)auFocusBody(rec);};
   const args=()=>{const a={id,key:"text",value:ta.value||" ",raw:"1"};if(keep.checked)a["keep-status"]="1";return a;};
   const propose=async(focusApply)=>{await px.propose("set",args(),!!focusApply);keepRow.hidden=!(approved&&px.ready());};
   // Resolves true when this editor has nothing left to do (unchanged, or written and drawn), false when it stays open (a preview waits for Apply, or the write was refused).
@@ -1340,14 +1434,16 @@ function auInline(rec){
     save("blur");
   }
   const menuShut=(back)=>{menu.hidden=true;more.setAttribute("aria-expanded","false");if(back)more.focus();};
-  more.addEventListener("click",()=>{
+  // Opened from the keyboard (a click with no pointer, detail 0), focus goes to Delete; a pointer click leaves focus where it was, so no ring is drawn.
+  more.addEventListener("click",(e)=>{
     const on=menu.hidden;menu.hidden=!on;more.setAttribute("aria-expanded",String(on));
-    if(on)del.focus();
+    if(on&&!(e&&e.detail>0))del.focus();
   });
-  del.addEventListener("click",async()=>{
+  del.addEventListener("click",async(e)=>{
+    auDelByKey=!(e&&e.detail>0);
     menuShut(false);
     del.disabled=true;
-    const ok=await dx.write("delete",{id},{quick:"Deleted "+id+"."});
+    const ok=await dx.write("delete",{id},{quick:auTypeWord(rec)+" deleted."});
     if(!ok)del.disabled=false;
   });
   keep.addEventListener("change",()=>{propose(false);});
@@ -1356,7 +1452,24 @@ function auInline(rec){
     if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();save("key");}
   });
   // Esc cancels: what was typed is dropped and the record is as the file has it. (Esc with the "..." open only shuts that.)
+  // While a preview waits: Enter applies it, Esc cancels it (the typed words stay in the box). Also when the click that left
+  // the box landed on plain page text (focus on the body), so the keys work without going back into the box.
+  const pvKey=(e)=>{
+    if(closed||!px.ready()||e.isComposing||e.keyCode===229)return false;
+    if(e.key==="Enter"&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();wantFocus=true;px.apply.click();return true;}
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();px.clear();keepRow.hidden=true;ta.focus();return true;}
+    return false;
+  };
+  const pvDoc=(e)=>{
+    if(!box.isConnected){document.removeEventListener("keydown",pvDoc);return;}
+    const a=document.activeElement;
+    if(a&&a!==document.body&&!box.contains(a))return;
+    if(box.contains(e.target))return;
+    pvKey(e);
+  };
+  document.addEventListener("keydown",pvDoc);
   box.addEventListener("keydown",(e)=>{
+    if(pvKey(e))return;
     if(e.key!=="Escape"||e.isComposing||e.keyCode===229)return;
     e.preventDefault();e.stopPropagation();
     if(!menu.hidden){menuShut(true);return;}
@@ -1414,32 +1527,51 @@ function auEditRec(rec,force){
   return true;
 }
 // A section's heading, renamed where it stands: the title only (its id stays, so records keep their place).
+// Rename in place (P7): the heading itself becomes the field, at its own size and in its own spot. Enter saves (and so does
+// leaving it with a change), Esc puts the old title back. No box, no Save or Cancel. A refusal is said on one quiet line under it.
 function auRename(sec){
   const h2=sec.querySelector(":scope > .sec-head > h2"),head=sec.querySelector(":scope > .sec-head");
   if(!h2||!head)return;
-  const have=sec.querySelector(":scope > .au-ren");
-  if(have){const i=have.querySelector("input");if(i)i.focus();return;}
+  if(h2.getAttribute("contenteditable")){h2.focus();return;}
   const id=sec.dataset.section,title=h2.textContent;
-  const box=auEl("div",{class:"au-ren",role:"group","aria-label":"Rename section "+title});
-  const inp=auEl("input",{type:"text",maxlength:"140","aria-label":"Section title","data-au":"sec-title"});inp.value=title;
-  const save=auEl("button",{type:"button",class:"au-do au-go",text:"Save"}),cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const px=auProposer();
-  const shut=()=>{box.remove();h2.focus();};
-  const go=()=>{
-    const t=inp.value.trim();
-    if(!t){px.note("Give the section a title.");return;}
-    if(t===title){px.note("Nothing changed.");return;}
-    return px.write("rename-section",{id:id,to:id,title:t});
+  const say=auEl("div",{class:"au-ren"},px.result);
+  h2.setAttribute("contenteditable","plaintext-only");
+  h2.setAttribute("role","textbox");h2.setAttribute("aria-label","Section title");h2.setAttribute("data-au","sec-title");h2.setAttribute("spellcheck","false");
+  h2.dataset.auWas=title;
+  head.after(say);
+  let done=false,busy=false;
+  const off=()=>{
+    for(const a of ["contenteditable","role","aria-label","data-au","spellcheck","data-au-was"])h2.removeAttribute(a);
+    h2.removeEventListener("keydown",key);h2.removeEventListener("blur",blur);
+    say.remove();
   };
-  save.addEventListener("click",go);
-  cancel.addEventListener("click",shut);
-  inp.addEventListener("keydown",(e)=>{
+  const cancel=(back)=>{if(done)return;done=true;h2.textContent=title;off();if(back)h2.focus();};
+  const read=()=>{const w=[];for(const p of String(h2.textContent||"").split(" "))if(p.trim())w.push(p.trim());return w.join(" ");};
+  const go=async()=>{
+    if(done||busy)return;
+    const t=read();
+    if(!t){px.note("Give the section a title.");h2.focus();return;}
+    if(t===title){cancel(true);return;}
+    if(t.length>140){px.note("Keep the title under 140 characters.");h2.focus();return;}
+    busy=true;
+    const ok=await px.write("rename-section",{id:id,to:id,title:t},{focusSel:'.doc-section[data-section="'+CSS.escape(id)+'"] > .sec-head > h2'});
+    busy=false;
+    if(!ok){h2.focus();return;}
+    done=true;off();
+    // The heading may have been drawn again: focus goes back to the one on the page now, without moving it.
+    const now=document.querySelector('.doc-section[data-section="'+CSS.escape(id)+'"] > .sec-head > h2');
+    if(now&&document.activeElement!==now)now.focus({preventScroll:true});
+  };
+  const key=(e)=>{
     if(e.key==="Enter"){e.preventDefault();go();}
-    else if(e.key==="Escape"){e.preventDefault();shut();}
-  });
-  box.append(inp,auEl("div",{class:"au-row"},save,cancel),px.result,px.actions);
-  head.after(box);
-  inp.focus();if(inp.select)inp.select();
+    else if(e.key==="Escape"){e.preventDefault();if(e.stopPropagation)e.stopPropagation();cancel(true);}
+  };
+  // Leaving it saves a real change, like a record's text; leaving it empty or unchanged puts the title back.
+  const blur=()=>{setTimeout(()=>{if(done||busy||document.activeElement===h2)return;const t=read();if(t&&t!==title)go();else cancel(false);},0);};
+  h2.addEventListener("keydown",key);h2.addEventListener("blur",blur);
+  h2.focus();
+  try{const r=document.createRange(),sel=window.getSelection();r.selectNodeContents(h2);sel.removeAllRanges();sel.addRange(r);}catch(e){}
 }
 // The author's bar: where Guided steps and New doc open their panels (their buttons are in the header's Menu).
 function auBar(){
@@ -1492,13 +1624,14 @@ function auTopWire(){
 }
 // What the live region says after a write, in words: "Added c-1, pending review."
 function auSaid(op,id){
-  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+". It needs your review.";
-  if(op==="delete")return "Deleted "+id+".";
-  if(op==="rename-section")return "Renamed the section.";
-  return "Saved "+id+".";
+  const r=typeof findRec==="function"?findRec(id):null;
+  if(/^add-/.test(op)||op==="log-decision")return "Added. It needs your review.";
+  if(op==="delete")return auTypeWord(r)+" deleted.";
+  if(op==="rename-section")return "Section renamed.";
+  return "Edit saved.";
 }
 function auHist(word,j){
-  return word+": "+(typeof j.what==="string"&&j.what?j.what:"the last change")+"."+(typeof j.diff==="string"&&j.diff.indexOf("approval comes only from Approve")>=0?" An approval is never brought back: that record is pending.":"");
+  return (word==="Undid"?"Undone.":"Redone.")+(typeof j.diff==="string"&&j.diff.indexOf("approval comes only from Approve")>=0?" An approval is never brought back: that record is pending.":"");
 }
 // One polite live region for everything the author does: it speaks after a swap, an undo, a redo.
 let auLive=null;
@@ -1636,13 +1769,20 @@ async function auRefresh(j,o,n){
     els.forEach(r=>{r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash");setTimeout(()=>r.classList.remove("flash"),1800);});
     auSay(els.length?"The file changed. "+els.length+(els.length===1?" record was":" records were")+" updated.":"The file changed.");
   }
-  let target=null;
+  const stay=()=>{
+    const nr=anchor?recOf(anchor.id):null;
+    if(nr&&anchor){const d=nr.getBoundingClientRect().top-anchor.top;if(Math.abs(d)>1)scrollBy(0,d);}
+    else if(Math.abs(scrollY-y)>1)scrollTo(0,y);
+  };
+  let target=null,near=false;
   if(o.focus){
     target=recOf(o.focus);
     if(target&&target.closest("[hidden]")&&typeof flashRecord==="function"){flashRecord(o.focus,null);target=null;}
   }else if(o.focusSel){target=document.querySelector(o.focusSel);}
   else if(actRec&&act&&!act.isConnected){
     target=recOf(actRec.dataset.recordId)||recOf(lost[0])||recOf(lost[1]);
+    // The record that had focus is gone (deleted): its neighbour takes it on its body, so no header row or ring is drawn.
+    near=!!target&&target.dataset.recordId!==actRec.dataset.recordId;
     if(target&&target.classList.contains("rec")&&target.dataset.recordId!==actRec.dataset.recordId)auSay("The record you were on changed, so focus moved to a neighbouring one.");
   }
   else if(act&&act!==document.body&&!act.isConnected){target=main;}
@@ -1652,18 +1792,16 @@ async function auRefresh(j,o,n){
       for(let d=target.parentElement?target.parentElement.closest("details.fold,details.rec"):null;d;d=d.parentElement?d.parentElement.closest("details.fold,details.rec"):null)d.open=true;
       const sm=target.querySelector(":scope > summary");
       // After an edit saved from the keyboard focus returns to the record's body: the summary would draw its header row and move the text.
-      if(o.focusBody)auFocusBody(target);
+      if(o.focusBody||near)auFocusBody(target);
       else if(sm)sm.focus({preventScroll:true});
-      if((o.focusBody||sm)&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
+      if((o.focusBody||near||sm)&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});
+      // Focus on something that is not a record (a heading, the doc) does not move the page: the reader stays where they were.
+      stay();
     }
-  }else{
-    const nr=anchor?recOf(anchor.id):null;
-    if(nr&&anchor){const d=nr.getBoundingClientRect().top-anchor.top;if(Math.abs(d)>1)scrollBy(0,d);}
-    else if(Math.abs(scrollY-y)>1)scrollTo(0,y);
-  }
+  }else stay();
   return true;
 }
 // A node's place in its list: a record by its id, a section by its name, a row of tiles by its records, anything else by its tag and turn.
@@ -1760,6 +1898,8 @@ function auWireTree(node){
   const has=(x,c)=>x.classList&&x.classList.contains(c);
   [node,...node.querySelectorAll(".rec")].filter(x=>has(x,"rec")).forEach(auWireRec);
   [node,...node.querySelectorAll(".doc-section")].filter(x=>has(x,"doc-section")).forEach(auWireSection);
+  // A heading drawn again on its own (the section kept): wired through its section.
+  if(!has(node,"doc-section")&&node.closest){const s=node.closest(".doc-section");if(s)auWireSection(s);}
 }
 // Flows, sequences and walks wire only what they have not wired; the mock wiring starts over, so the frames it already
 // knew are put back after it.
@@ -1911,14 +2051,15 @@ function auWireRec(rec){
   }
 }
 // A section is renamed by clicking its heading (or Enter on it).
+// The wiring is on the heading itself: a swap that draws only the heading again (after a rename) gets it again.
 function auWireSection(sec){
-  if(AU_WIRED.has(sec))return;
-  AU_WIRED.add(sec);
   const h2=sec.querySelector(":scope > .sec-head > h2");
-  if(!h2)return;
+  if(!h2||AU_WIRED.has(h2))return;
+  AU_WIRED.add(h2);
   h2.setAttribute("tabindex","0");
-  h2.addEventListener("click",()=>{if(auSelected())return;auRename(sec);});
-  h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2){e.preventDefault();auRename(sec);}});
+  const at=()=>h2.closest(".doc-section");
+  h2.addEventListener("click",()=>{if(auSelected())return;const s=at();if(s)auRename(s);});
+  h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2&&!h2.getAttribute("contenteditable")){e.preventDefault();const s=at();if(s)auRename(s);}});
 }
 // Sign off: "12 of 102 signed off" is one quiet row in the Menu, a fraction and not a to-do (the server draws it: chrome-client.ts signoffHtml). It opens a list by
 // section; each row jumps to its record. One button signs off exactly the records the list showed: the page sends their ids and the
@@ -2071,7 +2212,7 @@ function auLiveGot(h){
 // Typed and not yet saved: an editor whose text differs from the file's, a rename, a half-filled guided panel.
 function auLiveDirty(){
   for(const b of document.querySelectorAll(".au-inline[data-au-inline]")){const tx=b.querySelector("textarea");if(tx&&tx.value!==AU_BODIES[b.getAttribute("data-au-inline")])return true;}
-  for(const i of document.querySelectorAll(".au-ren input")){const h=i.closest(".doc-section")?.querySelector(":scope > .sec-head > h2");if(!h||i.value!==h.textContent)return true;}
+  for(const h of document.querySelectorAll(".sec-head > h2[data-au-was]"))if(h.textContent!==h.getAttribute("data-au-was"))return true;
   for(const i of document.querySelectorAll('#au-bar input[type=text],#au-bar textarea,#guide input[type=text],#guide textarea'))if(i.value.trim())return true;
   return false;
 }
