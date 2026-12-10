@@ -110,3 +110,15 @@ describe("item 5: impact tiles", () => {
     expect(IMPACT_CSS).toContain(".tiles>.rec .rail{min-width:0;max-width:100%}");
   });
 });
+
+import { FIGURE_CSS } from "../src/intake-view.js";
+describe("item 6: figure in dark, pins on a phone, the year", () => {
+  it("dims in dark and shows full on hover/focus; a 16px pin with a 44px hit area under 700px; 'captured 9 Dec 2026'; stale state unchanged", () => {
+    expect(FIGURE_CSS).toContain('[data-theme="dark"] .fig-img img{filter:brightness(.85)}');
+    expect(FIGURE_CSS).toContain(".fig-img:hover img,.fig-img:focus-within img{filter:none}");
+    expect(FIGURE_CSS).toContain("@media (max-width:699px){.hs{width:16px;height:16px;border-width:1.5px;font-size:10px}.hs::before,.hs-dn::before{inset:-14px}}");
+    expect(FIGURE_CSS).toContain(".fig-src.fig-old{color:var(--warn)}");
+    const html = renderDoc(parseDoc(readFileSync(join(here, "..", "examples", "refs-demo", "checkout.md"), "utf8"), "checkout.md").doc);
+    expect(html).toContain("Figma frame, captured 9 Dec 2026");
+  });
+});

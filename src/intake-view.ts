@@ -278,5 +278,11 @@ a.fig-src:hover{color:var(--ink);text-decoration-color:currentColor}
 .fig-missing{display:flex;flex-direction:column;gap:4px;padding:18px 16px;border:1px dashed var(--graphite);border-radius:var(--r);color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .fig-missing b{color:var(--ink);font-weight:700}
 .fig-why{overflow-wrap:anywhere}
+/* Dark: a white-ground image is dimmed so it is not the brightest thing on the page (P20); hover or focus inside it shows it at full brightness. DESIGN.md, Figure. */
+[data-theme="dark"] .fig-img img{filter:brightness(.85)}
+@media (prefers-color-scheme:dark){:root:not([data-theme]) .fig-img img{filter:brightness(.85)}}
+.fig-img:hover img,.fig-img:focus-within img{filter:none}
+/* A phone: the pin is a 16px dot (it covered what it pointed at at 26px); the hit area stays 44px. */
+@media (max-width:699px){.hs{width:16px;height:16px;border-width:1.5px;font-size:10px}.hs::before,.hs-dn::before{inset:-14px}}
 @media print{.hs{box-shadow:none}}
 `;

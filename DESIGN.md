@@ -62,6 +62,7 @@ Light values are L .45, chroma .06 to .13.
 - **Marks:** `mark` is a 2px blue underline (pencil). `mark.inked` is a 1px ink underline. Key chip (pill, blue border) ties a mark to its margin query.
 - **Margin query:** dashed graphite top rule in pencil state. States: reading (animated dashed rule), approved (solid ink rule, ink key), flagged and error (red rule and status).
 - **Figures:** SVG flow, ink strokes 1.25px, `pencil` class = dashed. Hover or focus dims non-adjacent nodes. Narrow variant under 700px.
+- **Figure record dim (`.fig-img`, src/intake-view.ts, added 2026-12-11):** in dark a raster figure is shown at `filter:brightness(.85)` so a white-ground image is never the brightest thing on the page (P20); hover or focus inside the image (a pin) shows it at full brightness. Under 700px a pin is a 16px dot with its number at 10px and a 44px hit area; the caption's capture day carries its year ("captured 9 Dec 2026"), and the stale state (amber, days past `refs-stale-days`) is unchanged.
 - **Bars (chart):** hairline axis, ink fill, tabular numbers. A % chart has a 0 to 100% axis with ticks and faint grid lines at 25%. A sample size is a small `n=42` under the label (graphite, tabular). A bar or point under `min-n` is the amber hatch with an ink outline, and the chart says what the hatch means in words.
 - **Buttons:** solid ink, hover blue; `line` and `text` variants. Min height 44px.
 
