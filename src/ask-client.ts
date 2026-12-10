@@ -311,7 +311,7 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 /* Comments: a remark that needs no action says FYI in words, in graphite with a hollow dot. */
 .status-fyi{color:var(--graphite)}
 .status-fyi::before{background:transparent;border:1.5px solid currentColor;box-sizing:border-box}
-.ai-fyi{padding:0 6px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.4 var(--sans)}
+.ai-fyi{flex:none;white-space:nowrap;overflow-wrap:normal;padding:0 6px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.4 var(--sans)}
 /* .more label (display:block) is more specific than .ask-needs, so the row is set on .more .ask-needs: box and words share one centre line. */
 .more .ask-needs{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;cursor:pointer}
 .more .ask-needs[hidden]{display:none}
@@ -595,7 +595,10 @@ const asksBtn=document.createElement("button");
 asksBtn.type="button";asksBtn.className="btn asks-btn";asksBtn.id="asks-btn";asksBtn.hidden=true;
 asksBtn.setAttribute("aria-expanded","false");asksBtn.setAttribute("aria-controls","asks-panel");
 const asksPanel=document.getElementById("asks-panel"),asksList=document.getElementById("asks-list");
-(document.getElementById("more-pop")||document.querySelector(".tools")).insertBefore(asksBtn,document.getElementById("theme"));
+// In the Menu's first group (what comes back from readers), before the author's approved row.
+{const g=document.getElementById("mg-feedback");
+  if(g)g.insertBefore(asksBtn,document.getElementById("so"));
+  else{const t=document.getElementById("theme");(t&&t.parentNode||document.querySelector(".tools")).insertBefore(asksBtn,t);}}
 // The top bar's count: always there, opens the same panel as the Menu's asks button.
 const cmChip=document.createElement("button");
 cmChip.type="button";cmChip.className="btn cm-chip";cmChip.id="cm-chip";
@@ -816,8 +819,31 @@ function showMsg(text,retry){
   msgEl.querySelector("p").textContent=text||"";
   document.getElementById("ask-retry").hidden=!retry;
 }
+// A comment typed and not sent is never lost by closing the composer (Escape, a click elsewhere, the comments list opened from the
+// name step): it is kept for what it was written on and put back when the composer opens there again. This tab only, gone once sent
+// or once the reader empties the field.
+const CDRAFT_KEY="${STORAGE_PREFIX}-cdraft:"+DOC_KEY;
+let cdMem=null;
+function cdAll(){
+  if(!cdMem){
+    cdMem={};
+    try{const v=JSON.parse(sessionStorage.getItem(CDRAFT_KEY)||"{}");if(v&&typeof v==="object"&&!Array.isArray(v))Object.keys(v).forEach(k=>{if(k.charAt(0)==="["&&typeof v[k]==="string")cdMem[k]=v[k];});}catch(e){}
+  }
+  return cdMem;
+}
+function cdKey(c){return JSON.stringify([c.recordId,c.element||"",c.quote||""]);}
+function cdPut(c,text){
+  const all=cdAll(),k=cdKey(c);
+  delete all[k];
+  if(text&&text.trim())all[k]=String(text).slice(0,2000);
+  const ks=Object.keys(all);
+  while(ks.length>20)delete all[ks.shift()];
+  try{if(ks.length)sessionStorage.setItem(CDRAFT_KEY,JSON.stringify(all));else sessionStorage.removeItem(CDRAFT_KEY);}catch(e){}
+}
+function cdGet(c){const v=cdAll()[cdKey(c)];return typeof v==="string"?v:"";}
 function hide(){
   clearTimeout(selTimer);
+  if(cur&&(popState==="more"||popState==="who"))cdPut(cur,moreText.value);
   pop.hidden=true;popState="hidden";cur=null;
   popH=0;if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
@@ -1153,6 +1179,8 @@ function showMore(mode,keep){
   if(!keep){needsBox.checked=false;needsTouched=false;}
   needsLab.hidden=moreMode!=="comment";
   moreForm.hidden=false;renderSlots();
+  // What was typed here before and never sent comes back (cdPut in hide).
+  if(!keep&&cur&&!moreText.value){const d=cdGet(cur);if(d){moreText.value=d;if(d.includes("?"))needsBox.checked=true;moreReady();}}
   position();
   moreText.focus();
 }
@@ -1234,6 +1262,7 @@ async function save(slot,text){
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
     asks.push(data);
+    cdPut(c,"");
     hideBack();
     const sel=getSelection();if(sel)sel.removeAllRanges();
     applyAsks();
@@ -1266,6 +1295,8 @@ function saveLocal(slot,text){
   if(sgq)req.suggestion=sgq;
   const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++)+"-"+Math.random().toString(36).slice(2,8),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
   asks.push(a);localSave();
+  // Kept on the page now: it is no longer a draft.
+  cdPut(c,"");moreText.value="";
   hideBack();
   const sel=getSelection();if(sel)sel.removeAllRanges();
   applyAsks();
@@ -2271,17 +2302,23 @@ function applyAsks(){
     (t&&asksList.contains(t)?t:asksPanel).focus({preventScroll:true});
   }
   // The same count in the top bar and in the Menu.
-  // A reader's count says what it counts, at every width ("6 comments"); the author's keeps the short "open" word, dropped on a phone.
+  // A reader's count is what they can see on the page: every comment placed in the text that is not settled, FYI included ("6 comments",
+  // at every width). The author's is the work left, "N open": the ones that need action; the short word is dropped on a phone.
+  const placed=items.filter(it=>it.inLens&&(bucketOf(it.a)==="open"||bucketOf(it.a)==="fyi")).length;
+  const shown=isAuthor()?open:placed;
   cmChip.classList.toggle("cm-rd",!isAuthor());
-  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w",isAuthor()?"open":open===1?"comment":"comments"));
-  if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
-  // The author's "N open" has nothing to say at 0: it hides (the Menu's Comments row still opens the list). A reader's count stays.
-  cmChip.hidden=isAuthor()&&!open;
-  const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
+  cmChip.replaceChildren(el("span","cm-n",String(shown)),el("span","cm-w",isAuthor()?"open":shown===1?"comment":"comments"));
+  if(shown)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
+  // A zero is not a control: the count hides at 0 for both (the Menu's Comments row still opens the list).
+  cmChip.hidden=!shown;
+  // The title says what the number counts, and never less than what is placed.
+  const say=(o,f)=>(o?o+(o===1?" needs":" need")+" action":"")+(o&&f?", ":"")+(f?f+" FYI":"");
+  const pFyi=items.filter(it=>it.inLens&&bucketOf(it.a)==="fyi").length;
+  const cnt=isAuthor()?say(open,fyi):placed+(placed===1?" open comment":" open comments")+" on this page: "+say(placed-pFyi,pFyi);
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
-  asksBtn.textContent=open?open+(open===1?" comment":" comments"):"Comments";
-  asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"comment":"comments"):"Comments, none open")+", show the list");
+  asksBtn.textContent=shown?shown+(shown===1?" comment":" comments"):"Comments";
+  asksBtn.setAttribute("aria-label",(shown?shown+" open "+(shown===1?"comment":"comments"):"Comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
   const note=document.getElementById("asks-note"),lines=[];
   const bad=revNotes.unreadable+undrawn;

@@ -239,6 +239,7 @@ function auReload(note,own){
   if(wkActive()){wkLater(()=>auReload(note,own));return;}
   if(note){try{sessionStorage.setItem(AU_NOTE_KEY,note);}catch(e){}}
   if(own){try{sessionStorage.setItem(AU_OWN_KEY,"1");}catch(e){}}
+  auUndoSeen();
   if(typeof stashDraft==="function")stashDraft({author:auCollect()});
   location.reload();
 }
@@ -453,7 +454,8 @@ document.addEventListener("keydown",(e)=>{
 });
 function auUndoSync(){
   const mu=document.getElementById("mi-undo");
-  if(mu){mu.hidden=auUndoText===null;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>{auToastForce=true;try{auToastShow();}finally{auToastForce=false;}});}}
+  // Only what was changed on this visit (this tab, since it opened): a fresh load of a doc someone edited earlier offers no Undo.
+  if(mu){mu.hidden=auUndoText===null||!auUndoHere;if(!mu.dataset.wired){mu.dataset.wired="1";mu.addEventListener("click",()=>{auToastForce=true;try{auToastShow();}finally{auToastForce=false;}});}}
 }
 // Changes: what differs from the newest saved version, one row per record. Shown only when there is something. Every row's text
 // goes in through textContent. Revert is a dry run first, then Apply, which carries the base that dry run read: if the file moved
@@ -1536,6 +1538,10 @@ async function auDone(j,o){
 // The parts of the page that carry their own wiring: swapped only when both pages have them.
 const AU_WIRED_PARTS=["why-btn","why","contra-btn","contra","dstrip","trail"];
 let auUndoText=null,auQuick=null;
+// Whether the doc changed while this tab had it open (kept for the tab, so a reload after a change still offers Undo).
+const AU_HERE_KEY="${STORAGE_PREFIX}-au-here";
+let auUndoHere=false;
+function auUndoSeen(){auUndoHere=true;try{sessionStorage.setItem(AU_HERE_KEY,"1");}catch(e){}}
 // What the doc's children were as the server drew them (the figures store is not one): the "before" a swap compares the new page to. The live nodes are not that, they carry wiring.
 function auKids(box){return [...box.children].filter(n=>n.id!=="${FIGS_ID}");}
 // The live doc is not that at load: the table and code scripts have already changed it. So the first "before" is the served page itself, asked for once at load and kept only if the file has not moved since.
@@ -1588,6 +1594,7 @@ async function auRefresh(j,o,n){
   GD=Object.assign({steps:[],sections:[],recs:[],meter:{done:0,total:0,steps:[]},hidden:[],ai:0},store("${GUIDE_ID}"));
   const um=nd.querySelector('meta[name="${META_UNDO}"]');
   auUndoText=um?(um.getAttribute("content")||"an edit"):null;
+  auUndoSeen();
   // The toast comes up for this tab's own change only: a change from outside (live) leaves it as it was.
   if(!o.live)auToastOff=false;
   // A delete or a sign off gives its toast a one-press Undo (and says what was done); every other write keeps the preview-first one.
@@ -1770,11 +1777,14 @@ function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
   const imp=(n)=>document.importNode(n,true);
-  // "N of M signed off" in the Menu follows the file.
+  // "N of M approved" in the Menu follows the file.
   soSync(nd);
   // Records drawn again lose their mark: it is put back on the ones still waiting for a decision.
   auMarkSync();
   if(typeof agReviewSync==="function")agReviewSync();
+  // Guided steps stays in the Menu only while the steps have something left to ask.
+  const mg=both("mi-guide");
+  if(mg&&mg[0].hidden!==mg[1].hidden)mg[0].hidden=mg[1].hidden;
   const wb=both("why-btn");
   if(wb){const a=wb[0].querySelector(".why-c"),b=wb[1].querySelector(".why-c");if(a&&b)a.textContent=b.textContent;}
   const cb=both("contra-btn");
@@ -1932,7 +1942,7 @@ function soDraw(lines){
   if(!list||!all)return;
   list.replaceChildren(...soRows(lines));
   all.disabled=!lines.length||soBusy;
-  all.textContent=lines.length?"Sign off all "+lines.length:"Sign off all";
+  all.textContent=lines.length?"Approve all "+lines.length:"Approve all";
   soPlace();
 }
 // The list as the server sees the file now, with the plan base that binds Sign off all to exactly these records.
@@ -1970,7 +1980,7 @@ async function soAll(){
   if(all)all.disabled=true;
   const sent=soShown;
   // Each record goes through the same approve the CLI runs, about a second per dozen: say so instead of looking stuck.
-  soSay("Signing off "+sent.ids.length+(sent.ids.length===1?" record...":" records..."));
+  soSay("Approving "+sent.ids.length+(sent.ids.length===1?" record...":" records..."));
   const run=async()=>{
     try{
       const r=await fetch("/author/signoff",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({ids:sent.ids,base:sent.base})});
@@ -1987,12 +1997,12 @@ async function soAll(){
     if(j.ok){
       if(typeof j.base==="string")auSetBase(j.base);
       if(typeof chMore!=="undefined"&&chMore)chMore.close(true);
-      const said="Signed off "+j.count+(j.count===1?" record.":" records.");
+      const said="Approved "+j.count+(j.count===1?" record.":" records.");
       // The toast's Undo puts back exactly what this press changed (one undo step: the file as it was before). It approves nothing.
       await auDone(j,{say:said,quick:j.undo===false?undefined:said});
       return;
     }
-    const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not sign off.");
+    const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not approve.");
     // Not busy any more before the list is drawn again, or soDraw would leave the button off.
     soBusy=false;
     if(j.status===409)await soLoad();else if(all)all.disabled=false;
@@ -2103,6 +2113,8 @@ function authorWire(){
   let own=false;
   try{own=sessionStorage.getItem(AU_OWN_KEY)==="1";if(own)sessionStorage.removeItem(AU_OWN_KEY);}catch(e){}
   auToastOff=!own;
+  try{auUndoHere=sessionStorage.getItem(AU_HERE_KEY)==="1";}catch(e){}
+  if(own)auUndoSeen();
   auMainExtras();
   const trail=document.getElementById("trail");
   if(trail&&!trail.querySelector(".qlog")){const f=auQuickLog(trail);if(f)trail.append(f);}

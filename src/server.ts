@@ -2,9 +2,12 @@ import { applyRedo, applyUndo, planRedo, planUndo, stampDoc, writeWithUndo, type
 import { DOC_NAME, WIN_RESERVED } from "./doc-types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
+import { exportCmd } from "./export-md.js";
+import { shareDoc, shareZipFolder } from "./library.js";
 import { parseDoc } from "./parse.js";
 import { BODY_KEYS, TEXT_TYPES, previewChange, previewDiff, runOp, withoutRevivedApprovals } from "./edit.js";
 import { TABLE_LIMITS, lines as mdLines, splitRow } from "./md-table.js";
@@ -582,6 +585,43 @@ export function createLdocServer(opts: ServeOptions): Server {
     return next;
   }
 
+  /**
+   * One of the Share row's downloads, made by the commands' own code: "page" and "zip" are `docto share` (the copy with this
+   * machine's paths taken out; the zip is `share --zip`, the page its index.html), "markdown" is `docto export --md`.
+   * Built in memory or in a temp folder that is removed: nothing is written into the doc's folder, and the doc is only read.
+   */
+  function shareDownload(kind: "page" | "markdown" | "zip"): { type: string; name: string; bytes: Buffer } {
+    const file = resolvePath(cur.file);
+    // Plain characters only (library.ts shareZipFolder), so the name is safe inside the header's quotes.
+    const stem = shareZipFolder(file);
+    const what = kind === "page" ? "a page" : kind === "markdown" ? "Markdown" : "a zip";
+    // The cause in one line for the page, with the doc's own name where its path was; the full text goes to the log.
+    const refuse = (why: string): never => {
+      log(`download ${kind}: ${why}`);
+      const line = (why.split("\n").find((l) => l.trim() !== "") ?? "").split(file).join(basename(file)).split(`${dirname(file)}/`).join("");
+      throw new HttpError(422, plainText(`${basename(file)} could not be made into ${what}: ${line.replace(/[\t\r]+/g, " ").slice(0, 300) || `run ${CMD} check on it`}`));
+    };
+    if (kind === "markdown") {
+      let text = "";
+      const said: string[] = [];
+      const code = exportCmd([file, "--md"], { out: (s) => { text += s; }, err: (s) => { said.push(s); } });
+      if (code !== 0) return refuse(said.join(""));
+      return { type: "text/markdown; charset=utf-8", name: `${stem}.md`, bytes: Buffer.from(text, "utf8") };
+    }
+    const tmp = mkdtempSync(join(tmpdir(), `${STORAGE_PREFIX}-share-`));
+    try {
+      const target = kind === "zip" ? join(tmp, `${stem}.zip`) : join(tmp, "share");
+      const res = shareDoc(file, target, kind === "zip" ? { zip: true } : {});
+      if (!res.ok) return refuse(res.error.split(tmp).join("a temp folder"));
+      for (const w of res.warnings) log(w);
+      return kind === "zip"
+        ? { type: "application/zip", name: `${stem}.zip`, bytes: readFileSync(target) }
+        : { type: "text/html; charset=utf-8", name: `${stem}.html`, bytes: readFileSync(join(target, "index.html")) };
+    } finally {
+      try { rmSync(tmp, { recursive: true, force: true }); } catch { /* the OS clears its temp folder */ }
+    }
+  }
+
   /** What the author's page is told: its token, the hash of the file it shows, and what the last change was if it can be undone. */
   function authorPage(source: string, figures?: FigureSet): { token: string; base: string; undo?: string } {
     const plan = planUndo(cur.file, source);
@@ -1151,6 +1191,16 @@ export function createLdocServer(opts: ServeOptions): Server {
       if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
       if (method !== "GET") throw new HttpError(405, "method not allowed");
       openEvents(req, res);
+      return;
+    }
+
+    // The Menu's Share downloads, on the author's page and the live reader's: read only, a plain link can ask (no token; the page itself is served the same way).
+    const dl = /^\/download\/(page|markdown|zip)$/.exec(path);
+    if (dl) {
+      if (method !== "GET") throw new HttpError(405, "method not allowed");
+      const out = shareDownload(dl[1] as "page" | "markdown" | "zip");
+      res.writeHead(200, { "content-type": out.type, "content-length": String(out.bytes.length), "content-disposition": `attachment; filename="${out.name}"`, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" });
+      res.end(out.bytes);
       return;
     }
 

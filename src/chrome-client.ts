@@ -4,7 +4,7 @@
 import { logoUse } from "./logo.js";
 import { MARK_ID, NAME } from "./brand.js";
 
-/** Share, inside the Menu: a button that opens one item inline (like Jump to). Copy link copies this page's address, plus the record the reader is on. */
+/** Share, inside the Menu: a button that opens its items inline (like Jump to). Copy link copies this page's address, plus the record the reader is on. On a served page the script adds three downloads (Page, Markdown, Folder zip); a built page keeps Copy link only. */
 export function shareHtml(): string {
   const items = `<button type="button" class="hm-i keep" data-share="link">Copy link</button>`;
   return (
@@ -25,6 +25,8 @@ export interface MenuParts {
   unsigned?: readonly string[];
   /** The author's page: how many records are signed off (approved, not hidden). With `unsigned` it makes the row's fraction. */
   signed?: number;
+  /** The author's page: the guided steps still have something to ask (guideLeft). The Guided steps row is hidden without it. */
+  guide?: boolean;
 }
 
 const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -37,10 +39,10 @@ const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quo
 function signoffHtml(ids: readonly string[], signed: number): string {
   const done = Number.isFinite(signed) && signed > 0 ? Math.floor(signed) : 0;
   return (
-    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${done} of ${done + ids.length} signed off</button>` +
-    `<div class="so-pop" id="so-pop" role="group" aria-label="Not signed off" hidden>` +
+    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${done} of ${done + ids.length} approved</button>` +
+    `<div class="so-pop" id="so-pop" role="group" aria-label="Not approved" hidden>` +
     `<div class="so-list" id="so-list"></div>` +
-    `<button type="button" class="hm-i keep so-all" id="so-all" disabled>Sign off all</button>` +
+    `<button type="button" class="hm-i keep so-all" id="so-all" disabled>Approve all</button>` +
     `<p class="hm-say" id="so-say" role="status" aria-live="polite"></p></div></div>`
   );
 }
@@ -65,28 +67,44 @@ export function menuHtml(p: MenuParts): string {
   return (
     `<div class="hm-host hm-more launcher" id="more" data-up><button type="button" class="hm-btn hm-more-btn launcher-btn" id="more-btn" aria-label="${NAME} menu" aria-expanded="false" aria-controls="more-pop"><span class="mark lc-i" aria-hidden="true">${logoUse(MARK_ID, 40)}</span></button>` +
     `<div class="hm-pop hm-more-pop" id="more-pop" role="group" aria-label="Menu" hidden>` +
-    (p.author ? recordFirstHtml() : "") +
+    // Three groups, a hairline between the ones that have a row to show (the page script hides an empty one): what comes back from readers, the doc, the view.
+    // The comments row is put in the first group by the ask script, before the approved row.
+    `<div class="hm-g" id="mg-feedback" data-g="feedback">` +
+    (p.author ? recordFirstHtml() + signoffHtml(p.unsigned ?? [], p.signed ?? 0) : "") +
+    `</div><div class="hm-g" id="mg-doc" data-g="doc">` +
     p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
     `<div class="jump-pop" id="jump-pop" role="navigation" aria-label="Sections" hidden><ol id="jump-list"></ol></div></div>` +
     (p.author
-      ? `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
-        `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
+      ? `<button type="button" class="hm-i" id="mi-versions" hidden>Changes</button>` +
         `<button type="button" class="hm-i" id="mi-import" hidden>Import comments</button>` +
-        `<button type="button" class="hm-i" id="mi-guide">Guided steps</button>` +
-        `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>` +
-        signoffHtml(p.unsigned ?? [], p.signed ?? 0)
+        `<button type="button" class="hm-i" id="mi-undo" hidden>Undo last change</button>` +
+        `<button type="button" class="hm-i" id="mi-guide"${p.guide ? "" : " hidden"}>Guided steps</button>` +
+        `<button type="button" class="hm-i" id="mi-new" aria-expanded="false" aria-controls="au-bar">New doc</button>`
       : "") +
+    `</div><div class="hm-g" id="mg-view" data-g="view">` +
     `<button type="button" class="hm-i theme-btn" id="theme">Dark</button>` +
-    `</div></div>`
+    `</div></div></div>`
   );
+}
+
+/**
+ * Whether the guided steps still have something to ask: the doc holds template text nobody has replaced, or it is laid out as the guided doc
+ * (a section per step) and a step has no record yet. Takes what guideData gives the page.
+ */
+export function guideLeft(g: { steps: readonly { id: string }[]; sections: readonly { id: string }[]; recs: readonly { template?: true }[]; meter: { done: number; total: number } }): boolean {
+  if (g.recs.some((r) => r.template === true)) return true;
+  const have = new Set(g.sections.map((s) => s.id));
+  return g.steps.length > 0 && g.steps.every((s) => have.has(s.id)) && g.meter.done < g.meter.total;
 }
 
 export const CHROME_CSS = `
 .hm-host{position:relative}
-.hm-pop{position:fixed;z-index:8;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
+.hm-pop{position:fixed;z-index:10;left:0;top:0;display:block;min-width:200px;width:max-content;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px 0;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:500 var(--t2)/1.3 var(--sans)}
 .hm-pop[hidden]{display:none}
 .hm-more-pop{width:280px}
+/* The Menu's groups: no heading and no box, one hairline over a group that follows another shown one. */
+.hm-g:not([hidden])~.hm-g{margin-top:6px;padding-top:6px;border-top:1px solid var(--hair)}
 /* The launcher: the Doctopus mark, fixed bottom right (clear of the safe area), above the page and below every panel, toast and popover. The popover opens upward from it. The page gets room at its foot so nothing is read under it. */
 :root{--launch:56px;--lift:0px}
 body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
@@ -283,6 +301,20 @@ if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="fun
 // The one Menu: Share, Jump to, the doc's own buttons and (on the author's page) the author's items. The buttons that moved in keep their own panels and their own wiring.
 const chMore=chPop(document.getElementById("more"));
 if(chMore){
+  // A group with no row to show is hidden, so its hairline never stands alone at the top, the foot or beside another. Read from the rows themselves
+  // (a hidden row, a hidden wrapper, a Jump to with no sections), so it is right while the menu is shut too.
+  const chGroups=()=>{
+    chMore.pop.querySelectorAll(".hm-g").forEach((g)=>{
+      const has=[...g.querySelectorAll("button,a[href]")].some((el)=>{
+        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.classList&&p.classList.contains("nosec")))return false;}
+        return true;
+      });
+      if(g.hidden===has)g.hidden=!has;
+    });
+  };
+  chGroups();
+  chMore.onOpen=()=>{chGroups();};
+  if(typeof MutationObserver==="function")new MutationObserver(chGroups).observe(chMore.pop,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class"]});
   const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop");
   const sb=document.getElementById("share-btn"),sp=document.getElementById("share-pop");
   // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is the Menu.
@@ -303,12 +335,47 @@ if(chMore){
     const st=typeof navParse==="function"?navParse(location.hash):null;
     return st&&st.r?base+"#r="+encodeURIComponent(st.r):base;
   }
-  // A file or a loopback address opens nowhere else; the author's page is the author view, not what a reader gets.
+  // A file or a loopback address opens nowhere else (the author's page is always one): one short line says so. What to send instead is the downloads below.
   function placeNote(){
     const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||/\\.localhost$/.test(h)||h==="[::1]"||h==="::1"||h==="[::]"||h==="::"||h==="0.0.0.0"||/^127\\./.test(h);
-    const au=root.hasAttribute("data-author");
-    const t=au?"This opens the author page and only works on this computer. To send a reader link, share the built page.":local?"This link only opens on this computer.":"";
+    const t=local||root.hasAttribute("data-author")?"This link only opens on this computer.":"";
     note.textContent=t;note.hidden=!t;
+  }
+  // A served page (docto start, docto serve) also offers real outputs to send: the page, Markdown and the share zip, made by the server on request.
+  // A built page has no server: its script is told so (render.ts fileOnly), and this never runs there.
+  if(location.protocol==="http:"&&typeof sp.insertBefore==="function"){
+    const dh=document.createElement("p");dh.className="hm-h";dh.textContent="Download";sp.insertBefore(dh,say);
+    [["page","Page"],["markdown","Markdown"],["zip","Folder zip"]].forEach((k)=>{
+      const a=document.createElement("a");a.className="hm-i keep";a.setAttribute("href","/download/"+k[0]);a.setAttribute("download","");a.setAttribute("data-dl",k[0]);a.textContent=k[1];
+      // After the line about the link, so that line reads as Copy link's and not a download's.
+      sp.insertBefore(a,say);
+    });
+    sp.setAttribute("aria-label","Share");
+    // The file is fetched first, so a refusal is said in words here and not left as a failed download. One at a time: set before anything is sent.
+    let dlBusy=false;
+    sp.addEventListener("click",(e)=>{
+      const a=e.target.closest&&e.target.closest("a[data-dl]");if(!a)return;
+      if(typeof fetch!=="function"||typeof URL!=="function"||typeof URL.createObjectURL!=="function")return;
+      e.preventDefault();
+      if(dlBusy)return;
+      dlBusy=true;say.textContent="";
+      const gone="The server is not answering. Start it again, then try once more.";
+      fetch(a.getAttribute("href"),{cache:"no-store"}).then((r)=>{
+        const none="The server answered "+r.status+" with no reason.";
+        if(!r.ok)return r.json().then((j)=>({e:j&&typeof j.error==="string"&&j.error?j.error:none}),()=>({e:none}));
+        const cd=r.headers.get("content-disposition")||"",i=cd.indexOf('filename="'),j=i<0?-1:cd.indexOf('"',i+10);
+        return r.blob().then((b)=>({b:b,name:j>i?cd.slice(i+10,j):""}),()=>({e:gone}));
+      },()=>({e:gone})).then((o)=>{
+        dlBusy=false;
+        if(o.b){
+          const u=URL.createObjectURL(o.b),t=document.createElement("a");
+          // Clicked inside the Share group and marked keep: a click anywhere else, or on a plain item, would close the Menu and take the answer with it.
+          t.className="keep";t.setAttribute("href",u);t.setAttribute("download",o.name);t.hidden=true;sp.appendChild(t);t.click();t.remove();
+          setTimeout(()=>URL.revokeObjectURL(u),10000);
+        }
+        if(chMore.open&&!sp.hidden)say.textContent=o.b?a.textContent+" downloaded":o.e;
+      });
+    });
   }
   sb.addEventListener("click",()=>{const on=sp.hidden;sp.hidden=!on;sb.setAttribute("aria-expanded",String(on));if(on)placeNote();else shareClear();chMore.place();});
   chMore.onClose=()=>{jp.hidden=true;jb.setAttribute("aria-expanded","false");sp.hidden=true;sb.setAttribute("aria-expanded","false");shareClear();

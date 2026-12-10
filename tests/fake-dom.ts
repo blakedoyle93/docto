@@ -291,6 +291,10 @@ export class El {
     let at = p.kids.indexOf(this) + 1;
     for (const x of xs) { const n = typeof x === "string" ? new Txt(x) : x; if (n.parent) n.parent.kids = n.parent.kids.filter((k) => k !== n); n.parent = p; p.kids.splice(at++, 0, n); }
   }
+  before(...xs: (El | Txt | string)[]): void {
+    const p = this.parent; if (!p) return;
+    for (const x of xs) { const n = typeof x === "string" ? new Txt(x) : x; if (n.parent) n.parent.kids = n.parent.kids.filter((k) => k !== n); n.parent = p; p.kids.splice(p.kids.indexOf(this), 0, n); }
+  }
   replaceWith(...xs: (El | Txt | string)[]): void { this.after(...xs); this.remove(); }
   contains(x: unknown): boolean { for (let e = x as El | Txt | null; e; e = e.parent) if (e === this) return true; return false; }
   normalize(): void {}

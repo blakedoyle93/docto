@@ -28,6 +28,7 @@ import { formatError, isPlaceholder, plainMsg, type Audience } from "./records.j
 import { addDays } from "./refresh.js";
 import { deniedSegment } from "./cite-shape.js";
 import { BIND_HOST, startServer } from "./server.js";
+import { startEmptyServer } from "./start-page.js";
 import { TEMPLATES, guidedDoc, guidedRenameNote, templateDoc } from "./guide.js";
 import { DOC_TYPES, addNotes, handToClaude, isDocType, typeMenu, typedDoc, INTAKE_LIMITS } from "./doc-types.js";
 
@@ -1679,8 +1680,22 @@ async function startCmd(args: string[]): Promise<number> {
   }
   const file = newestDoc(dir);
   if (!file) {
-    process.stderr.write(`No doc in ${plainMsg(dir)}: make one with ${CMD} new <file.md> --guided\n`);
-    return 1;
+    // No doc yet: a start page on the same port (start-page.ts). It makes the guided doc or imports a file, then the doc's own server takes the port.
+    try {
+      const page = await startEmptyServer({ dir, port: port !== undefined ? Number(port) : 4747, retryFree: port === undefined, runner: true, clock: pinnedDate, onDoc: (made) => process.stdout.write(`Created ${plainMsg(made)}\nServing ${plainMsg(made)} at http://${BIND_HOST}:${page.port}/ AUTHOR MODE: the viewer can edit this file\n`) });
+      const shutdown = (): void => {
+        page.close();
+        setTimeout(() => process.exit(0), 7000).unref();
+      };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
+      process.stdout.write(`No doc in ${plainMsg(dir)} yet: start one at http://${BIND_HOST}:${page.port}/\n`);
+      if (open) openBrowser(`http://${BIND_HOST}:${page.port}/`);
+    } catch (e) {
+      process.stderr.write(`Cannot start server: ${(e as Error).message}\n`);
+      return 1;
+    }
+    return 0;
   }
   return serve([file, "--author", ...(port !== undefined ? ["--port", port] : [])], undefined, { open, retryFree: port === undefined });
 }
