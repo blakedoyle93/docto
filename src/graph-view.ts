@@ -122,7 +122,7 @@ export function graphPanelHtml(g: RecordGraph): string {
   const isPending = (id: string) => byId.get(id)!.status !== "approved";
   // A record nobody approved is drawn with a dashed outline, the same sign its tab carries in the doc.
   const nodeClass = Object.fromEntries(flow.nodes.map((n) => [n.id, `gk-${byId.get(n.id)!.type}${isPending(n.id) ? " gp-pend" : ""}`]));
-  const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}${isPending(n.id) ? " (not reviewed yet)" : ""}: ${byId.get(n.id)!.title}`]));
+  const nodeTitle = Object.fromEntries(flow.nodes.map((n) => [n.id, `${TYPE_LABEL(byId.get(n.id)!.type)}${isPending(n.id) ? " (not approved yet)" : ""}: ${byId.get(n.id)!.title}`]));
   const nPending = flow.nodes.filter((n) => isPending(n.id)).length;
   const pendNote = nPending ? `, ${nPending} ${nPending === 1 ? "needs" : "need"} your review` : "";
   const edgeClass = edges.map((e) => `ge-${e.kind}`);
@@ -137,7 +137,7 @@ export function graphPanelHtml(g: RecordGraph): string {
   const legend =
     `<ul class="gp-legend" aria-label="Legend">` +
     types.map((t) => `<li class="gk-${t} gs-${shapeOf(t)}"><span class="gp-sw" aria-hidden="true"></span>${TYPE_LABEL(t)}</li>`).join("") +
-    (nPending ? `<li class="gp-pend-k"><span class="gp-sw" aria-hidden="true"></span>Not reviewed yet</li>` : "") +
+    (nPending ? `<li class="gp-pend-k"><span class="gp-sw" aria-hidden="true"></span>Not approved yet</li>` : "") +
     `</ul>` +
     `<p class="gp-note">Arrows run from the record that carries the link to the record it points at: ${kinds.map((k) => PHRASE[k].out.toLowerCase()).join(", ")}. Dotted arrows are looser (cites, mentions). Select a record to jump to it. The drawing leaves out evidence links (shown as counts); the ${CMD} graph command shows every link.</p>`;
   return (

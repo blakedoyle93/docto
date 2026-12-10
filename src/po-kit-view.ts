@@ -67,7 +67,7 @@ function statusParts(doc: Doc): string[] {
   const listed = statusCountsFor(doc.type);
   const keys = listed.includes("pending") || c.pending === 0 ? listed : (["pending", ...listed] as typeof listed);
   const parts = [...head, ...keys.filter((k) => c[k] > 0).map((k) => PARTS[k](c[k]))];
-  return parts.length ? parts : ["All records reviewed"];
+  return parts.length ? parts : ["All records approved"];
 }
 
 /** "1 blocked action, 3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. */

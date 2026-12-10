@@ -1770,7 +1770,7 @@ function auMarkMocks(){main.querySelectorAll("figure.mock,a.mock-open").forEach(
 function auPeri(nd){
   const both=(id)=>{const a=document.getElementById(id),b=nd.getElementById(id);return a&&b?[a,b]:null;};
   const imp=(n)=>document.importNode(n,true);
-  // "N of M signed off" in the Menu follows the file.
+  // "N of M approved" in the Menu follows the file.
   soSync(nd);
   // Records drawn again lose their mark: it is put back on the ones still waiting for a decision.
   auMarkSync();
@@ -1932,7 +1932,7 @@ function soDraw(lines){
   if(!list||!all)return;
   list.replaceChildren(...soRows(lines));
   all.disabled=!lines.length||soBusy;
-  all.textContent=lines.length?"Sign off all "+lines.length:"Sign off all";
+  all.textContent=lines.length?"Approve all "+lines.length:"Approve all";
   soPlace();
 }
 // The list as the server sees the file now, with the plan base that binds Sign off all to exactly these records.
@@ -1970,7 +1970,7 @@ async function soAll(){
   if(all)all.disabled=true;
   const sent=soShown;
   // Each record goes through the same approve the CLI runs, about a second per dozen: say so instead of looking stuck.
-  soSay("Signing off "+sent.ids.length+(sent.ids.length===1?" record...":" records..."));
+  soSay("Approving "+sent.ids.length+(sent.ids.length===1?" record...":" records..."));
   const run=async()=>{
     try{
       const r=await fetch("/author/signoff",{method:"POST",headers:{"content-type":"application/json","${AUTHOR_HEADER}":AU_TOKEN},body:JSON.stringify({ids:sent.ids,base:sent.base})});
@@ -1987,12 +1987,12 @@ async function soAll(){
     if(j.ok){
       if(typeof j.base==="string")auSetBase(j.base);
       if(typeof chMore!=="undefined"&&chMore)chMore.close(true);
-      const said="Signed off "+j.count+(j.count===1?" record.":" records.");
+      const said="Approved "+j.count+(j.count===1?" record.":" records.");
       // The toast's Undo puts back exactly what this press changed (one undo step: the file as it was before). It approves nothing.
       await auDone(j,{say:said,quick:j.undo===false?undefined:said});
       return;
     }
-    const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not sign off.");
+    const msg=j.status===0?"The server is not answering.":j.status===409?"The file changed. The list is drawn again.":(j.errors&&j.errors[0]?String(j.errors[0]):"Could not approve.");
     // Not busy any more before the list is drawn again, or soDraw would leave the button off.
     soBusy=false;
     if(j.status===409)await soLoad();else if(all)all.disabled=false;

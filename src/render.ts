@@ -393,7 +393,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // The lede sits under no section heading, so it has no "N pending" to lean on: it keeps its visible row.
   const isLede = ctx.lede.has(r.id);
   // Readers get that and nothing more: no count, no question. The author's page asks nothing either: "N not signed off" lives in the Menu (chrome-client.ts), and the word "Needs your review" is not shown there.
-  const NOT_REVIEWED = "Not reviewed yet";
+  const NOT_REVIEWED = "Not approved yet";
   // Review state is the author's: a reader of the shared page sees no "Not reviewed yet" word, tooltip or rail (U2b).
   const pendMark = r.status === "pending" && ctx.author ? `<span class="status status-pending vh">${NOT_REVIEWED}</span>` : "";
   const status =
@@ -401,7 +401,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     // Nested evidence a conflict names says so, once, on itself: the group under the claim has no heading to say it.
     (par && ctx.confidence.open.some((x) => x.between?.includes(r.id)) ? `<span class="status status-inconf">In conflict</span>` : "") +
     // An approved claim whose only support is not approved yet is not settled: it keeps a mark of its own.
-    (ctx.author && !par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not reviewed yet</span>` : "");
+    (ctx.author && !par && r.status === "approved" && !okKids.length && waitKids.length && r.type === "claim" ? `<span class="status status-pending">Evidence not approved yet</span>` : "");
   const hash = recordHash(r);
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);

@@ -37,10 +37,10 @@ const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quo
 function signoffHtml(ids: readonly string[], signed: number): string {
   const done = Number.isFinite(signed) && signed > 0 ? Math.floor(signed) : 0;
   return (
-    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${done} of ${done + ids.length} signed off</button>` +
-    `<div class="so-pop" id="so-pop" role="group" aria-label="Not signed off" hidden>` +
+    `<div class="so" id="so"><button type="button" class="hm-i keep so-b" id="mi-signoff" aria-expanded="false" aria-controls="so-pop" data-ids="${attr(ids.join(" "))}"${ids.length ? "" : " hidden"}>${done} of ${done + ids.length} approved</button>` +
+    `<div class="so-pop" id="so-pop" role="group" aria-label="Not approved" hidden>` +
     `<div class="so-list" id="so-list"></div>` +
-    `<button type="button" class="hm-i keep so-all" id="so-all" disabled>Sign off all</button>` +
+    `<button type="button" class="hm-i keep so-all" id="so-all" disabled>Approve all</button>` +
     `<p class="hm-say" id="so-say" role="status" aria-live="polite"></p></div></div>`
   );
 }

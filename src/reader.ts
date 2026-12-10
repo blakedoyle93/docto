@@ -307,7 +307,7 @@ function confidenceFacts(c: Confidence, none: string): string {
   return [
     c.evidence ? `${c.evidence} approved evidence ${where} (${c.sourced ? `${c.sourced} ${c.sourced === 1 ? "names" : "name"} a source` : "none names a source"})` : none,
     ...(c.disputed ? [`${c.disputed} disputed`] : []),
-    ...(c.pending ? [`${c.pending} not reviewed yet`] : []),
+    ...(c.pending ? [`${c.pending} not approved yet`] : []),
     ...(c.elsewhere ? [`+${c.elsewhere} hidden in this lens`] : []),
   ].join(", ");
 }
@@ -329,7 +329,7 @@ export function confidenceLabel(c: Confidence): string {
 export function confidenceNote(c: Confidence): string {
   if (c.unsupported) return "Author-set";
   if (c.level > 0) return "";
-  if (c.pending) return "Evidence not reviewed yet";
+  if (c.pending) return "Evidence not approved yet";
   return c.lens ? "No evidence yet in this lens" : "No evidence yet";
 }
 
