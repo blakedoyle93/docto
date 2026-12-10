@@ -2271,17 +2271,23 @@ function applyAsks(){
     (t&&asksList.contains(t)?t:asksPanel).focus({preventScroll:true});
   }
   // The same count in the top bar and in the Menu.
-  // A reader's count says what it counts, at every width ("6 comments"); the author's keeps the short "open" word, dropped on a phone.
+  // A reader's count is what they can see on the page: every comment placed in the text that is not settled, FYI included ("6 comments",
+  // at every width). The author's is the work left, "N open": the ones that need action; the short word is dropped on a phone.
+  const placed=items.filter(it=>it.inLens&&(bucketOf(it.a)==="open"||bucketOf(it.a)==="fyi")).length;
+  const shown=isAuthor()?open:placed;
   cmChip.classList.toggle("cm-rd",!isAuthor());
-  cmChip.replaceChildren(el("span","cm-n",String(open)),el("span","cm-w",isAuthor()?"open":open===1?"comment":"comments"));
-  if(open)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
-  // The author's "N open" has nothing to say at 0: it hides (the Menu's Comments row still opens the list). A reader's count stays.
-  cmChip.hidden=isAuthor()&&!open;
-  const cnt=(open?open+" need action":"Nothing needs action")+(fyi?", "+fyi+" FYI":"");
+  cmChip.replaceChildren(el("span","cm-n",String(shown)),el("span","cm-w",isAuthor()?"open":shown===1?"comment":"comments"));
+  if(shown)cmChip.removeAttribute("data-zero");else cmChip.setAttribute("data-zero","");
+  // A zero is not a control: the count hides at 0 for both (the Menu's Comments row still opens the list).
+  cmChip.hidden=!shown;
+  // The title says what the number counts, and never less than what is placed.
+  const say=(o,f)=>(o?o+(o===1?" needs":" need")+" action":"")+(o&&f?", ":"")+(f?f+" FYI":"");
+  const pFyi=items.filter(it=>it.inLens&&bucketOf(it.a)==="fyi").length;
+  const cnt=isAuthor()?say(open,fyi):placed+(placed===1?" open comment":" open comments")+" on this page: "+say(placed-pFyi,pFyi);
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
-  asksBtn.textContent=open?open+(open===1?" comment":" comments"):"Comments";
-  asksBtn.setAttribute("aria-label",(open?open+" open "+(open===1?"comment":"comments"):"Comments, none open")+", show the list");
+  asksBtn.textContent=shown?shown+(shown===1?" comment":" comments"):"Comments";
+  asksBtn.setAttribute("aria-label",(shown?shown+" open "+(shown===1?"comment":"comments"):"Comments, none open")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
   const note=document.getElementById("asks-note"),lines=[];
   const bad=revNotes.unreadable+undrawn;
