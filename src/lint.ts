@@ -1,6 +1,6 @@
 import { danglingRefs } from "./graph.js";
 import { capturedAge, refsAge, reviewDue, staleDaysOf } from "./refresh.js";
-import { isPlaceholder, type Doc, type DocRecord } from "./records.js";
+import { isPlaceholder, SOURCE_KINDS, type Doc, type DocRecord } from "./records.js";
 import type { DocRefLoad } from "./cite-doc.js";
 import { supersedersOf } from "./decisions.js";
 import { elementKeys, legacyElementKeys } from "./elements.js";
@@ -99,7 +99,7 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
     if (r.requirement && !r.requirement.priority) out.push({ line: r.line, rule: "requirement-no-priority", message: `${r.id}: requirement has no priority, add priority=must|should|could` });
     if (r.type === "decision" && r.decision?.state !== "proposed") {
       if (!r.decision?.date) out.push({ line: r.line, rule: "decision-no-date", message: `${r.id}: decision has no date, add date=YYYY-MM-DD so it lands on the trail` });
-      if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=slack|ticket|notion|verbal|meeting|email (and url= when there is a link)` });
+      if (!r.decision?.source) out.push({ line: r.line, rule: "decision-no-source", message: `${r.id}: decision has no source, add source=${SOURCE_KINDS.join("|")} (and url= when there is a link)` });
     }
     if (r.type === "evidence") {
       const src = evidenceSource(r);

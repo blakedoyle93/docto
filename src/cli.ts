@@ -35,6 +35,8 @@ import { asReviewed, imageChangedIds, importFigure, lintFigures, lintOrphanAsset
 import { isBuiltPage } from "./page-marker.js";
 import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
 import { exportCmd } from "./export-md.js";
+import { announceCmd } from "./announce.js";
+import { refsCmd } from "./refs-list.js";
 import { docFromDoc, leftWords } from "./new-from.js";
 import { readRegular } from "./out-file.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
@@ -71,9 +73,9 @@ const HELP = `Reference, every command and flag:
   ${CMD} add note|claim|decision|risk|term|goal|action|assumption|requirement|answer <file.md> --section S (--text T | --text-file F) [--depth D] [--after ID | --first] [--id ID] [--dry-run]
                            Ids are generated. A claim's or evidence's id is taken from its text (claim-S-ab3f: a letter and three more characters), so two people adding different claims on two git branches get different ids and the branches merge (about 1.2 million possible ids per section: a chance clash is rare, and check reports it as a duplicate id with the rename-id that fixes it); the same text added twice is refused as a duplicate (give --id to add it anyway). Every other type is numbered (risk-S-1). --id ID names any new record yourself (refused if in use). Ids already in a doc are never rewritten. status=pending, depth=detail unless --depth is given. --text reads \\n as a newline, --text-file is taken as written
   ${CMD} add claim ... --evidence "source|text"   Also writes an evidence record for the claim in the same edit. A source over 200 characters that is not a link is written with a note, and check warns (src-too-long): keep it to a link, a path or a few words
-  ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID]
+  ${CMD} add decision ... [--date YYYY-MM-DD] [--by NAME] [--state proposed|made|superseded|rejected] [--source slack|ticket|notion|verbal|meeting|email|github|doc|recording] [--url https://...] [--supersedes DECISION-ID]
                            A dated, sourced decision for the trail. state defaults to made. --supersedes names the decision this one replaces. It takes effect once the new decision is made AND approved (status=approved): then the older one is struck through in the viewer and state=superseded is written on it in the same edit. Until then the viewer says "Would replace, once approved" (a proposed, rejected or pending decision supersedes nothing). check warns on a decision with no date or no source, except a proposed one (it is still an option)
-  ${CMD} log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
+  ${CMD} log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source slack|ticket|notion|verbal|meeting|email|github|doc|recording] [--url https://...] [--supersedes DECISION-ID] [--section S] [--id ID] [--dry-run]
                            Quick-log a decision taken after the doc was written (a Slack thread, a ticket, a Notion page, said out loud). Date defaults to today, source to the link's kind or verbal, section to the superseded decision's or "decisions". To date a decision that was written without one (it then lands on the trail): ${CMD} set <file.md> <id> date=YYYY-MM-DD
   ${CMD} add evidence <file.md> --for CLAIM-OR-DECISION (--text T | --text-file F) [--src SOURCE] [--section S] [--after ID] [--id ID] [--dry-run]   Section and position default to the claim's
   ${CMD} add conflict <file.md> --between ID-A,ID-B (--text T | --text-file F) [--section S] [--after ID | --first] [--id ID] [--dry-run]
@@ -122,7 +124,7 @@ ${settableHelp().map((l) => `                             ${l}`).join("\n")}
                            Reader view: one view for everyone, the simplest and most visual version of each section; detail folds out in place next to what it explains. The line under the title says how many blocks are on screen and how long they take to read (200 words a minute, 15 seconds a drawing)
                            Address: the page keeps the thing last jumped to in its address (#r=<record id>; also s=<section>, t=<trail entry>, a=<comment>), every jump is a history entry, and a copied address opens the same view (a folded record it points at is opened; an id the doc does not have says so and nothing moves). #rec-<id> still works
                            Phone: a left-to-right flow too wide to read at 390px is drawn top to bottom there. Paper: print gives the light palette, no controls, every record on the page opened, link addresses written out and page numbers
-                           refs takes github:owner/repo#N, notion:URL, slack:URL and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets). refs-checked=YYYY-MM-DD is the day the agent's refresh pass last re-read the record's tickets, PRs and cited lines (docto fetches nothing): the chip reads "In review, checked 9 Dec", and a day older than the doc's refs-stale-days (frontmatter, default 14) reads "checked 9 Nov, 25 days ago" and check warns refs-stale. Like ticket-status it files the record and never takes an approval back
+                           refs takes github:owner/repo#N, notion:URL, slack:URL, link:https://... (any https page: a Google Doc, a Confluence page, a Loom; the chip is named by its host), doc:other.md#record-id and tickets written ticket:linear:ENG-412@https://linear.app/... (providers linear, jira, github-issue; https only). A ticket shows as a chip. ticket-status=TEXT is the status on the chip, written by you and never fetched (ID=TEXT, ID2=TEXT when a record has several tickets). refs-checked=YYYY-MM-DD is the day the agent's refresh pass last re-read the record's tickets, PRs and cited lines (docto fetches nothing): the chip reads "In review, checked 9 Dec", and a day older than the doc's refs-stale-days (frontmatter, default 14) reads "checked 9 Nov, 25 days ago" and check warns refs-stale. Like ticket-status it files the record and never takes an approval back
                            Insert a validated record or section. Parses before writing, never writes a broken doc, --dry-run prints the change only. New records get status=pending
 ${REVIEWS_HELP}${LIBRARY_HELP}  ${CMD} --help            Show this help
   ${CMD} --version         Show version
@@ -1702,7 +1704,7 @@ process.on("uncaughtException", (e: NodeJS.ErrnoException) => {
 const rest = process.argv.slice(3);
 const known = arg !== undefined && COMMANDS.some((c) => c.name === arg);
 // --help is help where a flag can stand. Straight after a flag that takes a value it is that value (--text "--help").
-const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--md", "--mark-pending", "--zip", "--help"];
+const NO_VALUE = ["--clear", "--dry-run", "--first", "--all-pending", "--keep-status", "--list", "--force", "--guided", "--author", "--no-open", "--strict", "--json", "--serve", "--check", "--no-approvers", "--excerpts", "--all", "--yes", "--print-command", "--include-templates", "--md", "--slack", "--mark-pending", "--zip", "--help"];
 const takesValue = (a: string): boolean => /^-/.test(a) && !NO_VALUE.includes(a);
 const helpAt = rest.findIndex((a, i) => a === "--help" && !(i > 0 && takesValue(rest[i - 1] as string) && !(i > 1 && takesValue(rest[i - 2] as string))));
 const asksHelp = known && arg !== "help" && (helpAt >= 0 || rest[0] === "-h" || rest[1] === "-h");
@@ -1781,6 +1783,10 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = shareCmd(process.argv.slice(3));
 } else if (arg === "export") {
   process.exitCode = exportCmd(process.argv.slice(3));
+} else if (arg === "refs") {
+  process.exitCode = refsCmd(process.argv.slice(3));
+} else if (arg === "announce") {
+  process.exitCode = announceCmd(process.argv.slice(3));
 } else if (arg === "listen") {
   process.exitCode = listenCmd(process.argv.slice(3));
 } else if (arg === "say") {

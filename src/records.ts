@@ -55,7 +55,7 @@ export const DECISION_STATES = ["proposed", "made", "superseded", "rejected"] as
 export type DecisionState = (typeof DECISION_STATES)[number];
 
 /** Decision only: where the decision was taken. */
-export const SOURCE_KINDS = ["slack", "ticket", "notion", "verbal", "meeting", "email"] as const;
+export const SOURCE_KINDS = ["slack", "ticket", "notion", "verbal", "meeting", "email", "github", "doc", "recording"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface DecisionMeta {
@@ -195,7 +195,21 @@ export const VERIFY_KEYS = ["verified_by", "verified_on", "review_by"] as const;
 /** Days after which a refs-checked day is stale, when the doc sets no refs-stale-days. */
 export const REFS_STALE_DAYS = 14;
 
-export const REF_KINDS = ["github", "notion", "slack", "ticket", "doc"] as const;
+export const REF_KINDS = ["github", "notion", "slack", "ticket", "doc", "link"] as const;
+
+/** What a `link:` chip is called, from its host: a tool a reader knows by name, else the host itself. Never fetched. */
+export function linkName(href: string): string {
+  let u: URL;
+  try { u = new URL(href); } catch { return "Link"; }
+  const h = u.hostname.toLowerCase().replace(/^www\./, "");
+  const is = (d: string) => h === d || h.endsWith(`.${d}`);
+  if (is("docs.google.com")) return "Google Docs";
+  if (is("drive.google.com")) return "Google Drive";
+  if (is("atlassian.net") && (u.pathname === "/wiki" || u.pathname.startsWith("/wiki/"))) return "Confluence";
+  if (is("loom.com")) return "Loom";
+  if (is("figma.com")) return "Figma";
+  return h.slice(0, 48) || "Link";
+}
 /** Most `doc:` refs one record holds: each is drawn as a quoted block under it. */
 export const DOC_REFS_PER_RECORD = 4;
 export const TICKET_PROVIDERS = ["linear", "jira", "github-issue"] as const;

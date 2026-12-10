@@ -39,6 +39,7 @@ import { parseSchema } from "./schema.js";
 import { fenceMap } from "./fences.js";
 import { REPO_NAME_MAX, URL_TEMPLATE_MAX, isRepoName, parseDocRef, repoUrlTemplate } from "./cite-shape.js";
 import { plainMsg } from "./records.js";
+import { safeUrl } from "./url-policy.js";
 import { attrBraces, attrTokens } from "./attr-tokens.js";
 import { BudgetError, LIMITS, markdownProblem, treeProblem, withBudget, type TreeNode } from "./limits.js";
 
@@ -288,6 +289,15 @@ export function parseRef(tok: string): Ref | string {
     const u = asUrl(target);
     if (u && host(u) === "github.com") return { kind, target, href: u.href };
     return `ref "${tok}": github needs owner/repo#N, owner/repo@sha, or a https://github.com URL`;
+  }
+  if (kind === "link") {
+    // Any https page (a Google Doc, a Confluence page, a Loom): the one URL policy decides, then https only. A link, never fetched.
+    const u = safeUrl(target) === null ? undefined : asUrl(target);
+    if (!u) return `ref "${tok.slice(0, 80)}": link needs an https URL`;
+    if (u.username || u.password) return `ref "${tok.slice(0, 80)}": the link must not carry a user name or password`;
+    // A host is a name: an IP address (127.0.0.1, [::1], or a form the URL parser turns into one) says nothing a reader can trust.
+    if (u.hostname.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) return `ref "${tok.slice(0, 80)}": link needs a host name, not an IP address`;
+    return { kind, target, href: u.href };
   }
   const u = asUrl(target);
   if (!u) return `ref "${tok}": ${kind} needs an https URL`;

@@ -20,7 +20,149 @@ import { colWords } from "./schema.js";
 import type { Sequence } from "./sequence.js";
 import { safeUrl } from "./url-policy.js";
 
-export interface ExportOpts { /** --mark-pending: say "(not reviewed)" on a pending record and "(draft)" on a draft. Off: the text reads as the page does for a reader. */ markPending?: boolean }
+export const FLAVORS = ["notion"] as const;
+export type Flavor = (typeof FLAVORS)[number];
+export interface ExportOpts {
+  /** --mark-pending: say "(not reviewed)" on a pending record and "(draft)" on a draft. Off: the text reads as the page does for a reader. */
+  markPending?: boolean;
+  /** --flavor notion: Notion-flavoured Markdown (v2): a risk or a note with a tone is a <callout>, a record the page folds (visibility=collapsed) a <toggle>. Unset: plain Markdown, unchanged. */
+  flavor?: Flavor;
+}
+
+/** Notion callout look per record: a risk, and a note by its tone. A note with no tone is body text, as on the page. */
+const CALLOUT: Record<string, { icon: string; color: string }> = {
+  risk: { icon: "\u26a0\ufe0f", color: "red_bg" }, info: { icon: "\u2139\ufe0f", color: "blue_bg" }, warn: { icon: "\u26a0\ufe0f", color: "yellow_bg" }, tip: { icon: "\ud83d\udca1", color: "green_bg" },
+};
+
+/**
+ * A record body as Notion-flavoured Markdown reads it: every `<` that could open a tag (a letter, `/`, `!` or `?` after it)
+ * is escaped outside code, so a body can never open or close a <callout> or <toggle>, or make any other Notion block.
+ * Code is only what CommonMark itself reads as code, found exactly or not at all (by scanning, no pattern):
+ * - a fence counts only at column 0 (``` or ~~~, three or more, no backtick in a backtick fence's info string). A record
+ *   body sits at the top level of the wrapper, so such a fence is never inside a quote or a list item, and it ends only at
+ *   a closing fence (0 to 3 spaces, the same mark, at least as long, nothing after). A body that ends inside one gets
+ *   its closing fence here, so nothing after the body (the wrapper's closing tag) is swallowed.
+ * - a fence indented 1 to 3 spaces could belong to the top level or to a list item, which decides where it ends: it is
+ *   written as text (its first mark escaped), so no line after it depends on a guess. A fence in a quote, a list item or
+ *   indented 4+ spaces always ends at a column-0 line, so it is text here and its `<` escaped (safe, at worst a visible `\`).
+ * - an inline code span counts only when no line of the body leaves a backtick run unclosed (so no span runs across lines)
+ *   and its own line has no `[`, `]` or `|` (a link destination or a table cell is read before a span).
+ */
+export function notionSafe(md: string): string {
+  const lines = md.replace(/\r\n?/g, "\n").split("\n");
+  type Kind = { k: "text"; line: string } | { k: "code"; line: string };
+  const parts: Kind[] = [];
+  let fence = "";
+  for (const raw of lines) {
+    if (fence) {
+      parts.push({ k: "code", line: raw });
+      if (closesFence(raw, fence)) fence = "";
+      continue;
+    }
+    const open = fenceAt(raw);
+    if (open) {
+      fence = open;
+      parts.push({ k: "code", line: open + escapeTags(raw.slice(open.length)) });
+      continue;
+    }
+    let sp = 0;
+    while (raw[sp] === " " && sp < 4) sp++;
+    // An indented fence is written as text: a backslash before its first mark.
+    parts.push({ k: "text", line: sp >= 1 && sp <= 3 && fenceAt(raw.slice(sp)) ? `${raw.slice(0, sp)}\\${raw.slice(sp)}` : raw });
+  }
+  const spansOk = parts.every((p) => p.k === "code" || codeSpans(p.line).closed);
+  const out = parts.map((p) => {
+    if (p.k === "code") return p.line;
+    const spans = spansOk && !/[[\]|]/.test(p.line) ? codeSpans(p.line).spans : [];
+    return escapeTags(p.line, spans);
+  });
+  if (fence) out.push(fence);
+  return out.join("\n");
+}
+
+/** A fence opening at column 0: its marks (``` or ~~~, 3 or more), else "". A backtick fence's info string has no backtick. */
+function fenceAt(line: string): string {
+  const c = line[0];
+  if (c !== "`" && c !== "~") return "";
+  let n = 0;
+  while (line[n] === c) n++;
+  if (n < 3 || (c === "`" && line.slice(n).includes("`"))) return "";
+  return line.slice(0, n);
+}
+/** The line closes `fence`: 0 to 3 spaces, at least as many of the same mark, then only spaces or tabs. */
+function closesFence(line: string, fence: string): boolean {
+  let i = 0;
+  while (line[i] === " ") i++;
+  if (i > 3) return false;
+  let n = 0;
+  while (line[i + n] === fence[0]) n++;
+  if (n < fence.length) return false;
+  for (const ch of line.slice(i + n)) if (ch !== " " && ch !== "\t") return false;
+  return true;
+}
+/** The code spans of one line as [start, end) ranges, and whether every backtick run on it found its closing run. */
+function codeSpans(line: string): { spans: [number, number][]; closed: boolean } {
+  const spans: [number, number][] = [];
+  let closed = true;
+  const runAt = (i: number) => { let n = 0; while (line[i + n] === "`") n++; return n; };
+  for (let i = 0; i < line.length; ) {
+    if (line[i] === "\\") { i += 2; continue; }
+    if (line[i] !== "`") { i++; continue; }
+    const n = runAt(i);
+    let j = i + n;
+    let end = -1;
+    while (j < line.length) {
+      if (line[j] !== "`") { j++; continue; }
+      const m = runAt(j);
+      if (m === n) { end = j + m; break; }
+      j += m;
+    }
+    if (end < 0) { closed = false; i += n; continue; }
+    spans.push([i, end]);
+    i = end;
+  }
+  return { spans, closed };
+}
+/** Every `<` that could open a tag gets a backslash, except inside `spans` and after a backslash. */
+function escapeTags(line: string, spans: [number, number][] = []): string {
+  let out = "";
+  let s = 0;
+  for (let i = 0; i < line.length; ) {
+    const sp = spans[s];
+    if (sp && i === sp[0]) { out += line.slice(sp[0], sp[1]); i = sp[1]; s++; continue; }
+    const ch = line[i] as string;
+    if (ch === "\\") { out += line.slice(i, i + 2); i += 2; continue; }
+    out += ch === "<" && /[A-Za-z/!?]/.test(line[i + 1] ?? "") ? "\\<" : ch;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * One record wrapped for Notion (v2): a callout, a toggle around it, or both (the toggle outside). A tag's title is the
+ * text right after it, its children follow a blank line, not indented. A toggle is only a record the page folds
+ * (visibility=collapsed): the detail level no longer folds anything on the page, so it folds nothing here.
+ */
+function notionWrap(r: DocRecord, md: string, title: string): string {
+  const look = r.type === "risk" ? CALLOUT.risk : r.type === "note" && r.tone ? CALLOUT[r.tone] : undefined;
+  let out = md;
+  if (look) out = `<callout icon="${look.icon}" color="${look.color}">\n${titled(out)}\n</callout>`;
+  if (r.visibility === "collapsed") {
+    const head = lit(title) || TYPE_WORD[r.type] || "Detail";
+    let rest = out;
+    // The toggle's title already says the record's first line: it is not said twice.
+    if (!look && (rest === head || rest.startsWith(`${head}\n`))) rest = rest.slice(head.length).replace(/^\n+/, "");
+    out = rest ? `<toggle>\n${head}\n\n${rest}\n</toggle>` : `<toggle>\n${head}\n</toggle>`;
+  }
+  return out;
+}
+/** Content as a callout holds it: the first line its title, a blank line, the rest its children. A first line that opens a code fence is a child, under an empty title. */
+function titled(md: string): string {
+  if (md.startsWith("```") || md.startsWith("~~~")) return `<p />\n\n${md}`;
+  const nl = md.indexOf("\n");
+  if (nl < 0) return md;
+  return `${md.slice(0, nl)}\n\n${md.slice(nl + 1).replace(/^\n+/, "")}`;
+}
 
 /** Text as it may be written out: nothing invisible, no control or direction character. Newlines and tabs stay. */
 function visible(s: string): string {
@@ -281,6 +423,11 @@ function recordMd(r: DocRecord, doc: Doc, o: ExportOpts, decided: ReturnType<typ
 
 /** The doc as plain Markdown. Hidden records are left out; so are approval stamps, comments and record ids. */
 export function exportMarkdown(doc: Doc, o: ExportOpts = {}): string {
+  const notion = o.flavor === "notion";
+  // Notion reads a <tag> in text as a block: bodies are escaped first, so the record keeps its words and the wrapping holds.
+  // The toggle title is the record's own words, read before the escape (lit escapes it once).
+  const titles = new Map(doc.records.map((r) => [r.id, recordTitle(r)]));
+  if (notion) doc = { ...doc, records: doc.records.map((r) => ({ ...r, body: notionSafe(r.body) })) };
   const decided = decisionModel(doc);
   const out: string[] = [`# ${lit(doc.title) || "Untitled"}`];
   if (doc.ask) out.push(lit(doc.ask));
@@ -292,7 +439,7 @@ export function exportMarkdown(doc: Doc, o: ExportOpts = {}): string {
     const shown = g.records.filter((r) => r.visibility !== "hidden");
     if (!shown.length) continue;
     if (g.title) out.push(`## ${lit(g.title)}`);
-    for (const r of shown) { const md = recordMd(r, doc, o, decided); if (md) out.push(md); }
+    for (const r of shown) { const md = recordMd(r, doc, o, decided); if (md) out.push(notion ? notionWrap(r, md, titles.get(r.id) ?? "") : md); }
   }
   return `${visible(out.join("\n\n"))}\n`;
 }
@@ -313,9 +460,16 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
   let outArg: string | undefined;
   let markPending = false;
   let force = false;
+  let flavor: Flavor | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--md") continue;
+    if (a === "--flavor") {
+      const v = args[++i];
+      if (!v || !(FLAVORS as readonly string[]).includes(v)) { err(`--flavor takes ${FLAVORS.join(", ")}\n`); return 1; }
+      flavor = v as Flavor;
+      continue;
+    }
     if (a === "--mark-pending") markPending = true;
     else if (a === "--force") force = true;
     else if (a === "--out" || a === "-o") {
@@ -325,7 +479,7 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
     else if (file === undefined) file = a;
     else { err(`${CMD} export needs exactly one file\n`); return 1; }
   }
-  if (!file) { err(`usage: ${CMD} export <doc.md> --md [--out FILE.md] [--mark-pending] [--force]\n`); return 1; }
+  if (!file) { err(`usage: ${CMD} export <doc.md> --md [--flavor notion] [--out FILE.md] [--mark-pending] [--force]\n`); return 1; }
   const path = io.cwd && !file.startsWith("/") ? `${io.cwd}/${file}` : file;
   const read = readRegular(path, LIMITS.docChars * 4);
   if (!read.ok) { err(`Cannot read ${plainMsg(file)}: ${read.error}\n`); return 1; }
@@ -347,13 +501,13 @@ export function exportCmd(args: string[], io: { out?: (s: string) => void; err?:
   // A figure whose image changed since it was approved is not reviewed, here as on the page (figure.ts).
   doc = asReviewed(doc, imageChangedIds(doc, path));
   // And once more on the Markdown, for anything the export itself put together.
-  const scrub = scrubLocalPaths(exportMarkdown(doc, { markPending }));
+  const scrub = scrubLocalPaths(exportMarkdown(doc, { markPending, ...(flavor ? { flavor } : {}) }));
   scrub.found.forEach((f, i) => err(`warning: local path replaced in the export (line ${scrub.lines[i]}): ${plainMsg(f)} became ${plainMsg(scrub.replaced[i] as string)}\n`));
   const c = exportCounts(doc);
   const said = `${plural(c.sections, "section")}, ${plural(c.records, "record")}${c.hidden ? `, ${plural(c.hidden, "hidden record")} left out` : ""}${c.unreviewed ? `, ${c.unreviewed.toLocaleString("en-US")} not reviewed (${markPending ? "marked" : "not marked: pass --mark-pending to say so in the text"})` : ""}`;
   if (outArg === undefined) {
     out(scrub.text);
-    err(`Exported "${plainMsg(one(doc.title)).slice(0, 80)}" as Markdown: ${said}\n`);
+    err(`Exported "${plainMsg(one(doc.title)).slice(0, 80)}" as ${flavor === "notion" ? "Notion-flavoured " : ""}Markdown: ${said}\n`);
     return 0;
   }
   const plan = planOut(outArg, {

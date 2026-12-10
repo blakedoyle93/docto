@@ -268,7 +268,7 @@ function auStale(box){
   box.append(b,auEl("span",{class:"au-note",text:" Reloading keeps what you typed."}));
 }
 ${DETECT_JS}
-const AU_SRC_LABEL={slack:"Slack link",ticket:"Ticket link",notion:"Notion link",verbal:"Verbal note",meeting:"Meeting",email:"Email"};
+const AU_SRC_LABEL={slack:"Slack link",ticket:"Ticket link",notion:"Notion link",verbal:"Verbal note",meeting:"Meeting",email:"Email",github:"GitHub link",doc:"Doc link",recording:"Recording"};
 function auToday(){const d=new Date(),p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
 // Quick-log: a decision taken after the doc, in one short form. Dry run first, then Apply. No model call. A doc with one
 // decision has no use for it yet: it is not drawn (null) until there are two.

@@ -15,12 +15,15 @@ const ICON_PATHS: Record<SourceKind | "flag", string> = {
   verbal: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z",
   meeting: "M5.5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM1.5 13c0-2.2 1.8-3.5 4-3.5s4 1.3 4 3.5M11 7.2a1.8 1.8 0 1 0 0-3.6M11.5 9.6c1.8.2 3 1.4 3 3.4",
   email: "M2 3.5h12v9H2zM2.3 4l5.7 4.8L13.7 4",
+  github: "M5 3.5a1.5 1.5 0 1 0 0 .01M5 5v6M5 12.5a1.5 1.5 0 1 0 0 .01M11 12.5a1.5 1.5 0 1 0 0 .01M11 11V7.5a2 2 0 0 0-2-2H7.5",
+  doc: "M4 2.5h5.5L12 5v8.5H4zM9.5 2.5V5H12",
+  recording: "M2 4.5h8v7H2zM10 7l4-2.5v7L10 9",
   flag: "M3.5 14V2.5M3.5 3h8L9.9 5.6l1.6 2.6h-8",
 };
 const icon = (k: SourceKind | "flag") =>
   `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON_PATHS[k]}"/></svg>`;
 
-const SOURCE_LABELS: Record<SourceKind, string> = { slack: "Slack", ticket: "Ticket", notion: "Notion", verbal: "Verbal", meeting: "Meeting", email: "Email" };
+const SOURCE_LABELS: Record<SourceKind, string> = { slack: "Slack", ticket: "Ticket", notion: "Notion", verbal: "Verbal", meeting: "Meeting", email: "Email", github: "GitHub", doc: "Doc", recording: "Recording" };
 const STATE_LABELS: Record<DecisionState, string> = { proposed: "Proposed", made: "Made", superseded: "Superseded", rejected: "Rejected" };
 const STATE_VERB: Record<DecisionState, string> = { proposed: "proposed", made: "decided", superseded: "decided", rejected: "rejected" };
 export const DOC_STATUS_LABELS: Record<DocStatus, string> = { researching: "Researching", decided: "Decided", built: "Built", shipped: "Shipped", archived: "Archived" };

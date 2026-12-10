@@ -70,10 +70,12 @@ export const DETECT_JS = `function detectSource(link){
   if(is("slack.com"))return "slack";
   if(is("notion.so")||is("notion.site"))return "notion";
   if(is("linear.app")||is("atlassian.net")||is("shortcut.com")||is("trello.com")||is("asana.com"))return "ticket";
-  if(is("github.com")&&/\\/(issues|pull)\\/\\d+/.test(p))return "ticket";
+  if(is("github.com")&&/\\/pull\\/\\d+/.test(p))return "github";
+  if(is("github.com")&&/\\/issues\\/\\d+/.test(p))return "ticket";
   if(is("gitlab.com")&&/\\/(issues|merge_requests)\\/\\d+/.test(p))return "ticket";
   if(/\\/browse\\/[A-Z][A-Z0-9]+-\\d+/.test(p))return "ticket";
   if(is("mail.google.com")||is("outlook.office.com")||is("outlook.live.com"))return "email";
+  if(is("loom.com")||(is("zoom.us")&&/^\\/rec\\//.test(p)))return "recording";
   if(is("meet.google.com")||is("zoom.us")||is("teams.microsoft.com"))return "meeting";
   return null;
 }`;

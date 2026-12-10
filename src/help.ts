@@ -95,7 +95,7 @@ const FLAG_WORDS: Record<string, string> = {
   owner: "NAME   Who owns the action: plain text, no markup (check warns without one)",
   due: "YYYY-MM-DD   The day the action is due (check warns when it is open and past)",
   priority: "P   must, should or could (check warns without one)",
-  source: "KIND   Where it was decided: slack, ticket, notion, verbal, meeting or email",
+  source: "KIND   Where it was decided: slack, ticket, notion, verbal, meeting, email, github (a PR or review), doc (another doc) or recording (a Loom or call recording)",
   "problem:source": "KIND   Where the words come from: slack, email, meeting, ticket, call or other",
   "impact:source": "TEXT   Where the number comes from (check warns without one)",
   "chart:source": "ID   The record the numbers come from",
@@ -248,7 +248,7 @@ export const COMMANDS: CommandDoc[] = [
   {
     name: "log", group: "Write", summary: "quick-log a decision taken after the doc was written",
     usage: ["log <file.md> --text T --by NAME [--date YYYY-MM-DD] [--state proposed|made|rejected] [--source KIND] [--url URL] [--supersedes ID] [--section S] [--id ID] [--dry-run]"],
-    flags: [["--text T | --text-file F", "What was decided (required)"], ["--by NAME", "Who decided (required)"], ["--date YYYY-MM-DD", "When (default today)"], ["--state S", "proposed, made or rejected (default made)"], ["--source KIND", "slack, ticket, notion, verbal, meeting or email (default: the link's kind, else verbal)"], ["--url URL", "An https link to where it was decided"], ["--supersedes ID", "The decision this one replaces"], ["--section S", "Section (default: the superseded decision's, else decisions)"], ["--id ID", "Name the record yourself"], DRY],
+    flags: [["--text T | --text-file F", "What was decided (required)"], ["--by NAME", "Who decided (required)"], ["--date YYYY-MM-DD", "When (default today)"], ["--state S", "proposed, made or rejected (default made)"], ["--source KIND", "slack, ticket, notion, verbal, meeting, email, github, doc or recording (default: the link's kind, else verbal)"], ["--url URL", "An https link to where it was decided"], ["--supersedes ID", "The decision this one replaces"], ["--section S", "Section (default: the superseded decision's, else decisions)"], ["--id ID", "Name the record yourself"], DRY],
     examples: ['log holds.md --text "Hold is 15 minutes from January." --by Dana --source slack --url https://example.slack.com/archives/C1/p1'],
   },
   {
@@ -412,11 +412,27 @@ export const COMMANDS: CommandDoc[] = [
   },
   {
     name: "export", group: "Share", summary: "print one doc as plain Markdown to paste into Notion or Confluence",
-    usage: ["export <file.md> --md [--out FILE.md] [--mark-pending] [--force]"],
-    flags: [["--md", "Plain Markdown (the only format, so it may be left out)"], ["--out FILE", "Write a file instead of printing (.md, .markdown or .txt). Never the doc itself; a file that is already there only with --force, and never a doc"], ["--mark-pending", "Say (not reviewed) on each pending record and (draft) on each draft. Without it the text reads as the page does for a reader, and the last line counts what is not reviewed"], ["--force", "With --out: replace a file that is already there"]],
-    examples: ["export holds.md --md | pbcopy", "export holds.md --md --out holds-notion.md --mark-pending"],
+    usage: ["export <file.md> --md [--flavor notion] [--out FILE.md] [--mark-pending] [--force]"],
+    flags: [["--md", "Markdown (the only format, so it may be left out)"], ["--flavor notion", "Notion-flavoured Markdown, for the Notion API or its MCP: a risk or a note with a tone becomes a <callout>, a record the page folds (visibility=collapsed) a <toggle> titled with the record. Without it the output is plain Markdown, unchanged"], ["--out FILE", "Write a file instead of printing (.md, .markdown or .txt). Never the doc itself; a file that is already there only with --force, and never a doc"], ["--mark-pending", "Say (not reviewed) on each pending record and (draft) on each draft. Without it the text reads as the page does for a reader, and the last line counts what is not reviewed"], ["--force", "With --out: replace a file that is already there"]],
+    examples: ["export holds.md --md | pbcopy", "export holds.md --md --flavor notion --out holds-notion.md", "export holds.md --md --out holds-notion.md --mark-pending"],
     exit: ["0  the Markdown was printed or written", "1  the doc has errors or the file cannot be written. Nothing is written"],
     notes: () => ["No ::: lines come out. A section is a ## heading, a text record a paragraph, evidence a quote with its source, an options record a table with the chosen row marked, a decision carries who and when, and a flow, sequence, timeline or mock is its list of steps. A chart is its table of numbers.", "Left out: hidden records, record ids, approval stamps and comments. Paths on your machine are replaced, each with a warning. The doc is not changed."],
+  },
+  {
+    name: "refs", group: "Check and read", summary: "list every ref, ticket, figure still and code citation with when it was last checked",
+    usage: ["refs <file.md> --list [--json]"],
+    flags: [["--list", "One row per ref (the only mode, so it may be left out)"], ["--json", "One line of JSON on stdout: { today, staleAfterDays, rows: [{ record, kind, name, href, status, checked, days, stale, rule, hint }] }"]],
+    examples: ["refs holds.md --list", "refs holds.md --json"],
+    exit: ["0  listed (stale rows do not fail it: check --strict does)", "1  the doc has errors"],
+    notes: () => ["Rows are oldest check first, never-checked last. checked is refs-checked (captured for a figure still); a row is STALE exactly when check warns refs-stale or figure-stale on its record (the doc's refs-stale-days, default 14). A github: ref to an issue or PR gets a hint: ticket:github-issue carries a status. Today is the clock, or DOCTO_NOW. Nothing is fetched and the doc is not changed."],
+  },
+  {
+    name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",
+    usage: ["announce <file.md> --slack [--link URL]"],
+    flags: [["--slack", "Slack mrkdwn (the only format, so it may be left out)"], ["--link URL", "An https link to the doc (a hosted copy, a repo page), written as Slack link markup"]],
+    examples: ["announce holds.md --slack --link https://github.com/o/r/blob/main/docs/holds.md | pbcopy"],
+    exit: ["0  the message was printed", "1  the doc has errors or --link is not an https address"],
+    notes: () => [`At most six lines, from the doc only, the same every time: the title, its ask, the status with how many records are not reviewed yet, the latest decision (marked not reviewed yet when it is pending), the open questions (unticked problem questions and open conflicts), the link. & < and > are escaped. A pending record is never called approved.`, "Nothing is sent: post it with your own Slack tool after the person says send. The doc is not changed."],
   },
   {
     name: "help", group: "Help", summary: "show the help for one command",
