@@ -17,7 +17,8 @@ describe("link: refs", () => {
     const ref = p.doc.records[0]!.refs![0]!;
     expect(ref).toMatchObject({ kind: "link", target: "https://docs.google.com/document/d/x", href: "https://docs.google.com/document/d/x" });
     const html = renderDoc(p.doc);
-    const chip = /<a class="ref ref-link"[^>]*href="([^"]*)"[^>]*><span class="ref-k">([^<]*)<\/span>/.exec(html);
+    // r1 item 6: a site name with no kind word is the link's own text (ref-t), not a graphite kind label.
+    const chip = /<a class="ref ref-link"[^>]*href="([^"]*)"[^>]*><span class="ref-t">([^<]*)<\/span>/.exec(html);
     expect(chip?.[1]).toBe("https://docs.google.com/document/d/x");
     expect(chip?.[2]).toBe("Google Docs");
   });

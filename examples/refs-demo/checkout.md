@@ -19,7 +19,7 @@ sections:
 :::figure{id=fig-old section=design src=assets/checkout-frame.png alt="The same frame as captured in November" caption="Pay step, as it was reviewed" captured=2026-11-01 url="https://www.figma.com/design/EXAMPLE/Checkout?node-id=12-200" status=approved}
 :::
 
-:::claim{id=c-timer section=design status=approved}
+:::claim{id=c-timer section=design status=approved refs="github:acme/app#12 notion:https://www.notion.so/acme/Checkout-hold-rules-1a2b3c4d"}
 The timer on the right is the seat hold. It must never reach zero while the bank is still approving.
 :::
 

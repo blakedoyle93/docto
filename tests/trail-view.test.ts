@@ -73,7 +73,8 @@ describe("the strip under the title", () => {
     expect(renderDoc(doc("shared: 2026-12-06\n", BODY))).toMatch(/<span class="ds-t">1 decision since<\/span>/);
     const none = renderDoc(doc("shared: 2026-12-31\n", BODY));
     expect(none).not.toContain('class="dstrip"');
-    expect(none).toMatch(/<h2 id="trail-h">Decision trail<\/h2>/);
+    // r1 item 2: nothing dated after the doc, so a reader gets no trail.
+    expect(none).not.toContain('id="trail"');
   });
   it("without shared: or created: there is a trail but no 'since this doc' wording, strip or Changed chip", () => {
     const html = renderDoc(doc("", BODY));
@@ -118,18 +119,20 @@ describe("the dated trail", () => {
   it("shows date, who, source chip and state on each row", () => {
     const row = /<li class="tr tr-since" id="trail:d-b"[\s\S]*?<\/li>/.exec(trail)![0];
     expect(row).toContain('<time datetime="2026-12-05"><span class="tr-d">5 Dec</span>');
-    expect(row).toMatch(/<span class="tr-who">Priya Rao decided/);
-    expect(row).toMatch(/<a class="src-chip src-slack" href="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<span class="src-k">Slack<\/span><span class="src-l">acme\.slack\.com\/archives\/C1\/p2<\/span><\/a>/);
-    expect(row).toContain('<span class="dstate dstate-made">Made</span>');
+    expect(row).toMatch(/<span class="tr-who">Priya Rao<\/span>/);
+    // r1 item 6: the link in words ("Slack thread"), the full URL in href and title, no raw URL as text.
+    expect(row).toMatch(/<a class="src-chip src-slack" href="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" title="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<span class="src-k">Slack thread<\/span><\/a>/);
+    // r1 item 1: a state word only when Superseded or Rejected.
+    expect(row).not.toContain('dstate-made');
     expect(row).toMatch(/<p class="tr-was">Replaces <a href="#trail:d-a" data-goto="trail:d-a">/);
     expect(trail).toMatch(/<span class="src-chip src-meeting"><svg[\s\S]*?<span class="src-k">Meeting<\/span><\/span>/);
     expect(trail).toContain('<span class="dstate dstate-rejected">Rejected</span>');
-    expect(trail).toContain("1 evidence");
+    expect(trail).not.toContain("1 evidence");
   });
   it("strikes a superseded decision through with an arrow to its replacement", () => {
     const row = /<li class="tr tr-before" id="trail:d-a"[\s\S]*?<\/li>/.exec(trail)![0];
     expect(row).toContain('data-state="superseded"');
-    expect(row).toMatch(/<p class="tr-t"><s>Hold for ten minutes with the flag hold_renew_on\.<\/s><span class="tr-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by<\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
+    expect(row).toMatch(/<p class="tr-t"><a class="tr-t-a" href="#rec-d-a" data-jump="d-a"><s>Hold for ten minutes with the flag hold_renew_on\.<\/s><\/a><span class="tr-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by<\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
     expect(row).toContain('<span class="dstate dstate-superseded">Superseded</span>');
   });
   it("escapes text typed into a decision and lists undated ones apart", () => {
@@ -149,10 +152,12 @@ describe("chips on records", () => {
   const eng = renderLens(d, "eng");
   it("puts Changed <date> on the claim a later decision links and on the decision it supersedes", () => {
     const chip = '<a class="chg" href="#trail:d-b" data-goto="trail:d-b" title="A later decision changed this. Open it on the trail.">Changed 5 Dec</a>';
-    expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(eng)![0]).toContain(chip);
+    // r1 item 5: a claim's Changed link is on its source line, under the text; a decision keeps it in its label row.
+    expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(eng)![0]).not.toContain('class="chg"');
+    expect(/id="rec-c1"[\s\S]*?class="src-line[\s\S]*?<\/div>/.exec(eng)![0]).toContain(chip);
     expect(/id="rec-d-a"[\s\S]*?<\/summary>/.exec(eng)![0]).toContain(chip);
     expect(/id="rec-d-b"[\s\S]*?<\/summary>/.exec(eng)![0]).not.toContain('class="chg"');
-    expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(renderLens(d, "po"))![0]).toContain(chip);
+    expect(/id="rec-c1"[\s\S]*?class="src-line[\s\S]*?<\/div>/.exec(renderLens(d, "po"))![0]).toContain(chip);
   });
   it("gives no chip when the deciding decision was rejected or is not since the doc", () => {
     const rej = renderLens(doc(SHARED, BODY.replace("supersedes=d-a}", "supersedes=d-a state=rejected}")), "eng");
@@ -161,10 +166,11 @@ describe("chips on records", () => {
   });
   it("marks the superseded record and shows a meta row with who, when and where", () => {
     expect(eng).toMatch(/id="rec-d-a"[^>]*data-dstate="superseded"/);
-    const rec = /id="rec-d-a"[\s\S]*?<div class="body">/.exec(eng)![0];
-    expect(rec).toMatch(/<p class="tr-was">Replaced by <a href="#trail:d-b"/);
+    // r1 item 3: the statement first, then one meta line under it; the name alone, no verb.
+    const rec = /id="rec-d-a"[\s\S]*?<\/div><\/div>/.exec(eng)![0];
+    expect(rec).toMatch(/<span class="dec-rel">Replaced by \u201c<a href="#trail:d-b"/);
     expect(rec).toContain('<time datetime="2026-12-03">3 Dec 2026</time>');
-    expect(rec).toContain("Mara Okafor decided");
+    expect(rec).toContain('<span class="tr-who">Mara Okafor</span>');
     expect(eng).toMatch(/id="rec-d-b"[^>]*data-dstate="made"/);
   });
   it("nests a decision's evidence under it", () => {
@@ -213,7 +219,8 @@ describe("quick-log form", () => {
     const empty = doc("", `\n:::claim{id=c1 section=s}\nx\n:::\n`);
     const on = renderDoc(empty, { token: "t", base: "b" });
     expect(on).toContain('id="trail"');
-    expect(on).toContain("No dated decisions yet.");
+    // r1 item 2: a bare trail, no heading, that holds only the "Log a decision" fold.
+    expect(on).toContain('<section class="trail-sec trail-bare" id="trail" aria-label="Log a decision"');
   });
 });
 

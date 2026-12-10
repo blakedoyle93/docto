@@ -1,7 +1,7 @@
 // Decision trail in the viewer: the "since this doc" strip, the dated trail, the "Why we chose this" view,
 // and the chips a decision puts on itself and on the records it changes. Build-time HTML, all text escaped.
 import { safeUrl } from "./url-policy.js";
-import { REVIEW_LABELS, recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
+import { REVIEW_LABELS, linkName, recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
 import { evidenceSourceLine, reviewCounts } from "./reader.js";
 import { CMD } from "./brand.js";
@@ -28,24 +28,30 @@ const STATE_LABELS: Record<DecisionState, string> = { proposed: "Proposed", made
 const STATE_VERB: Record<DecisionState, string> = { proposed: "proposed", made: "decided", superseded: "decided", rejected: "rejected" };
 export const DOC_STATUS_LABELS: Record<DocStatus, string> = { researching: "Researching", decided: "Decided", built: "Built", shipped: "Shipped", archived: "Archived" };
 
-/** Host and the start of the path: enough to recognise a link without printing all of it. */
-function linkLabel(url: string): string {
-  try {
-    const u = new URL(url);
-    const text = `${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : u.pathname}`;
-    return text.length > 44 ? `${text.slice(0, 43)}…` : text;
-  } catch {
-    return "";
-  }
+/**
+ * What a link is, in words, never its URL (P6): the ticket key when the path carries one ("CHK-431"), else the kind of page
+ * ("Slack thread", "Notion page", "GitHub issue"), else the site's name (linkName). The URL itself lives in href and title.
+ */
+export function linkWords(url: string): string {
+  let u: URL;
+  try { u = new URL(url); } catch { return "Link"; }
+  const key = /(?:^|\/)([A-Z][A-Z0-9]*-\d+)(?=\/|$)/.exec(u.pathname);
+  if (key) return key[1]!;
+  const h = u.hostname.toLowerCase().replace(/^www\./, "");
+  const is = (d: string) => h === d || h.endsWith(`.${d}`);
+  if (is("slack.com")) return "Slack thread";
+  if (is("notion.so") || is("notion.site")) return "Notion page";
+  if (is("linear.app")) return "Linear issue";
+  if (is("github.com")) return /\/pull\//.test(u.pathname) ? "GitHub pull request" : /\/issues\//.test(u.pathname) ? "GitHub issue" : /\/commit\//.test(u.pathname) ? "GitHub commit" : "GitHub";
+  return linkName(url);
 }
 
-/** Source chip: icon plus kind, a link when the decision has a url. */
+/** Source chip: the kind, or with a url the link in words ("Slack thread", "CHK-431"); the full URL is its href and title. */
 export function sourceChip(r: DocRecord): string {
   const d = r.decision;
   if (!d?.source) return "";
-  const inner = `${icon(d.source)}<span class="src-k">${SOURCE_LABELS[d.source]}</span>`;
-  if (!d.url) return `<span class="src-chip src-${d.source}">${inner}</span>`;
-  return `<a class="src-chip src-${d.source}" href="${esc(safeUrl(d.url) ?? "#")}" target="_blank" rel="noopener noreferrer">${inner}<span class="src-l">${esc(linkLabel(d.url))}</span></a>`;
+  if (!d.url) return `<span class="src-chip src-${d.source}">${icon(d.source)}<span class="src-k">${SOURCE_LABELS[d.source]}</span></span>`;
+  return `<a class="src-chip src-${d.source}" href="${esc(safeUrl(d.url) ?? "#")}" title="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${icon(d.source)}<span class="src-k">${esc(linkWords(d.url))}</span></a>`;
 }
 
 /** What kind of entry this is, before anything else: a proposal is not a decision, and must not read as one. */
@@ -57,10 +63,11 @@ const undatedTitle = (r: DocRecord) => decisionTitle(r).replace(/^\d{4}-\d{2}-\d
 
 const stateChip = (s: DecisionState) => `<span class="dstate dstate-${s}">${STATE_LABELS[s]}</span>`;
 
-function who(t: TrailItem): string {
+/** Who decided. The Why view says the verb ("Priya Rao decided"); the trail and the record give the name alone, the state is said once elsewhere. */
+function who(t: TrailItem, verb = false): string {
   const by = t.r.decision?.by;
   if (!by) return "";
-  return `<span class="tr-who">${esc(by)} ${STATE_VERB[t.state]}</span>`;
+  return `<span class="tr-who">${esc(by)}${verb ? ` ${STATE_VERB[t.state]}` : ""}</span>`;
 }
 
 // Ids are "trail:<record id>" and "why:<record id>": the colon keeps them clear of the fixed ids (trail-h, why-btn).
@@ -71,14 +78,15 @@ function decLink(target: DocRecord, text: string, prefix: "trail" | "why"): stri
   return `<a href="#rec-${esc(target.id)}" data-jump="${esc(target.id)}">${text}</a>`;
 }
 
-/** Title line: a superseded decision is struck through with an arrow to its replacement. */
+/** Title line: a superseded decision is struck through with an arrow to its replacement. On the trail the title is the link to the record. */
 function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
-  const title = esc(decisionTitle(t.r));
+  const words = t.state === "superseded" ? `<s>${esc(decisionTitle(t.r))}</s>` : esc(decisionTitle(t.r));
+  const title = prefix === "trail" ? `<a class="tr-t-a" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${words}</a>` : words;
   if (t.state !== "superseded") return `<${tag} class="tr-t">${title}</${tag}>`;
   const to = t.replacedBy
     ? `<span class="tr-to"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), prefix)}</span>`
     : "";
-  return `<${tag} class="tr-t"><s>${title}</s>${to}</${tag}>`;
+  return `<${tag} class="tr-t">${title}${to}</${tag}>`;
 }
 
 /** "Replaces X" once the decision has taken effect; until then (a proposal, or one still pending review) it only would. */
@@ -97,7 +105,12 @@ function evidenceOf(doc: Doc, id: string): DocRecord[] {
 
 /** The dated trail, oldest first. Lives outside <main>. */
 export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
-  if (!m.items.length && !author) return "";
+  const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
+  // Rows under the marker: every dated entry after the baseline. With no doc date there is no "after", and every dated entry is the trail.
+  const after = m.baseline ? m.dated.filter((t) => m.after(t.r.decision?.date as string)).length : m.dated.length;
+  // Nothing dated after the doc: a reader gets no trail at all (no section, no outline entry, P23). The author keeps a bare
+  // #trail, no heading, that holds only the "Log a decision" row the page script adds (author-client.ts auQuickLog).
+  if (!after) return author ? `<section class="trail-sec trail-bare" id="trail" aria-label="Log a decision" data-decisions="${esc(opts)}"></section>` : "";
   const n = m.since.length;
   const base = m.baseline ? (m.baselineKind === "shared" ? "Doc shared" : "Doc created") : "";
   const rows: string[] = [];
@@ -105,25 +118,23 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   // Rows under the marker: every dated entry after the baseline. Proposals sit there too, and are not counted as decisions.
   const below = m.dated.filter((t) => m.after(t.r.decision?.date as string)).length;
   const proposedBelow = m.dated.filter((t) => m.after(t.r.decision?.date as string) && t.state === "proposed").length;
-  const how = m.baselineKind === "shared" ? "shared" : "created";
   const baseNote = !below ? "Nothing is dated after this yet." : proposedBelow ? `Everything below is dated after this: ${below - proposedBelow} decided, ${proposedBelow} still proposed.` : "Everything below was decided after this.";
+  // The decisions that change what the doc says: the `by` of each Changed chip. Their row says so in words, and its dot is filled.
+  const changes = new Set([...m.changed.values()].map((c) => c.by));
   const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
   for (const t of m.dated) {
     const date = t.r.decision?.date as string;
     if (!baseDone && m.after(date)) { rows.push(baseRow()); baseDone = true; }
-    const ev = evidenceOf(doc, t.r.id).length;
+    // One line per row: the title (the link to the record), then who, where, and a state word only where it differs from decided.
+    const chg = changes.has(t.r.id);
+    const meta = `${who(t)}${sourceChip(t.r)}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
     rows.push(
-      `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}>` +
-        `${dateCell(date)}<div class="tr-b">${kindChip(t.state)}${replacesLine(t, "trail")}${titleLine(t, "trail")}` +
-        `<p class="tr-meta">${who(t)}${sourceChip(t.r)}${stateChip(t.state)}${pendingChip(t, author)}${ev ? `<span class="tr-ev">${ev} evidence</span>` : ""}` +
-        `<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p></div></li>`,
+      `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}${chg ? " data-changes" : ""}>` +
+        `${dateCell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
+        `${meta ? `<p class="tr-meta">${meta}</p>` : ""}</div></li>`,
     );
   }
   if (!baseDone) rows.push(baseRow());
-  // One count, and it is of the rows the reader is about to see: "11 of 16 entries are after the doc was shared (5 decided, 6 proposed)".
-  const count = m.dated.length
-    ? `<span class="trail-n">${m.baseline ? `${below} of ${m.dated.length} ${m.dated.length === 1 ? "entry is" : "entries are"} after the doc was ${how}${proposedBelow ? ` (${below - proposedBelow} decided, ${proposedBelow} proposed)` : ""}` : `${m.dated.length} dated ${m.dated.length === 1 ? "entry" : "entries"}`}</span>`
-    : "";
   const nu = m.undated.length;
   const undated = nu
     ? `<div class="trail-undated"><p>${m.dated.length ? `${nu} more ${nu === 1 ? "decision has" : "decisions have"} no date, so ${nu === 1 ? "it is" : "they are"} not on the trail.` : `${nu === 1 ? "The one decision here has no date yet" : `None of the ${nu} decisions here has a date yet`}, so there is no trail to draw.`}` +
@@ -132,12 +143,11 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
       m.undated.map((t) => `<li>${t.state === "proposed" ? `<span class="tu-k">Proposed</span>` : ""}<a href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${esc(undatedTitle(t.r))}</a></li>`).join("") +
       `</ul></details></div>`
     : "";
-  const list = m.dated.length ? `<ol class="trail">${rows.join("")}</ol>` : nu ? "" : `<p class="empty">No dated decisions yet.</p>`;
-  const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
+  const list = `<ol class="trail">${rows.join("")}</ol>`;
   return (
     `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
-    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2>${count}</div>` +
-    `<p class="trail-lede">A doc is one stop on the way. Slack threads, tickets, Notion pages and hallway calls keep deciding things after it. This is the dated record, oldest first.</p>` +
+    // The count is said once, on the Doc shared row; no intro paragraph (P24).
+    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2></div>` +
     `${list}${undated}</section>`
   );
 }
@@ -159,7 +169,7 @@ export function whyHtml(doc: Doc, m: DecisionModel, md: (body: string) => string
       `${replacesLine(t, "why")}${t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "why")}</p>` : ""}` +
       `${t.r.label ? `<h3 class="tr-t">${esc(t.r.label)}</h3>` : ""}` +
       `<div class="body">${md(t.r.body)}</div>` +
-      `<p class="tr-meta">${who(t)}${sourceChip(t.r)}<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p>${evList}</li>`
+      `<p class="tr-meta">${who(t, true)}${sourceChip(t.r)}<a class="tr-open" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">Open record</a></p>${evList}</li>`
     );
   });
   return (
@@ -224,18 +234,33 @@ export function changedChip(m: DecisionModel, id: string): string {
   return `<a class="chg" href="#trail:${esc(c.by)}" data-goto="trail:${esc(c.by)}" title="A later decision changed this. Open it on the trail.">Changed ${shortDate(c.date)}</a>`;
 }
 
-/** Meta row at the top of a decision record: date, who, source, state, and what replaced it. */
+/** What a decision record says it replaces, or is replaced by, as one item of its meta line. */
+function relItem(t: TrailItem): string {
+  const q = (x: DocRecord) => `\u201c${decLink(x, esc(decisionTitle(x)), "trail")}\u201d`;
+  const was = t.replaces
+    ? `<span class="dec-rel${t.replacing ? "" : " tr-would"}">${t.replacing ? "Replaces" : t.r.status !== "approved" && t.state !== "proposed" && t.state !== "rejected" ? "Would replace, once approved," : "Would replace"} ${q(t.replaces)}</span>`
+    : "";
+  const by = t.replacedBy ? `<span class="dec-rel">Replaced by ${q(t.replacedBy)}</span>` : "";
+  return `${was}${by}`;
+}
+
+/** The meta line under a decision record's statement (P2, P4): date, who, source, state, and what it replaces or what replaced it. One line of words, a dot between items. */
 export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
   const t = m.items.find((x) => x.r === r);
   if (!t) return "";
   const d = r.decision;
   const date = d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : "";
-  const moved = t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "trail")}</p>` : "";
   // A proposed decision's record already carries its "Proposed" chip: the state is drawn there, once.
   const state = t.state === "proposed" ? "" : stateChip(t.state);
-  if (!date && !d?.by && !d?.source && !state && !t.replaces && !moved) return "";
-  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces) return "";
-  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}</p></div>`;
+  if (!date && !d?.by && !d?.source && !state && !t.replaces && !t.replacedBy) return "";
+  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces && !t.replacedBy) return "";
+  return `<div class="dec-meta"><p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}${relItem(t)}</p></div>`;
+}
+
+/** The decisions a record's own meta line already names (what it replaces, what replaced it): the rail does not say them again. */
+export function decisionPartners(m: DecisionModel, r: DocRecord): DocRecord[] {
+  const t = m.items.find((x) => x.r === r);
+  return t ? [t.replaces, t.replacedBy].filter((x): x is DocRecord => !!x) : [];
 }
 
 export const TRAIL_CSS = `
@@ -263,9 +288,11 @@ export const TRAIL_CSS = `
 main.has-trail{padding-bottom:40px}
 .trail-sec,.why-sec{margin:0;padding:0 var(--edge) 96px;scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
 .trail-sec>.sec-head,.why-sec>.sec-head{justify-content:flex-start;align-items:baseline}
+/* The author's bare trail: only the "Log a decision" row, under the last section, no heading. */
+.trail-sec.trail-bare{padding-top:var(--s4);padding-bottom:48px;counter-increment:none}
 .trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
-.trail{margin:22px 0 0;max-width:860px}
+.trail{margin:22px 0 0;max-width:calc(var(--measure) + 70px)}
 .tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:60px}
 .tr>time{font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:tabular-nums lining-nums;color:var(--graphite);text-align:right;padding-top:2px;white-space:nowrap}
 .tr-y{display:block;font-weight:500;font-size:var(--t1)}
@@ -279,14 +306,26 @@ main.has-trail{padding-bottom:40px}
 .tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
 .tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
 .tr-base .tr-b::before{border-radius:var(--r);border-color:var(--graphite);background:var(--graphite)}
-.tr-base .tr-t{font:700 var(--t1)/1.6 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.tr-base .tr-t{font:600 var(--t2)/1.5 var(--sans);color:var(--graphite)}
 .tr-base .tr-meta{margin-top:0}
 .tr-t{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;margin:0;font:600 var(--t3)/1.4 var(--serif)}
-.tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--red);text-decoration-thickness:1.5px}
+.tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--graphite);text-decoration-thickness:1.5px}
 .tr-t a{color:var(--ink)}
+.tr-t-a{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
+.tr-t-a:hover{text-decoration-color:var(--ink)}
+.tr-t-a s{text-decoration-color:var(--graphite)}
+.tr[data-changes] .tr-b::before{background:var(--ink)}
+.tr-chg{color:var(--ink);font-weight:600}
+/* A trail row's meta is one line of words: a dot between items, drawn before each, never at a line's end. */
+/* Same trick as the meta line under the title: each item draws its dot in the gap before it, and the row clips on its left, so a dot never starts or ends a line. */
+.tr-b>.tr-meta{gap:2px 18px;margin:-1px -4px -9px;padding:9px 4px;overflow:clip}
+.tr-b>.tr-meta>*{position:relative}
+.tr-base .tr-b>.tr-meta{margin-top:-9px}
+.tr-b>.tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
 .tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
 .tr-arr{flex:none;color:var(--ink);font:700 var(--t3)/1 var(--sans)}
 .tr-was{margin:0 0 2px;color:var(--ink);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em}
+.tr-b>.tr-was{margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0}
 .tr-was a{color:inherit;font-weight:500}
 .tr-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 0;color:var(--graphite);font:500 var(--t2)/1.3 var(--sans)}
 .tr-meta>time{font-weight:700;font-variant-numeric:lining-nums}
@@ -296,7 +335,6 @@ a.src-chip:hover{border-color:var(--ink)}
 a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset:-9px 0}
 .src-chip svg{width:14px;height:14px;flex:none;color:var(--graphite)}
 .src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;overflow-wrap:normal}
-.src-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dstate{white-space:nowrap;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .dstate-made{border-color:var(--k-evidence);color:var(--k-evidence)}
 .dstate-superseded{border-color:var(--ink);color:var(--ink)}
@@ -316,13 +354,24 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .tu-k,.tr-k{display:inline-block;margin-right:8px;color:var(--graphite);font:700 var(--t1)/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .tr-b>.tr-k{display:block;margin:2px 0 0}
 .tr-k-proposed,.tu-k{padding:0 6px;border:1px dashed var(--ink);border-radius:var(--r);color:var(--ink)}
-.tr-b>.tr-k-proposed{display:inline-block;margin-bottom:3px}
+/* On the trail Proposed is a plain word above the title: 14px sentence case, no box, no tracking (P2). */
+.tr-b>.tr-k-proposed{display:block;margin:0 0 2px;padding:0;border:0;color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
-.chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--ink);border-radius:var(--round);color:var(--ink);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
-.chg:hover{background:var(--hair-soft)}
-.dec-meta{margin:0 0 8px}
-.dec-meta .tr-meta{margin-top:0}
-.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px;color:var(--graphite)}
+/* "Changed 5 Dec": plain 14px graphite words, a link to the trail row, 44px tall to press (P2, P18). */
+.chg{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);letter-spacing:0;text-transform:none;text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em;white-space:nowrap}
+.chg:hover{color:var(--ink);text-decoration-color:var(--ink)}
+/* In a record's label row the link keeps the row's height: its 44px target is drawn by ::after instead (P18). */
+.slug>.chg{min-height:0}
+.slug>.chg::after{inset:-11px 0}
+/* Under the statement: one 14px graphite line, a dot before each item, clipped on the left so a dot never starts a line. A long replaces item wraps on its own. */
+.dec-meta{margin:6px 0 0}
+.dec-meta .tr-meta{gap:2px 18px;margin:-9px -4px;padding:9px 4px;overflow:clip;font-family:var(--serif)}
+.dec-meta .tr-meta>*{position:relative}
+.dec-meta .tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
+.dec-meta .tr-meta>time{font-weight:500}
+.dec-rel{min-width:0;overflow-wrap:anywhere}
+.dec-rel a{color:inherit}
+.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
 .why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:60px}
@@ -335,7 +384,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .why-i .body>:first-child{margin-top:0}
 .why-i .body p{margin:.6em 0 0}
 .why-i[data-state="superseded"] .body,.why-i[data-state="rejected"] .body{color:var(--graphite)}
-.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px}
+.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}
 .why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
 .why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t1);letter-spacing:.06em;text-transform:uppercase}
 .why-ev-k{font-weight:700}
@@ -358,6 +407,9 @@ body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #d
 .tr-meta a.src-chip{text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
 .tr-meta a.src-chip:hover{color:var(--ink)}
 .tr-who{gap:0}
+/* On the record the 2px pink rule already marks decided: the state word takes the plain separator dot, not the pink one. */
+.dec-meta .tr-meta>.dstate::before{content:"\\00b7" / "";position:absolute;left:-12px;width:auto;height:auto;margin:0;border:0;border-radius:0;background:none;color:var(--graphite)}
+.dec-meta .tr-meta>.dstate:first-child::before{content:none}
 `;
 
 /** Page script. Uses main, findRec, flashRecord, say and reducedMotion from the scripts before it. */

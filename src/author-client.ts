@@ -74,12 +74,18 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-undo button.au-do{justify-self:start}
 .au-flash{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px}
 .au-flash p{margin:0;flex:1 1 240px;font-size:var(--t2);overflow-wrap:anywhere}
-.qlog{max-width:860px;margin:18px 0 0;padding:16px;border:1px dashed var(--graphite);border-radius:var(--r);display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}
-.qlog h3{margin:0;font:700 var(--t3)/1.2 var(--sans)}
+.qlog{max-width:calc(var(--measure) + 70px);margin:var(--s3) 0 0}
+.qlog>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;color:var(--graphite);font:600 var(--t2)/1.3 var(--sans)}
+.qlog>summary::-webkit-details-marker{display:none}
+.qlog>summary::before{content:"+";width:12px;color:var(--graphite)}
+.qlog[open]>summary::before{content:"\\2212"}
+.qlog>summary:hover{color:var(--ink)}
+.trail-bare>.qlog{margin-top:0}
+.qlog-f{padding:var(--s2) 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}
 .qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .qgrid .full{grid-column:1/-1}
 .qgrid>div{display:grid;gap:4px;min-width:0}
-.qlog label{display:flex;justify-content:space-between;gap:8px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.qlog label{display:flex;justify-content:space-between;gap:8px;font:600 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .qlog label em{font-style:normal;font-weight:700;color:var(--ink);text-transform:none;letter-spacing:0}
 .qlog input,.qlog select{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.4 var(--sans)}
 .qfoot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;color:var(--graphite)}
@@ -257,7 +263,7 @@ function auRestore(d,gone){
   });
   if(d.qlog&&typeof d.qlog==="object"){
     const qw=document.querySelector('input[data-au="q-what"]'),ql=document.querySelector('input[data-au="q-link"]');
-    if(qw&&typeof d.qlog.what==="string"){qw.value=d.qlog.what;n++;}
+    if(qw&&typeof d.qlog.what==="string"){qw.value=d.qlog.what;n++;const fd=qw.closest("details.qlog");if(fd)fd.open=true;}
     if(ql&&typeof d.qlog.link==="string")ql.value=d.qlog.link;
   }
   return n;
@@ -271,12 +277,12 @@ function auStale(box){
 ${DETECT_JS}
 const AU_SRC_LABEL={slack:"Slack link",ticket:"Ticket link",notion:"Notion link",verbal:"Verbal note",meeting:"Meeting",email:"Email",github:"GitHub link",doc:"Doc link",recording:"Recording"};
 function auToday(){const d=new Date(),p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
-// Quick-log: a decision taken after the doc, in one short form. Dry run first, then Apply. No model call. A doc with one
-// decision has no use for it yet: it is not drawn (null) until there are two.
+// Quick-log: a decision taken after the doc, in one short form. Dry run first, then Apply. No model call. At rest it is one
+// 44px "Log a decision" row that folds the form out in place (P7), at any decision count. The fold is the .qlog node.
 function auQuickLog(trail){
   let decs=[];try{decs=JSON.parse(trail.dataset.decisions||"[]");}catch(e){}
-  if(decs.length<2)return null;
-  const form=auEl("form",{class:"qlog","aria-label":"Quick-log a decision",novalidate:""});
+  const fold=auEl("details",{class:"qlog"},auEl("summary",{text:"Log a decision"}));
+  const form=auEl("form",{class:"qlog-f","aria-label":"Log a decision",novalidate:""});
   const uid="ql"+Math.random().toString(36).slice(2,7);
   const cell=(label,input,cls,hint)=>{input.id=uid+"-"+label.replace(/[^A-Za-z0-9]+/g,"").toLowerCase();const l=auEl("label",{for:input.id},label);if(hint)l.append(hint);return auEl("div",{class:cls||""},l,input);};
   const what=auEl("input",{type:"text",maxlength:"400","data-au":"q-what",placeholder:"e.g. Pilot starts with five organisers"});
@@ -337,8 +343,9 @@ function auQuickLog(trail){
     fail(j);
   });
   cancel.addEventListener("click",()=>{pending=null;actions.hidden=true;result.replaceChildren();});
-  form.append(auEl("h3",{text:"Quick-log a decision"}),grid,auEl("div",{class:"qfoot"},auEl("span",{text:"No AI involved. A sentence, a source, a name and a date."}),go),result,actions);
-  return form;
+  form.append(grid,auEl("div",{class:"qfoot"},auEl("span",{text:"No AI involved. A sentence, a source, a name and a date."}),go),result,actions);
+  fold.append(form);
+  return fold;
 }
 // Undo: shown when the server kept a copy ahead of the last change and the file is still as that change left it.
 // Like every change here it is previewed first; Apply puts the kept version back.
@@ -1802,15 +1809,18 @@ function auPeri(nd){
   if(cx)cx[0].replaceChildren(...[...cx[1].childNodes].map(imp));
   const tr=both("trail");
   if(tr){
-    const q=tr[0].querySelector(".qlog");
+    const q=tr[0].querySelector(".qlog"),wasOpen=!!q&&q.open;
     const dirty=!!q&&[...q.querySelectorAll('input[data-au="q-what"],input[data-au="q-link"]')].some(i=>i.value.trim());
     if(q)q.remove();
     tr[0].replaceChildren(...[...tr[1].childNodes].map(imp));
+    // The trail can turn from bare (only "Log a decision") to full and back: its class and name follow.
+    tr[0].className=tr[1].className;
+    for(const k of ["aria-label","aria-labelledby"]){const v=tr[1].getAttribute(k);if(v===null)tr[0].removeAttribute(k);else tr[0].setAttribute(k,v);}
     const dd=tr[1].getAttribute("data-decisions");
     if(dd!==null)tr[0].setAttribute("data-decisions",dd);
     // A form with words in it is the same form; an empty one is drawn again so its list of earlier decisions is current.
     const f=dirty?q:auQuickLog(tr[0]);
-    if(f)tr[0].append(f);
+    if(f){if(wasOpen)f.open=true;tr[0].append(f);}
   }
 }
 // What sits at the top of the doc besides the records: the last change (undo).

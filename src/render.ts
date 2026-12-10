@@ -1,11 +1,11 @@
 import { markdownToHtml, markdownToHtmlParts } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
-import { REVIEW_LABELS, linkName, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { REVIEW_LABELS, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, linkWords, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml, guideLeft } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
@@ -36,7 +36,7 @@ import { asReviewed } from "./figure.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, refName, signedCount, sourceName, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, conflictWord, contraPanelHtml, evidenceSourceLine, refName, signedCount, sourceName, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -105,7 +105,6 @@ function isOpen(r: DocRecord): boolean {
   return r.visibility !== "collapsed";
 }
 
-const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack", ticket: "Ticket" };
 const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", "github-issue": "GitHub issue" };
 
 /** A ticket chip: provider, id, the status the author or the refresh pass set, and the day it was checked. A plain link; nothing is fetched. */
@@ -113,7 +112,7 @@ function ticketHtml(f: Ref, age?: RefsAge): string {
   const st = [f.status ?? "", age ? checkedWords(age) : ""].filter(Boolean).join(", ");
   return (
     `<a class="ref ref-ticket" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
-    `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
+    `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span> <span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
     (st ? `<span class="tk-st${age?.stale ? " tk-old" : ""}">${escapeHtml(st.charAt(0).toUpperCase() + st.slice(1))}</span>` : "") +
     `</a>`
   );
@@ -158,24 +157,32 @@ function docRefsHtml(r: DocRecord, ctx: Pick<DrawCtx, "docRefs">): string {
     .join("");
 }
 
-function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">): string {
+/** A link ref in words (P6): the kind in graphite, then what it is ("GitHub acme/app#12", "Slack thread", "CHK-431", "Figma"). */
+function refWords(f: Ref): string {
+  if (f.kind === "github" && !/^https:\/\//i.test(f.target)) return `<span class="ref-k">GitHub</span> <span class="ref-t">${escapeHtml(f.target)}</span>`;
+  const w = linkWords(f.href);
+  const k = ["GitHub", "Slack", "Notion", "Linear"].find((x) => w.startsWith(`${x} `));
+  return k ? `<span class="ref-k">${k}</span> <span class="ref-t">${escapeHtml(w.slice(k.length + 1))}</span>` : `<span class="ref-t">${escapeHtml(w)}</span>`;
+}
+
+/** A record's links, in a .refs row; bare gives the items alone, for a source line that holds them without a fold. */
+function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">, bare = false): string {
   const age = refsAge(r, ctx.doc, ctx.today);
   const refs = linkRefs(r);
   if (!refs.length && !age) return "";
   const tickets = refs.some((f) => f.kind === "ticket");
   const words = age ? checkedWords(age) : "";
   return (
-    `<span class="refs">` +
+    (bare ? "" : `<span class="refs">`) +
     refs
       .map(
         (f) =>
           f.kind === "ticket" ? ticketHtml(f, age) :
-          `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
-          `<span class="ref-k">${f.kind === "link" ? escapeHtml(linkName(f.href)) : REF_LABELS[f.kind]}</span> ${escapeHtml((f.kind === "link" ? f.href : f.target).replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
+          `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">${refWords(f)}</a>`,
       )
       .join("") +
     (age && !tickets ? `<span class="refs-ck${age.stale ? " tk-old" : ""}">${escapeHtml(words.charAt(0).toUpperCase() + words.slice(1))}</span>` : "") +
-    `</span>`
+    (bare ? "" : `</span>`)
   );
 }
 
@@ -227,18 +234,18 @@ export interface RenderAssets {
   today?: string;
 }
 
-/** Two-sided card: the records a conflict sets against each other. A side the page does not draw is named, not linked. */
+/** The records a conflict sets against each other, as one line under its finding (P2, P4): Between "A" and "B", each a link to its record. A side the page does not draw is named, not linked; a hidden one is not named at all. */
 function conflictHtml(r: DocRecord, ctx: DrawCtx): string {
+  const q = (inner: string) => `\u201c${inner}\u201d`;
   const side = (id: string) => {
     const t = ctx.doc.records.find((x) => x.id === id);
     // A hidden record is absent from the output: no id, no title, whatever the parser let through.
-    if (!t || t.visibility === "hidden") return `<div class="cf-side cf-out"><span class="cf-note">Not shown</span></div>`;
-    const head = `<span class="cf-k">${TYPE_LABELS[t.type]} <span class="cf-id">${escapeHtml(t.id)}</span></span>`;
-    if (!ctx.ids.has(id)) return `<div class="cf-side cf-out" data-type="${t.type}">${head}<span class="cf-t">${escapeHtml(title(t))}</span><span class="cf-note">Not shown</span></div>`;
-    return `<div class="cf-side" data-type="${t.type}">${head}<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a></div>`;
+    if (!t || t.visibility === "hidden") return `<span class="cf-side cf-out"><span class="cf-note">a record not shown here</span></span>`;
+    if (!ctx.ids.has(id)) return `<span class="cf-side cf-out" data-type="${t.type}">${q(`<span class="cf-t">${escapeHtml(title(t))}</span>`)}<span class="cf-note">, not shown here</span></span>`;
+    return `<span class="cf-side" data-type="${t.type}">${q(`<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a>`)}</span>`;
   };
   const [a, b] = r.between as [string, string];
-  return `<div class="conflict">${side(a)}<span class="cf-vs" aria-label="versus">vs</span>${side(b)}</div>`;
+  return `<p class="conflict">Between ${side(a)} and ${side(b)}</p>`;
 }
 
 // Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
@@ -337,11 +344,13 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
-    body = `${conflictHtml(r, ctx)}${conflictStateHtml(r)}<div class="body">${bodyHtml()}</div>`;
+    // The finding first, then the two sides in one line, then the author's resolution note (P2, P4). The state word is on the label.
+    body = `<div class="body">${bodyHtml()}</div>${conflictHtml(r, ctx)}${conflictStateHtml(r)}`;
   } else if (r.type === "note") {
     body = `<div class="body">${demoteHeadings(bodyHtml())}</div>`;
   } else if (r.type === "decision") {
-    body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${bodyHtml()}</div>`;
+    // The statement first, then one meta line under it (P2, P4).
+    body = `<div class="body">${bodyHtml()}</div>${decisionMetaHtml(ctx.decisions, r)}`;
   } else if (r.type === "action" || r.type === "assumption" || r.type === "requirement") {
     body = `${kitMetaHtml(r)}<div class="body">${bodyHtml()}</div>`;
   } else {
@@ -355,6 +364,9 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // The ring says something only when it is low (1 or 2 of 5) or the claim is disputed: a row of 4s and 5s is noise.
   const cc = r.type === "claim" && !ctx.simple ? claimConfidence(ctx.doc, r, undefined, ctx.confidence) : undefined;
   const conf = cc && (cc.disputed > 0 || (cc.level >= 1 && cc.level <= 2)) ? confidenceHtml(cc) : "";
+  // A claim's ring and its Changed link sit on its source line, in words (P3, P2): "checkout config · Confidence 2 of 5 · Changed 5 Dec".
+  const chg = changedChip(ctx.decisions, r.id);
+  const lineTail = r.type === "claim" ? `${conf ? `<span class="conf-w">${conf}<span aria-hidden="true">Confidence ${cc!.level} of 5</span></span>` : ""}${chg}` : "";
   // Author toolbar: the confidence the author wrote, if any.
   const cf = r.type === "claim" ? r.confidence : r.impact?.confidence;
   const dstate = r.type === "decision" ? ctx.decisions.items.find((t) => t.r === r)?.state : undefined;
@@ -379,11 +391,19 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // The oldest stale refresh among what the chip folds away: the folded chip says it too, so nobody has to open it to see.
   const oldest = [...(inline ? [] : [r]), ...children.filter(settled)].map((c) => refsAge(c, ctx.doc, ctx.today)).filter((a): a is RefsAge => !!a?.stale).sort((a, b) => b.days - a.days)[0];
   const staleWords = oldest ? `, checked ${oldest.days} days ago` : "";
+  // A record whose only sources are one or two links folds nothing: they print on its source line, opening the page itself (P4).
+  const bare = !inline && !children.length && nRefs > 0 && nRefs <= 2;
   const nested = () =>
-    (nSrc
-      ? `<button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}"${staleWords ? ` data-stale="${escapeHtml(staleWords)}"` : ""} hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}${staleWords}</span></button>` +
-        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r, ctx)}</div>`
-      : "") +
+    (bare
+      ? `<div class="src-line">${refsHtml(r, ctx, true)}${lineTail}</div>`
+      : nSrc
+      ? `<div class="src-wrap"><button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}"${staleWords ? ` data-stale="${escapeHtml(staleWords)}"` : ""} hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}${staleWords}</span></button>${lineTail ? `<span class="src-line src-tail">${lineTail}</span>` : ""}` +
+        `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r, ctx)}</div></div>`
+      : noSource
+        ? `<div class="src-line"><span class="nosrc">No source</span>${lineTail}</div>`
+        : lineTail
+          ? `<div class="src-line">${lineTail}</div>`
+          : "") +
     // What is left out of the chip: for the author only evidence a conflict names, drawn open. A reader sees neither it nor unapproved evidence, only the claim's own pending mark.
     (waitKids.length && ctx.author
       ? `<div class="ev-pending" role="group" aria-label="Evidence in conflict">${waitKids.join("")}</div>`
@@ -406,19 +426,21 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
   const secTitle = ctx.doc.sections.find((x) => x.id === sec)?.title ?? sec;
-  const label = typeLabel(r, dstate === "proposed", secTitle);
+  const label0 = typeLabel(r, dstate === "proposed", secTitle);
+  // A conflict always says where it stands: "Conflict, open", or "Open" alone where the section title already says Conflict (P3).
+  const label = r.type === "conflict" ? (label0 ? `${label0}, ${conflictWord(r).toLowerCase()}` : conflictWord(r)) : label0;
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
-  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${changedChip(ctx.decisions, r.id)}${changeChip(ctx.changes, r.id)}`;
-  const marks = `${marks0}${noSource ? `<span class="nosrc">No source</span>` : ""}`;
+  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
+  const marks = marks0;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
-  const quiet = !label && !marks0 && !conf && autoTitle;
+  const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle;
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
-    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
+    `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${r.type === "claim" ? "" : conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
   // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
@@ -436,6 +458,11 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     const near = ctx.doc.records.filter((x) => x.section === r.section && x.visibility !== "hidden" && !ctx.childIds.has(x.id));
     const at = near.indexOf(r);
     const skip = new Set(([near[at - 1], near[at + 1]] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
+    // A decision's meta line already says what it replaces and what replaced it: a partner in the same section gets no rail note too (P6).
+    if (r.type === "decision") for (const x of decisionPartners(ctx.decisions, r)) if (x.section === r.section) skip.add(x.id);
+    // A conflict and its two sides in one section: the record's own Between line says it, no rail note on any of the three (P3). Across sections the notes stay.
+    if (r.type === "conflict") for (const id of r.between ?? []) { if (ctx.doc.records.find((x) => x.id === id)?.section === r.section) skip.add(id); }
+    for (const x of ctx.doc.records) if (x.type === "conflict" && x.section === r.section && x.between?.includes(r.id)) skip.add(x.id);
     const d = citeDrift(r);
     const rel = relationsHtml(ctx.simple ? { nodes: [], edges: [] } : graph, r.id, skip, d ? `Code changed ${d.since ? `since ${d.since}` : "since the last check"}` : undefined);
     if (rel) rail = `<div class="rail">${rel}</div>`;
@@ -754,10 +781,32 @@ body{counter-reset:sec}
 .appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
 .appr-d>summary::-webkit-details-marker{display:none}
 .appr-d>.appr{margin:0 0 var(--s2);padding:0}
-.nosrc{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
-/* A quiet claim that has no source says so: its row is then drawn. */
-.rec.q[open]>summary:has(.nosrc){position:relative;height:auto;min-height:0;margin:0 0 var(--s1);overflow:visible}
-.rec.q[open]>summary:has(.nosrc)>.slug{display:flex}
+/* The source line under a claim: the chip, then its confidence and Changed link in words, one 14px graphite line, a dot between items (P2, P3).
+   The chip, the rest of its line and its group share one wrapper: reader.ts and ask-client.ts find the group from the chip's parent.
+   A dot that would start a wrapped row is clipped (overflow-clip-margin keeps focus rings). The chip carries the dot before the tail on its own end;
+   under 700px the tail takes its own row, without that dot. */
+.src-line{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);overflow:clip;overflow-clip-margin:4px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
+.src-wrap{display:flex;flex-wrap:wrap;align-items:center}
+/* Under a quote from another doc the line steps down, so it reads as the record's own and not the quote's (A5.3). */
+.rbody>.xq~.src-line,.rbody>.xq~.src-wrap{margin-top:var(--s2)}
+.src-wrap>.evidence{flex:0 0 100%;min-width:0}
+.src-wrap>.ev-chip{margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1)}
+.src-wrap>.ev-chip:has(+.src-tail)::after{content:"\\00b7" / "";margin-left:2px}
+.src-wrap>.src-tail{margin-left:8px}
+.src-wrap>.ev-chip[hidden]+.src-tail{margin-left:0}
+@media (max-width:699px){
+.src-wrap>.src-tail{flex:0 0 100%;margin-left:0}
+.src-wrap>.ev-chip:has(+.src-tail)::after{content:none}
+}
+.src-line>*{position:relative}
+.src-line>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
+.conf-w{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.src-line .conf{width:16px;height:16px;margin:0;order:0}
+.src-line .conf svg{width:16px;height:16px}
+.src-line .conf-n{display:none}
+.src-line .conf-l{order:0;font:inherit;letter-spacing:0;text-transform:none}
+.src-line .conf-l::before{content:"\\00b7" / "";margin-right:6px}
+.nosrc{white-space:nowrap}
 .rec>summary .status{display:inline-flex}
 .status{display:inline-flex;align-items:center;gap:6px;font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--warn);white-space:nowrap}
 .status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -813,29 +862,30 @@ a.xq-doc:hover{text-decoration-color:currentColor}
 p.xq-missing{display:block;border-left-style:dashed;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 p.xq-missing b{color:var(--ink);font-weight:600}
 .xq-why{overflow-wrap:anywhere}
-.refs{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2)}
-.ref{font:500 var(--t2)/1.55 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
-.ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
-.refs{align-items:center}
-.ref-ticket{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:3px 11px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--ink);text-decoration:none;max-width:100%}
-.ref-ticket:hover{border-color:var(--ink)}
-.ref-ticket .ref-k{font-weight:700}
-.refs-ck{display:inline-flex;align-items:center;min-height:28px;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
-.ref-ticket .tk-old,.refs-ck.tk-old{color:var(--warn)}
-.tk-id{font-weight:700;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
-.tk-st{padding-left:8px;border-left:1px solid var(--graphite);color:var(--graphite);overflow-wrap:anywhere}
+.refs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin-top:var(--s2)}
+/* A link ref is words, not a pill: the kind in graphite, what it is in ink, one underline, a 44px target from ::after.
+   A ticket's status follows a dot, outside the underline (inline-block stops it). No uppercase, no 999px radius (P2, P3, P6). */
+a.ref{position:relative;display:inline;min-height:0;padding:0;border:0;border-radius:0;color:var(--ink);font:500 var(--t2)/1.55 var(--sans);text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em;overflow-wrap:anywhere}
+a.ref::after{content:"";position:absolute;inset:-11px 0}
+a.ref:hover{text-decoration-color:var(--ink)}
+.ref-k{color:var(--graphite)}
+.tk-id{font-variant-numeric:lining-nums}
+.tk-st{display:inline-block;color:var(--graphite)}
+.tk-st::before{content:"\\00b7" / "";margin:0 6px}
+.refs-ck{color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
+.tk-old,.refs-ck.tk-old{color:var(--warn)}
 .sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto;text-decoration:none}.sec-conf:hover{text-decoration:underline}
 /* Every drop-down draws its own arrow, inset from the edge (the browser's sat against the border). */
 :root select:not([multiple]){appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
-.conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
-.cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}
-.cf-k{font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--graphite)}
-.cf-id{font-weight:500;text-transform:none;letter-spacing:0}
-.cf-t{font-weight:600;line-height:1.35;color:var(--ink);text-decoration-color:var(--hair)}
-a.cf-t:hover{text-decoration-color:var(--ink)}
-.cf-note{font:500 var(--t1)/1.3 var(--sans);color:var(--graphite)}
-.cf-vs{display:flex;align-items:center;padding:0 10px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
-@media (max-width:699px){.conflict{grid-template-columns:minmax(0,1fr)}.cf-vs{justify-content:center;padding:4px 0;border:0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}}
+/* The two sides: one 14px graphite line under the finding, each side a link. No boxes, no "vs" (P2). */
+.conflict{margin:6px 0 0;max-width:var(--measure);color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);overflow-wrap:anywhere}
+/* Inline so a long side wraps with the line; the 12px block padding keeps a 44px hit area without moving the line (a11y.ts draws .cf-t as a block for the old boxes). */
+.conflict .cf-t{display:inline;padding:12px 0;color:inherit}
+a.cf-t{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
+a.cf-t:hover{color:var(--ink);text-decoration-color:var(--ink)}
+/* An open conflict's finding hangs a 2px amber rule in the gutter, the text stays on the edge; settled ones draw none (P3). Under 700px there is no gutter: the rule sits on the edge. */
+.rec[data-type="conflict"][data-cstate="open"]>.rbody>.body{padding-left:12px;box-shadow:inset 2px 0 0 var(--k-conflict)}
+@media (min-width:700px){.rec[data-type="conflict"][data-cstate="open"]>.rbody>.body{margin-left:-14px;padding-left:14px}}
 
 /* Marks and margin queries (hooks for the ask flow): pencil until approved, then ink */
 mark{background:none;color:inherit;text-decoration:underline solid var(--blue) 2px;text-underline-offset:.22em}
@@ -1116,7 +1166,7 @@ function spyRun(){
   spyQueued=false;
   const bar=parseFloat(getComputedStyle(root).getPropertyValue("--bar-h"))||56;
   const h1=document.querySelector("h1");
-  const secs=[...document.querySelectorAll("main .doc-section:not([hidden]),#trail")].filter(s=>s.getBoundingClientRect().height>0);
+  const secs=[...document.querySelectorAll("main .doc-section:not([hidden]),#trail:not(.trail-bare)")].filter(s=>s.getBoundingClientRect().height>0);
   const limit=bar+innerHeight*.15;
   let cur=null;
   for(const s of secs){if(s.getBoundingClientRect().top<=limit)cur=s;}
@@ -1164,7 +1214,7 @@ let jumpSig=null;
 function buildJump(){
   // The list is rebuilt only when what it would say has changed: a depth click that hides no section leaves it alone.
   const secs=[...main.querySelectorAll(".doc-section")];
-  const sig=secs.map((s,i)=>(s.hidden?"-":"+")+i+":"+s.querySelector("h2").textContent).join("\\n")+"|"+(document.getElementById("trail")?1:0);
+  const sig=secs.map((s,i)=>(s.hidden?"-":"+")+i+":"+s.querySelector("h2").textContent).join("\\n")+"|"+(document.querySelector("#trail h2")?1:0);
   if(sig===jumpSig&&jumpList.children.length&&secs.every((s,i)=>s.id==="sec-"+i))return;
   jumpSig=sig;
   jumpList.replaceChildren();
@@ -1174,8 +1224,9 @@ function buildJump(){
     a.href="#sec-"+i;a.textContent=s.querySelector("h2").textContent;
     li.appendChild(a);jumpList.appendChild(li);
   });
-  const tr=document.getElementById("trail");
-  if(tr){const li=document.createElement("li"),a=document.createElement("a");a.href="#trail";a.textContent=tr.querySelector("h2").textContent;li.appendChild(a);jumpList.appendChild(li);}
+  // The author's bare trail (no dated decision after the doc) holds only "Log a decision": it has no heading and no outline entry.
+  const tr=document.getElementById("trail"),trh=tr&&tr.querySelector("h2");
+  if(trh){const li=document.createElement("li"),a=document.createElement("a");a.href="#trail";a.textContent=trh.textContent;li.appendChild(a);jumpList.appendChild(li);}
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
   outlineBuild();
