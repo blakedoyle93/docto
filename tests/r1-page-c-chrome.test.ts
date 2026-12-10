@@ -189,6 +189,35 @@ describe.skipIf(!canRun)("item 5: the grouped Menu in Chrome", () => {
   }
 });
 
+describe.skipIf(!canRun)("item 4b: the FYI pill on a placed comment is one line", () => {
+  const FYI = "ask-20261206T100001-aaaa01";
+  const seed = (dir: string) => {
+    mkdirSync(join(dir, "reviews"), { recursive: true });
+    writeFileSync(join(dir, "reviews", `${FYI}.json`), JSON.stringify({ id: FYI, doc: "plan.md", created: "2026-12-06T10:00:00.000Z", reader: "Mara", lens: "po", kind: "comment", text: "Worth knowing: the provider retries.", status: "pending", fyi: true, anchor: { recordId: "s-lede", quote: "12 seconds", prefix: "gives up at ", suffix: " and frees", scope: "term", recordHash: "" } }));
+  };
+  for (const w of WIDTHS) for (const theme of THEMES) {
+    it(`${w}px ${theme}: "FYI" sits on one line, as tall as one line of its type`, async () => {
+      const s = await serve(false, CALM_SRC, seed);
+      const { ctx, page, problems } = await browser(w, theme);
+      page.setDefaultTimeout(6000);
+      try {
+        await page.goto(`http://127.0.0.1:${s.port}/`);
+        expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
+        const pill = page.locator(`#q-${FYI} .ai-fyi`).first();
+        await expect.poll(() => pill.isVisible()).toBe(true);
+        expect((await pill.innerText()).trim()).toBe("FYI");
+        const b = await pill.boundingBox();
+        expect(b.height, "one line of 12px type and its border").toBeLessThanOrEqual(22);
+        expect(b.width).toBeGreaterThan(b.height);
+        expect(await noSideScroll(page)).toBe(true);
+        if (w >= 700) await page.mouse.move(4, 600);
+        await page.screenshot({ path: join(SHOTS, `4b-fyi-pill-${w}-${theme}.png`) });
+        expect(problems, problems.join("\n")).toEqual([]);
+      } finally { await ctx.close(); }
+    }, 60_000);
+  }
+});
+
 const DARK_PAPER = "rgb(17, 24, 53)", LIGHT_PAPER = "rgb(251, 251, 250)";
 const sha = (s: string) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
 const libraryHtml = () => renderLibrary(collectLibrary(tmp(), { now: new Date("2026-12-11T10:00:00Z") }));

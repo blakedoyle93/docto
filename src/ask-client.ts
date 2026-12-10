@@ -311,7 +311,7 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 /* Comments: a remark that needs no action says FYI in words, in graphite with a hollow dot. */
 .status-fyi{color:var(--graphite)}
 .status-fyi::before{background:transparent;border:1.5px solid currentColor;box-sizing:border-box}
-.ai-fyi{padding:0 6px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.4 var(--sans)}
+.ai-fyi{flex:none;white-space:nowrap;overflow-wrap:normal;padding:0 6px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t1)/1.4 var(--sans)}
 /* .more label (display:block) is more specific than .ask-needs, so the row is set on .more .ask-needs: box and words share one centre line. */
 .more .ask-needs{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;cursor:pointer}
 .more .ask-needs[hidden]{display:none}
