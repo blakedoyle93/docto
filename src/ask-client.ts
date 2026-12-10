@@ -8,11 +8,11 @@ import { CMD, DOC_HEADER, RAW_ID, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAG
 export function askHtml(author = false): string {
   // A reader's one action on a highlight is Comment. The author page adds Simpler and More detail (one click files the note).
   // The page makes no AI calls.
-  // Pick 3: one verb row, Ask first and Comment last. Ask, and a reader's Simpler, need a server: a static shared page shows Comment only (Blake's ruling).
+  // One verb row, Comment last. There is no Ask: a question is a comment, and its "I need an answer" box ticks itself on a "?"
+  // (Blake, 2026-12-11, P26: Ask filed the same comment with the box pre-ticked). A reader's Simpler needs a server: a static shared page shows Comment only.
   const kinds = ASK_KINDS.filter((k) => k.pill && (author || k.id !== "more-detail"));
   const order = [...kinds.filter((k) => k.id !== "comment"), ...kinds.filter((k) => k.id === "comment")];
   const pill = [
-    `<button type="button" data-slot="ask" data-srv="1" aria-keyshortcuts="a">Ask</button>`,
     ...order.map(
       (k) =>
         `<button type="button" data-slot="${escapeHtml(k.id)}"${!author && k.text === false ? ' data-srv="1"' : ""}${k.key ? ` aria-keyshortcuts="${escapeHtml(k.key)}"` : ""}>${escapeHtml(k.label)}</button>`,
@@ -784,7 +784,6 @@ function say(t){live.textContent="";setTimeout(()=>{live.textContent=t;},30);}
 
 /* Popup */
 function slotLabel(id){
-  if(id==="ask")return "Ask";
   const k=ASK_KINDS.find(x=>x.id===id);
   if(!k)return id;
   return k.termLabel&&cur&&cur.scope==="term"?k.termLabel:k.label;
@@ -1183,14 +1182,6 @@ function showMore(mode,keep){
   if(!keep&&cur&&!moreText.value){const d=cdGet(cur);if(d){moreText.value=d;if(d.includes("?"))needsBox.checked=true;moreReady();}}
   position();
   moreText.focus();
-}
-// Ask: the composer as a question. It needs an answer by definition, so the box is ticked and not shown; Send says Ask.
-function showAsk(){
-  showMore("comment");
-  document.getElementById("ask-label").textContent="Your question";
-  needsBox.checked=true;needsLab.hidden=true;sgLink.hidden=true;
-  moreForm.querySelector(".go").textContent="Ask";
-  position();
 }
 // The name step. then: what happens once a name is given. The composer keeps its text underneath.
 function showWho(then){
@@ -2475,7 +2466,6 @@ document.addEventListener("pointerdown",(e)=>{
   if(popState==="more"||popState==="who"||(cur&&cur.scope==="record"&&!e.target.closest(".ask-rec")))hide();
 });
 function pickSlot(slot){
-  if(slot==="ask"){if(hasServer())showAsk();return;}
   if(slot==="comment")showMore("comment");
   // Simpler and More detail need no words: one click files the note.
   else{const k=ASK_KINDS.find(x=>x.id===slot);if(k&&k.pill&&k.text===false)save(slot,"");}
@@ -2493,7 +2483,7 @@ slotsEl.addEventListener("keydown",(e)=>{
   }
   if(popState!=="idle"||e.shiftKey)return;
   const hit=ASK_KINDS.find(x=>x.pill&&x.key===k);
-  const slot=k==="a"?"ask":hit?hit.id:"";
+  const slot=hit?hit.id:"";
   const btn=slot?slotsEl.querySelector('[data-slot="'+CSS.escape(String(slot))+'"]'):null;
   if(btn&&!btn.disabled&&!btn.hidden){e.preventDefault();pickSlot(slot);}
 });

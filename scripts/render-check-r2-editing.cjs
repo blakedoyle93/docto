@@ -246,6 +246,32 @@ ITEMS[9] = async ({ browser, w, h, scheme, A }) => {
   await ctx.close();
 };
 
+ITEMS[10] = async ({ browser, w, h, scheme, A, R }) => {
+  const tag = `10-${w}-${scheme}`;
+  for (const [port, who] of [[A, "author"], [R, "reader"]]) {
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    const para = p.locator('[data-record-id="c-scattered"] > .rbody > .body p').first();
+    await para.scrollIntoViewIfNeeded();
+    const b = await para.boundingBox();
+    await p.mouse.move(b.x + 2, b.y + 8); await p.mouse.down(); await p.mouse.move(b.x + 160, b.y + 10, { steps: 8 }); await p.mouse.up();
+    await p.waitForTimeout(400);
+    const pop = p.locator("#ask-pop");
+    const vis = await pop.isVisible();
+    const slots = vis ? await pop.locator(".slots button:visible").allInnerTexts() : [];
+    check(`${tag} ${who} selection row shows, no Ask ${JSON.stringify(slots)}`, vis && slots.length > 0 && !slots.includes("Ask") && slots.includes("Comment"));
+    await shot(p, `${tag}-${who}-selection-row`);
+    if (vis) {
+      await pop.locator('.slots button[data-slot="comment"]').click(); await p.waitForTimeout(200);
+      if (await p.locator("#ask-name").isVisible()) { await p.locator("#ask-name").fill("Mara"); await p.locator("#ask-who .go").click(); await p.waitForTimeout(200); }
+      await p.locator("#ask-text").fill("Is this measured?"); await p.locator("#ask-text").dispatchEvent("input"); await p.waitForTimeout(100);
+      check(`${tag} ${who} "?" ticks I need an answer`, await p.locator("#ask-needs").isChecked());
+      await shot(p, `${tag}-${who}-question-comment`);
+    }
+    check(`${tag} ${who} no page errors ` + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

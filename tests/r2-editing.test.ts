@@ -7,6 +7,7 @@ import { wordDiff } from "../src/word-diff.js";
 import { listUndo } from "../src/undo.js";
 import { authorScript } from "../src/author-client.js";
 import { announceSlack } from "../src/announce.js";
+import { askHtml } from "../src/ask-client.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
 
@@ -212,5 +213,15 @@ describe("9. the ... menu's Delete: quiet popover, red words that say what goes,
     expect(html).toMatch(/\.au-inline \.au-menu button\{[^}]*text-decoration:none/);
     expect(html).toMatch(/\.au-inline \.au-menu\{[^}]*border:1px solid var\(--hair\)/);
     expect(html).not.toMatch(/\.au-inline \.au-menu button:hover,\.au-inline \.au-menu button:focus-visible\{[^}]*underline/);
+  });
+});
+
+describe("10. one highlight action: no Ask, a question is a comment", () => {
+  it("no Ask button on the author, reader or static row; Comment stays, and its box ticks itself on '?'", () => {
+    for (const a of [true, false]) expect(askHtml(a)).not.toContain('data-slot="ask"');
+    expect(askHtml(false)).toContain('data-slot="comment"');
+    const html = renderDoc(parseDoc(DOC, "d.md").doc, { token: "t", base: "b" });
+    expect(html).not.toContain("function showAsk");
+    expect(html).toContain('if(moreMode==="comment"&&!needsTouched&&!needsBox.checked&&moreText.value.includes("?")){needsBox.checked=true;}');
   });
 });
