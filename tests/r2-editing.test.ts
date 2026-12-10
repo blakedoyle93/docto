@@ -3,6 +3,8 @@ import { describe, it, expect, afterAll } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { wordDiff } from "../src/word-diff.js";
+import { listUndo } from "../src/undo.js";
+import { authorScript } from "../src/author-client.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
 
@@ -85,5 +87,33 @@ describe("2. clicking a record does not rewrap its text", () => {
     // No row floor: a two-line claim opens as a two-line box, and fit() sizes it from there.
     expect(html).toContain('"data-au":"inline-text","aria-label":');
     expect(html).not.toContain("Math.max(3,start.split");
+  });
+});
+
+describe("3. the Undo toast speaks plain words; the stored what stays the server's key", () => {
+  it("auWhatSay turns each stored what into plain words, with no ids", async () => {
+    const js = authorScript();
+    const src = js.slice(js.indexOf("function auWhatSay"), js.indexOf("function auUndoBox"));
+    const say = new Function(src + "; return auWhatSay;")() as (w: string) => string;
+    expect(say("set c-plain (in the browser)")).toBe("Edit saved.");
+    expect(say("sign off 38 records (in the browser)")).toBe("Approved 38 records.");
+    expect(say("sign off 1 record (in the browser)")).toBe("Approved 1 record.");
+    expect(say("delete c-x (in the browser)")).toBe("Deleted.");
+    expect(say("3 edits (in the browser)")).toBe("3 edits saved.");
+    expect(say("rename section a (in the browser)")).toBe("Section renamed.");
+    expect(say("agent wrote c-x")).toBe("The doc changed outside this page.");
+    expect(js).toContain('text:"Undo","aria-label":"Undo: "');
+    expect(js).not.toContain('text:"Undo last change"');
+  });
+  it("a plain edit still keeps its copy under the server's key", async () => {
+    const { s, p } = await open();
+    const a = await edit(p, "c-plain");
+    await p.type(a.ta, "A seat hold lasts fifteen minutes.");
+    await p.press(a.ta, "focusout", { relatedTarget: p.document.body });
+    expect(listUndo(s.file)[0]!.what).toBe("set c-plain (in the browser)");
+  });
+  it("the toast's CSS is one 44px row on the text's edge, no wider than the measure", () => {
+    const html = renderDoc(parseDoc(DOC, "d.md").doc, { token: "t", base: "b" });
+    expect(html).toMatch(/\.au-undo\{[^}]*left:var\(--toast-x,var\(--edge\)\)[^}]*min-height:44px[^}]*max-width:min\(var\(--measure\)/);
   });
 });

@@ -54,8 +54,11 @@ html[data-author] .doc-section>.sec-head>h2{cursor:text}
 /* Undo is a toast: fixed at the foot of the screen, out of the page's flow, so nothing sits above the first line. Same box, same buttons, same preview and live region; it takes no focus when it appears. */
 html[data-author]{scroll-padding-bottom:calc(var(--toast-h,0px) + var(--lift,0px))}
 html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56px) + 2*var(--s4) + env(safe-area-inset-bottom,0px))}
-.au-undo{position:fixed;font-size:17px;left:var(--edge);bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin:0;max-width:min(440px,calc(100vw - 2*var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:var(--s2) var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
-.au-undo .au-why{flex:1 1 auto;margin:0}
+/* One row: what was done, then Undo, on the text's left edge (--toast-x, set from the title) and no wider than the measure. */
+.au-undo{position:fixed;font-size:17px;left:var(--toast-x,var(--edge));bottom:calc(var(--s4) + var(--lift,0px));z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s3);margin:0;box-sizing:border-box;min-height:44px;max-width:min(var(--measure),calc(100vw - var(--toast-x,var(--pad)) - var(--pad)));max-height:min(60dvh,420px);overflow:auto;padding:0 var(--s1) 0 var(--s3);background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow)}
+.au-undo .au-why{flex:1 1 auto;margin:0;font:400 var(--t2)/1.4 var(--sans);color:var(--ink)}
+.au-panel.au-undo button.au-do[data-au="undo"]{min-height:44px;padding:0 var(--s2);border:0;background:none;color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em}
+.au-panel.au-undo button.au-do[data-au="undo"]:hover:not(:disabled){background:var(--hair-soft);color:var(--ink)}
 .au-undo .au-result,.au-undo .au-actions{flex:1 1 100%}
 @media print{.au-undo,.au-ren,.au-changes{display:none!important}}
 .au-changes{position:fixed;left:var(--edge);bottom:calc(var(--toast-h,0px) + var(--s4) + var(--lift,0px));z-index:9;margin:0;width:min(520px,calc(100vw - 2*var(--pad)));max-height:min(70dvh,560px);overflow:auto;background:var(--paper);border:1px solid var(--ink);box-shadow:var(--shadow);box-sizing:border-box}
@@ -363,10 +366,28 @@ function auQuickLog(trail){
 // Like every change here it is previewed first; Apply puts the kept version back.
 // quick: right after a delete or a sign off the toast says what was done and Undo is one press (it puts the file back as it was before
 // that one change; the server refuses if the file has moved since, and an approval is never brought back by it).
+// The toast's words for a kept change. The stored "what" ("set c-x (in the browser)") is a key the server reads back
+// (versions.ts tells page edits from outside ones by it), so it is never changed: only how it reads here.
+function auTypeWord(rec){const t=rec&&rec.dataset?rec.dataset.type:"";const w={evidence:"Source",note:"Note",claim:"Claim",decision:"Decision",risk:"Risk",goal:"Goal",term:"Term",summary:"Summary"}[t];return w||"Record";}
+function auWhatSay(w){
+  w=String(w||"");
+  const br=w.endsWith(" (in the browser)"),s=br?w.slice(0,-17):w;
+  let m;
+  if((m=/^set (\\S+)$/.exec(s)))return "Edit saved.";
+  if((m=/^delete (\\S+)$/.exec(s)))return "Deleted.";
+  if(s.startsWith("rename section"))return "Section renamed.";
+  if((m=/^sign off (\\d+) records?$/.exec(s)))return "Approved "+m[1]+(m[1]==="1"?" record.":" records.");
+  if((m=/^(?:guided step [^:]*: )?(\\d+) edits?$/.exec(s)))return m[1]==="1"?"Edit saved.":m[1]+" edits saved.";
+  if(s.startsWith("add figure"))return "Figure added.";
+  if(s.startsWith("add"))return "Added.";
+  if(s==="accept suggestion")return "Suggestion accepted.";
+  if(s.startsWith("revert")||s.startsWith("put back"))return "Put back.";
+  return br?"Change saved.":"The doc changed outside this page.";
+}
 function auUndoBox(what,quick){
   const box=auEl("div",{class:"au-panel au-undo",role:"status","aria-label":"Undo"});
-  const say=auEl("p",{class:"au-why",text:quick?quick:"Last change: "+what+"."});
-  const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo last change"});
+  const say=auEl("p",{class:"au-why",text:quick?quick:auWhatSay(what)});
+  const go=auEl("button",{type:"button",class:"au-do","data-au":"undo",text:"Undo","aria-label":"Undo: "+(quick?quick:auWhatSay(what))});
   const apply=auEl("button",{type:"button",class:"au-do au-go",text:"Apply"});
   const cancel=auEl("button",{type:"button",class:"au-do",text:"Cancel"});
   const actions=auEl("div",{class:"au-actions"},apply,cancel);actions.hidden=true;
@@ -379,7 +400,6 @@ function auUndoBox(what,quick){
     actions.hidden=true;result.replaceChildren(err);
   };
   if(quick){
-    go.textContent="Undo";go.setAttribute("aria-label","Undo: "+quick);
     go.addEventListener("click",async()=>{
       // Set before the await: a second press does nothing.
       if(busy)return;busy=true;go.disabled=true;
@@ -401,6 +421,7 @@ function auUndoBox(what,quick){
   cancel.addEventListener("click",()=>{actions.hidden=true;result.replaceChildren();});
   box.append(say,go,result,actions);
   if(typeof ResizeObserver==="function")new ResizeObserver(()=>auToastSize()).observe(box);
+  if(typeof addEventListener==="function"&&!auUndoBox.wired){auUndoBox.wired=true;addEventListener("resize",()=>auToastSize());}
   return box;
 }
 // The undo toast is out of the page's flow, so it must never cover what has focus, and it goes away by itself. Escape (or 10 seconds without
@@ -429,6 +450,8 @@ function auCornerClear(t){
   if(ab.width>0&&ab.bottom>tb.top&&ab.top<tb.bottom&&ab.right>tb.left&&ab.left<tb.right)scrollBy(0,ab.bottom-tb.top+16);
 }
 function auToastSize(){
+  const ed=main.querySelector("h1")||main.querySelector(".rec");
+  if(ed&&ed.getBoundingClientRect)document.documentElement.style.setProperty("--toast-x",Math.max(0,Math.round(ed.getBoundingClientRect().left))+"px");
   const t=auCorner();
   const h=t?Math.ceil(t.getBoundingClientRect().height)+32:0;
   document.documentElement.style.setProperty("--toast-h",h+"px");
@@ -1322,7 +1345,7 @@ function auInline(rec){
   // Focus goes back to the record's row only when the person asked for the save with the keyboard (or pressed Apply); a save caused by clicking elsewhere never takes focus from where they went.
   let wantFocus=false,closed=false,saving=null;
   // The preview shows the words that change, not the file: struck old words, underlined new ones.
-  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus}),view:()=>[auEl("p",{class:"au-note",text:approved&&!keep.checked?"Not saved yet. Saving takes its approval off.":"Not saved yet."}),auWordDiffNode(start,ta.value)]});
+  const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus,quick:"Edit saved."}),view:()=>[auEl("p",{class:"au-note",text:approved&&!keep.checked?"Not saved yet. Saving takes its approval off.":"Not saved yet."}),auWordDiffNode(start,ta.value)]});
   const dx=auProposer();
   px.apply.addEventListener("click",()=>{wantFocus=true;});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
@@ -1361,7 +1384,7 @@ function auInline(rec){
   del.addEventListener("click",async()=>{
     menuShut(false);
     del.disabled=true;
-    const ok=await dx.write("delete",{id},{quick:"Deleted "+id+"."});
+    const ok=await dx.write("delete",{id},{quick:auTypeWord(rec)+" deleted."});
     if(!ok)del.disabled=false;
   });
   keep.addEventListener("change",()=>{propose(false);});
@@ -1523,13 +1546,14 @@ function auTopWire(){
 }
 // What the live region says after a write, in words: "Added c-1, pending review."
 function auSaid(op,id){
-  if(/^add-/.test(op)||op==="log-decision")return "Added "+id+". It needs your review.";
-  if(op==="delete")return "Deleted "+id+".";
-  if(op==="rename-section")return "Renamed the section.";
-  return "Saved "+id+".";
+  const r=typeof findRec==="function"?findRec(id):null;
+  if(/^add-/.test(op)||op==="log-decision")return "Added. It needs your review.";
+  if(op==="delete")return auTypeWord(r)+" deleted.";
+  if(op==="rename-section")return "Section renamed.";
+  return "Edit saved.";
 }
 function auHist(word,j){
-  return word+": "+(typeof j.what==="string"&&j.what?j.what:"the last change")+"."+(typeof j.diff==="string"&&j.diff.indexOf("approval comes only from Approve")>=0?" An approval is never brought back: that record is pending.":"");
+  return (word==="Undid"?"Undone.":"Redone.")+(typeof j.diff==="string"&&j.diff.indexOf("approval comes only from Approve")>=0?" An approval is never brought back: that record is pending.":"");
 }
 // One polite live region for everything the author does: it speaks after a swap, an undo, a redo.
 let auLive=null;

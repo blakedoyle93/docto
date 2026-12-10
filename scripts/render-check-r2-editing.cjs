@@ -93,6 +93,29 @@ ITEMS[2] = async ({ browser, w, h, scheme, A }) => {
   await ctx.close();
 };
 
+ITEMS[3] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `3-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  const n = p.locator('[data-record-id="n-artifact"] > .rbody > .body');
+  await n.scrollIntoViewIfNeeded(); await n.click();
+  await p.locator('[data-record-id="n-artifact"] textarea').press("End"); await p.keyboard.type(" Edited.");
+  await p.locator("h1").first().click(); await p.waitForTimeout(900);
+  await n.scrollIntoViewIfNeeded(); await p.waitForTimeout(200);
+  const t = p.locator(".au-undo");
+  check(tag + " toast visible", await t.isVisible());
+  const txt = await t.innerText();
+  check(tag + " plain words: " + JSON.stringify(txt), /^Edit saved\.\s*Undo$/.test(txt.trim()));
+  const tb = await t.boundingBox(); const hb = await p.locator("h1").first().boundingBox();
+  check(`${tag} one row (h=${tb.height})`, tb.height <= 48);
+  check(`${tag} on the text's edge (${tb.x} vs ${hb.x})`, Math.abs(tb.x - hb.x) <= 2);
+  await shot(p, `${tag}-author-toast`);
+  await p.locator('.au-undo [data-au="undo"]').click(); await p.waitForTimeout(900);
+  check(tag + " one press undid it", !/Edited\./.test(await p.locator('[data-record-id="n-artifact"] > .rbody > .body').innerText()));
+  await shot(p, `${tag}-author-undone`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
