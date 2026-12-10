@@ -419,6 +419,14 @@ export const COMMANDS: CommandDoc[] = [
     notes: () => ["No ::: lines come out. A section is a ## heading, a text record a paragraph, evidence a quote with its source, an options record a table with the chosen row marked, a decision carries who and when, and a flow, sequence, timeline or mock is its list of steps. A chart is its table of numbers.", "Left out: hidden records, record ids, approval stamps and comments. Paths on your machine are replaced, each with a warning. The doc is not changed."],
   },
   {
+    name: "refs", group: "Check and read", summary: "list every ref, ticket, figure still and code citation with when it was last checked",
+    usage: ["refs <file.md> --list [--json]"],
+    flags: [["--list", "One row per ref (the only mode, so it may be left out)"], ["--json", "One line of JSON on stdout: { today, staleAfterDays, rows: [{ record, kind, name, href, status, checked, days, stale, rule, hint }] }"]],
+    examples: ["refs holds.md --list", "refs holds.md --json"],
+    exit: ["0  listed (stale rows do not fail it: check --strict does)", "1  the doc has errors"],
+    notes: () => ["Rows are oldest check first, never-checked last. checked is refs-checked (captured for a figure still); a row is STALE exactly when check warns refs-stale or figure-stale on its record (the doc's refs-stale-days, default 14). A github: ref to an issue or PR gets a hint: ticket:github-issue carries a status. Today is the clock, or DOCTO_NOW. Nothing is fetched and the doc is not changed."],
+  },
+  {
     name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",
     usage: ["announce <file.md> --slack [--link URL]"],
     flags: [["--slack", "Slack mrkdwn (the only format, so it may be left out)"], ["--link URL", "An https link to the doc (a hosted copy, a repo page), written as Slack link markup"]],
