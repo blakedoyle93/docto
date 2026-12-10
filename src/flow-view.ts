@@ -488,11 +488,12 @@ function wireFlows(root){
       // At the start scale a fitted flow's button names the other view; zoomed in or out it shows the percent and puts the start view back.
       const atStart=()=>Math.abs(vb.w-g.vw)<g.vw*0.01;
       // The edge cue: more to see at the left or the right, whether the frame scrolls (a strip) or the view is panned or zoomed in.
+      let lastCh="";
       const cue=()=>{
         const sl=fl.scrollLeft,l=(!!sw&&sl>1)||vb.x>0.5,r=(!!sw&&sl+fl.clientWidth<fl.scrollWidth-1)||vb.x+vb.w<W-0.5;
         if(l!==fl.hasAttribute("data-ml")){if(l)fl.setAttribute("data-ml","");else fl.removeAttribute("data-ml");}
         if(r!==fl.hasAttribute("data-mr")){if(r)fl.setAttribute("data-mr","");else fl.removeAttribute("data-mr");}
-        const ch=fl.clientHeight+"px";if(fl.style.getPropertyValue("--fl-ch")!==ch)fl.style.setProperty("--fl-ch",ch);
+        const ch=fl.clientHeight+"px";if(ch!==lastCh&&typeof fl.style.setProperty==="function"){lastCh=ch;fl.style.setProperty("--fl-ch",ch);}
       };
       fl.addEventListener("scroll",()=>cue(),{passive:true});
       const apply=()=>{
