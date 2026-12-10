@@ -1,7 +1,7 @@
 // Decision trail in the viewer: the "since this doc" strip, the dated trail, the "Why we chose this" view,
 // and the chips a decision puts on itself and on the records it changes. Build-time HTML, all text escaped.
 import { safeUrl } from "./url-policy.js";
-import { REVIEW_LABELS, recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
+import { REVIEW_LABELS, linkName, recordTitle, type DecisionState, type Doc, type DocRecord, type DocStatus, type SourceKind } from "./records.js";
 import { decisionTitle, shortDate, type DecisionModel, type TrailItem } from "./decisions.js";
 import { evidenceSourceLine, reviewCounts } from "./reader.js";
 import { CMD } from "./brand.js";
@@ -28,24 +28,30 @@ const STATE_LABELS: Record<DecisionState, string> = { proposed: "Proposed", made
 const STATE_VERB: Record<DecisionState, string> = { proposed: "proposed", made: "decided", superseded: "decided", rejected: "rejected" };
 export const DOC_STATUS_LABELS: Record<DocStatus, string> = { researching: "Researching", decided: "Decided", built: "Built", shipped: "Shipped", archived: "Archived" };
 
-/** Host and the start of the path: enough to recognise a link without printing all of it. */
-function linkLabel(url: string): string {
-  try {
-    const u = new URL(url);
-    const text = `${u.hostname.replace(/^www\./, "")}${u.pathname === "/" ? "" : u.pathname}`;
-    return text.length > 44 ? `${text.slice(0, 43)}…` : text;
-  } catch {
-    return "";
-  }
+/**
+ * What a link is, in words, never its URL (P6): the ticket key when the path carries one ("CHK-431"), else the kind of page
+ * ("Slack thread", "Notion page", "GitHub issue"), else the site's name (linkName). The URL itself lives in href and title.
+ */
+export function linkWords(url: string): string {
+  let u: URL;
+  try { u = new URL(url); } catch { return "Link"; }
+  const key = /(?:^|\/)([A-Z][A-Z0-9]*-\d+)(?=\/|$)/.exec(u.pathname);
+  if (key) return key[1]!;
+  const h = u.hostname.toLowerCase().replace(/^www\./, "");
+  const is = (d: string) => h === d || h.endsWith(`.${d}`);
+  if (is("slack.com")) return "Slack thread";
+  if (is("notion.so") || is("notion.site")) return "Notion page";
+  if (is("linear.app")) return "Linear issue";
+  if (is("github.com")) return /\/pull\//.test(u.pathname) ? "GitHub pull request" : /\/issues\//.test(u.pathname) ? "GitHub issue" : /\/commit\//.test(u.pathname) ? "GitHub commit" : "GitHub";
+  return linkName(url);
 }
 
-/** Source chip: icon plus kind, a link when the decision has a url. */
+/** Source chip: the kind, or with a url the link in words ("Slack thread", "CHK-431"); the full URL is its href and title. */
 export function sourceChip(r: DocRecord): string {
   const d = r.decision;
   if (!d?.source) return "";
-  const inner = `${icon(d.source)}<span class="src-k">${SOURCE_LABELS[d.source]}</span>`;
-  if (!d.url) return `<span class="src-chip src-${d.source}">${inner}</span>`;
-  return `<a class="src-chip src-${d.source}" href="${esc(safeUrl(d.url) ?? "#")}" target="_blank" rel="noopener noreferrer">${inner}<span class="src-l">${esc(linkLabel(d.url))}</span></a>`;
+  if (!d.url) return `<span class="src-chip src-${d.source}">${icon(d.source)}<span class="src-k">${SOURCE_LABELS[d.source]}</span></span>`;
+  return `<a class="src-chip src-${d.source}" href="${esc(safeUrl(d.url) ?? "#")}" title="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${icon(d.source)}<span class="src-k">${esc(linkWords(d.url))}</span></a>`;
 }
 
 /** What kind of entry this is, before anything else: a proposal is not a decision, and must not read as one. */
@@ -329,7 +335,6 @@ a.src-chip:hover{border-color:var(--ink)}
 a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset:-9px 0}
 .src-chip svg{width:14px;height:14px;flex:none;color:var(--graphite)}
 .src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;overflow-wrap:normal}
-.src-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dstate{white-space:nowrap;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .dstate-made{border-color:var(--k-evidence);color:var(--k-evidence)}
 .dstate-superseded{border-color:var(--ink);color:var(--ink)}

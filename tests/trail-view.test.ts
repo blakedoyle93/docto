@@ -120,7 +120,8 @@ describe("the dated trail", () => {
     const row = /<li class="tr tr-since" id="trail:d-b"[\s\S]*?<\/li>/.exec(trail)![0];
     expect(row).toContain('<time datetime="2026-12-05"><span class="tr-d">5 Dec</span>');
     expect(row).toMatch(/<span class="tr-who">Priya Rao<\/span>/);
-    expect(row).toMatch(/<a class="src-chip src-slack" href="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<span class="src-k">Slack<\/span><span class="src-l">acme\.slack\.com\/archives\/C1\/p2<\/span><\/a>/);
+    // r1 item 6: the link in words ("Slack thread"), the full URL in href and title, no raw URL as text.
+    expect(row).toMatch(/<a class="src-chip src-slack" href="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" title="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<span class="src-k">Slack thread<\/span><\/a>/);
     // r1 item 1: a state word only when Superseded or Rejected.
     expect(row).not.toContain('dstate-made');
     expect(row).toMatch(/<p class="tr-was">Replaces <a href="#trail:d-a" data-goto="trail:d-a">/);

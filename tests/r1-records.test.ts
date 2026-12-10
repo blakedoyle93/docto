@@ -212,3 +212,51 @@ describe("item 5: a claim's confidence and Changed link sit on its source line, 
     expect(rule).toContain("border:0");
   });
 });
+
+describe("item 6: link refs are words, and one or two links fold nothing", () => {
+  const C = (refs: string, ev = false, extra = "") =>
+    [
+      `:::claim{id=c1 section=s status=approved refs="${refs}"${extra}}\nThe hold is ten minutes.\n:::`,
+      ev ? `:::evidence{id=e1 section=s for=c1 src="config" status=approved}\nTTL=600\n:::` : "",
+    ].join("\n\n");
+  it("one or two links and no evidence: no chip, no group, the links sit on the source line", () => {
+    const rec = reader("", C("github:acme/app#12 notion:https://www.notion.so/acme/Hold-rules-1a2b")).querySelector("#rec-c1")!;
+    expect(rec.querySelector(".ev-chip")).toBeNull();
+    expect(rec.querySelector(".evidence")).toBeNull();
+    const links = rec.querySelectorAll(".src-line > a.ref");
+    expect(links.map(text)).toEqual(["GitHub acme/app#12", "Notion page"]);
+    expect(links[1]!.getAttribute("href")).toBe("https://www.notion.so/acme/Hold-rules-1a2b");
+  });
+  it("evidence or a third link keeps the fold", () => {
+    expect(reader("", C("github:acme/app#12", true)).querySelector("#rec-c1 .ev-chip")).not.toBeNull();
+    const three = "github:acme/app#12 github:acme/app#13 slack:https://acme.slack.com/archives/C1/p2";
+    expect(reader("", C(three)).querySelector("#rec-c1 .ev-chip")).not.toBeNull();
+  });
+  it("a ticket keeps its kind, key and status spans, the space between kind and key, and its stale check", () => {
+    const tk = "ticket:linear:ENG-412@https://linear.app/acme/issue/ENG-412";
+    const html = renderDoc(parse("refs-stale-days: 14\n", C(tk, false, ' ticket-status="In progress" refs-checked=2026-11-01')), undefined, { simple: true, today: "2026-12-11" });
+    const a = parseHtml(html).querySelector("#rec-c1 .src-line a.ref-ticket")!;
+    expect(text(a.querySelector(".ref-k"))).toBe("Linear");
+    expect(text(a.querySelector(".tk-id"))).toBe("ENG-412");
+    expect(text(a)).toMatch(/^Linear ENG-412/);
+    const st = a.querySelector(".tk-st")!;
+    expect(text(st)).toBe("In progress, checked 1 Nov, 40 days ago");
+    expect(st.classList.contains("tk-old")).toBe(true);
+  });
+  it("no pill: no 999px radius and no uppercase on refs", () => {
+    const css = renderDoc(parse("", C("github:acme/app#12")), undefined, { simple: true });
+    const rule = css.match(/\na\.ref\{[^}]*\}/)![0];
+    expect(rule).toContain("border-radius:0");
+    expect(css).not.toMatch(/\.ref-k\{[^}]*uppercase/);
+  });
+  it("a decision's source is the ticket key or the kind of page, the URL in href and title", () => {
+    const D = (url: string) => `:::decision{id=d1 section=s date=2026-12-03 decided_by="Mara" source=slack url="${url}" status=approved}\nHold for ten.\n:::`;
+    const chip = (url: string) => reader("", D(url)).querySelector("#rec-d1 a.src-chip")!;
+    expect(text(chip("https://acme.slack.com/archives/C04/p17"))).toBe("Slack thread");
+    expect(text(chip("https://acme.atlassian.net/browse/CHK-431"))).toBe("CHK-431");
+    expect(text(chip("https://www.notion.so/acme/Roadmap-1a2b"))).toBe("Notion page");
+    expect(text(chip("https://github.com/acme/app/pull/9"))).toBe("GitHub pull request");
+    expect(chip("https://acme.slack.com/archives/C04/p17").getAttribute("title")).toBe("https://acme.slack.com/archives/C04/p17");
+    expect(chip("https://acme.slack.com/archives/C04/p17").querySelector(".src-l")).toBeNull();
+  });
+});

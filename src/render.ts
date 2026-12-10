@@ -1,11 +1,11 @@
 import { markdownToHtml, markdownToHtmlParts } from "./markdown.js";
 import { safeUrl } from "./url-policy.js";
 import { citeDrift } from "./cite-shape.js";
-import { REVIEW_LABELS, linkName, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
+import { REVIEW_LABELS, plainInline, recordTitle as title, type Doc, type DocRecord, type RecordType } from "./records.js";
 import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, linkWords, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
@@ -105,7 +105,6 @@ function isOpen(r: DocRecord): boolean {
   return r.visibility !== "collapsed";
 }
 
-const REF_LABELS: Record<string, string> = { github: "GitHub", notion: "Notion", slack: "Slack", ticket: "Ticket" };
 const TICKET_LABELS: Record<string, string> = { linear: "Linear", jira: "Jira", "github-issue": "GitHub issue" };
 
 /** A ticket chip: provider, id, the status the author or the refresh pass set, and the day it was checked. A plain link; nothing is fetched. */
@@ -113,7 +112,7 @@ function ticketHtml(f: Ref, age?: RefsAge): string {
   const st = [f.status ?? "", age ? checkedWords(age) : ""].filter(Boolean).join(", ");
   return (
     `<a class="ref ref-ticket" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
-    `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span><span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
+    `<span class="ref-k">${TICKET_LABELS[f.provider ?? ""] ?? "Ticket"}</span> <span class="tk-id">${escapeHtml(f.id ?? "")}</span>` +
     (st ? `<span class="tk-st${age?.stale ? " tk-old" : ""}">${escapeHtml(st.charAt(0).toUpperCase() + st.slice(1))}</span>` : "") +
     `</a>`
   );
@@ -158,24 +157,32 @@ function docRefsHtml(r: DocRecord, ctx: Pick<DrawCtx, "docRefs">): string {
     .join("");
 }
 
-function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">): string {
+/** A link ref in words (P6): the kind in graphite, then what it is ("GitHub acme/app#12", "Slack thread", "CHK-431", "Figma"). */
+function refWords(f: Ref): string {
+  if (f.kind === "github" && !/^https:\/\//i.test(f.target)) return `<span class="ref-k">GitHub</span> <span class="ref-t">${escapeHtml(f.target)}</span>`;
+  const w = linkWords(f.href);
+  const k = ["GitHub", "Slack", "Notion", "Linear"].find((x) => w.startsWith(`${x} `));
+  return k ? `<span class="ref-k">${k}</span> <span class="ref-t">${escapeHtml(w.slice(k.length + 1))}</span>` : `<span class="ref-t">${escapeHtml(w)}</span>`;
+}
+
+/** A record's links, in a .refs row; bare gives the items alone, for a source line that holds them without a fold. */
+function refsHtml(r: DocRecord, ctx: Pick<DrawCtx, "doc" | "today">, bare = false): string {
   const age = refsAge(r, ctx.doc, ctx.today);
   const refs = linkRefs(r);
   if (!refs.length && !age) return "";
   const tickets = refs.some((f) => f.kind === "ticket");
   const words = age ? checkedWords(age) : "";
   return (
-    `<span class="refs">` +
+    (bare ? "" : `<span class="refs">`) +
     refs
       .map(
         (f) =>
           f.kind === "ticket" ? ticketHtml(f, age) :
-          `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">` +
-          `<span class="ref-k">${f.kind === "link" ? escapeHtml(linkName(f.href)) : REF_LABELS[f.kind]}</span> ${escapeHtml((f.kind === "link" ? f.href : f.target).replace(/^https:\/\/(www\.)?/, "").slice(0, 48))}</a>`,
+          `<a class="ref ref-${f.kind}" data-sn="${escapeHtml(refName(f))}" href="${escapeHtml(safeUrl(f.href) ?? "#")}" target="_blank" rel="noopener noreferrer">${refWords(f)}</a>`,
       )
       .join("") +
     (age && !tickets ? `<span class="refs-ck${age.stale ? " tk-old" : ""}">${escapeHtml(words.charAt(0).toUpperCase() + words.slice(1))}</span>` : "") +
-    `</span>`
+    (bare ? "" : `</span>`)
   );
 }
 
@@ -384,8 +391,12 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // The oldest stale refresh among what the chip folds away: the folded chip says it too, so nobody has to open it to see.
   const oldest = [...(inline ? [] : [r]), ...children.filter(settled)].map((c) => refsAge(c, ctx.doc, ctx.today)).filter((a): a is RefsAge => !!a?.stale).sort((a, b) => b.days - a.days)[0];
   const staleWords = oldest ? `, checked ${oldest.days} days ago` : "";
+  // A record whose only sources are one or two links folds nothing: they print on its source line, opening the page itself (P4).
+  const bare = !inline && !children.length && nRefs > 0 && nRefs <= 2;
   const nested = () =>
-    (nSrc
+    (bare
+      ? `<div class="src-line">${refsHtml(r, ctx, true)}${lineTail}</div>`
+      : nSrc
       ? `<div class="src-wrap"><button type="button" class="ev-chip" aria-expanded="false" aria-controls="${evId}"${staleWords ? ` data-stale="${escapeHtml(staleWords)}"` : ""} hidden><span class="ev-lbl">${escapeHtml(chipText)}${children.some((c) => settled(c) && citeDrift(c)) ? ", code changed" : ""}${staleWords}</span></button>${lineTail ? `<span class="src-line src-tail">${lineTail}</span>` : ""}` +
         `<div class="evidence" id="${evId}" role="group" aria-label="Sources for this claim">${okKids.join("")}${inline ? "" : refsHtml(r, ctx)}</div></div>`
       : noSource
@@ -745,6 +756,8 @@ body{counter-reset:sec}
    under 700px the tail takes its own row, without that dot. */
 .src-line{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);overflow:clip;overflow-clip-margin:4px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
 .src-wrap{display:flex;flex-wrap:wrap;align-items:center}
+/* Under a quote from another doc the line steps down, so it reads as the record's own and not the quote's (A5.3). */
+.rbody>.xq~.src-line,.rbody>.xq~.src-wrap{margin-top:var(--s2)}
 .src-wrap>.evidence{flex:0 0 100%;min-width:0}
 .src-wrap>.ev-chip{margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1)}
 .src-wrap>.ev-chip:has(+.src-tail)::after{content:"\\00b7" / "";margin-left:2px}
@@ -818,17 +831,18 @@ a.xq-doc:hover{text-decoration-color:currentColor}
 p.xq-missing{display:block;border-left-style:dashed;color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 p.xq-missing b{color:var(--ink);font-weight:600}
 .xq-why{overflow-wrap:anywhere}
-.refs{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2)}
-.ref{font:500 var(--t2)/1.55 var(--sans);color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
-.ref-k{color:var(--graphite);text-transform:uppercase;letter-spacing:.06em;font-size:.85em}
-.refs{align-items:center}
-.ref-ticket{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;padding:3px 11px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--ink);text-decoration:none;max-width:100%}
-.ref-ticket:hover{border-color:var(--ink)}
-.ref-ticket .ref-k{font-weight:700}
-.refs-ck{display:inline-flex;align-items:center;min-height:28px;color:var(--graphite);font:500 var(--t1)/1.3 var(--sans)}
-.ref-ticket .tk-old,.refs-ck.tk-old{color:var(--warn)}
-.tk-id{font-weight:700;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
-.tk-st{padding-left:8px;border-left:1px solid var(--graphite);color:var(--graphite);overflow-wrap:anywhere}
+.refs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);margin-top:var(--s2)}
+/* A link ref is words, not a pill: the kind in graphite, what it is in ink, one underline, a 44px target from ::after.
+   A ticket's status follows a dot, outside the underline (inline-block stops it). No uppercase, no 999px radius (P2, P3, P6). */
+a.ref{position:relative;display:inline;min-height:0;padding:0;border:0;border-radius:0;color:var(--ink);font:500 var(--t2)/1.55 var(--sans);text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em;overflow-wrap:anywhere}
+a.ref::after{content:"";position:absolute;inset:-11px 0}
+a.ref:hover{text-decoration-color:var(--ink)}
+.ref-k{color:var(--graphite)}
+.tk-id{font-variant-numeric:lining-nums}
+.tk-st{display:inline-block;color:var(--graphite)}
+.tk-st::before{content:"\\00b7" / "";margin:0 6px}
+.refs-ck{color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
+.tk-old,.refs-ck.tk-old{color:var(--warn)}
 .sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto;text-decoration:none}.sec-conf:hover{text-decoration:underline}
 /* Every drop-down draws its own arrow, inset from the edge (the browser's sat against the border). */
 :root select:not([multiple]){appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
