@@ -292,12 +292,12 @@ export function validateRequest(
 
 export function validatePatch(
   body: unknown,
-): Checked<{ status?: string; fyi?: boolean; outdated?: boolean; reply?: { by: string; text: string } }> {
+): Checked<{ status?: string; fyi?: boolean; outdated?: boolean; reply?: { by: string; text: string }; resolvedBy?: string }> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, error: "body must be a JSON object" };
   }
   const o = body as Record<string, unknown>;
-  const out: { status?: string; fyi?: boolean; outdated?: boolean; reply?: { by: string; text: string } } = {};
+  const out: { status?: string; fyi?: boolean; outdated?: boolean; reply?: { by: string; text: string }; resolvedBy?: string } = {};
   if (o.status !== undefined) {
     if (typeof o.status !== "string" || !(REVIEW_STATUSES as readonly string[]).includes(o.status)) {
       return { ok: false, error: `status must be one of ${REVIEW_STATUSES.join(", ")}` };
@@ -319,6 +319,13 @@ export function validatePatch(
     if (!by.ok) return by;
     if (!plainText(text.value)) return { ok: false, error: "reply is required" };
     out.reply = { by: plainName(by.value) || "author", text: plainText(text.value) };
+  }
+  // A resolve from the page names who resolved (the name the person gave the page), so the thread folds to "Resolved by NAME, DAY".
+  if (out.status === "resolved" && o.by !== undefined) {
+    const by = str(o, "by", 64, false);
+    if (!by.ok) return by;
+    const name = plainName(by.value);
+    if (name) out.resolvedBy = name;
   }
   if (out.status === undefined && out.fyi === undefined && out.outdated === undefined && out.reply === undefined) {
     return { ok: false, error: "nothing to update" };

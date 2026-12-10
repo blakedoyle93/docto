@@ -48,3 +48,32 @@ describe("3. .sec-more: a target of 24px or more where it is a control, no visua
     expect(box + 2 * Number(inset![1])).toBeGreaterThanOrEqual(44);
   });
 });
+
+import { validatePatch } from "../src/server.js";
+import { patchReview } from "../src/reviews.js";
+import { askScript } from "../src/ask-client.js";
+describe("4. a page resolve keeps the name (P15)", () => {
+  it("validatePatch takes by with status resolved and patchReview stamps resolved_by", () => {
+    const p = validatePatch({ status: "resolved", by: "Sam" });
+    expect(p.ok && p.value).toMatchObject({ status: "resolved", resolvedBy: "Sam" });
+    const cur = { id: "r1", kind: "comment", status: "pending", doc: "d.md" } as any;
+    const out = patchReview(cur, (p as any).value, new Date("2026-12-11T10:00:00Z"));
+    expect(out.ok && out.review).toMatchObject({ status: "resolved", resolved_by: "Sam", resolved_on: "2026-12-11T10:00:00.000Z" });
+  });
+  it("the name is cleaned, capped, and ignored on any other status", () => {
+    const p = validatePatch({ status: "resolved", by: "Sa‮m\u0007" });
+    expect(p.ok && (p.value as any).resolvedBy).toBe("Sam");
+    expect(validatePatch({ status: "resolved", by: "x".repeat(65) }).ok).toBe(false);
+    const q = validatePatch({ status: "pending", by: "Sam" });
+    expect(q.ok && (q.value as any).resolvedBy).toBeUndefined();
+    const r = validatePatch({ status: "resolved", by: "  " });
+    expect(r.ok && (r.value as any).resolvedBy).toBeUndefined();
+  });
+  it("every resolve the page sends carries the name", () => {
+    const js = askScript();
+    expect(js).not.toMatch(/patch\(id,\{status:"resolved"\}\)/);
+    expect(js).not.toMatch(/patch\(id,\{status:status\}\)/);
+    expect((js.match(/status:status,by:me\(\)/g) ?? []).length).toBe(2);
+    expect(js).toMatch(/patch\(id,\{status:"resolved",by:me\(\)\}\)/);
+  });
+});

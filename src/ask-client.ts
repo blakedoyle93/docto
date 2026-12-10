@@ -1397,7 +1397,7 @@ function flashRecord(id,btn){
 async function setStatus(id,status,btn){
   btn.disabled=true;
   try{
-    const data=await patch(id,{status:status});
+    const data=await patch(id,{status:status,by:me()});
     const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
     applyAsks();say(status==="resolved"?"Resolved":"Reopened");
   }catch(err){btn.disabled=false;btn.after(" Not saved: "+err.message);}
@@ -2142,7 +2142,7 @@ async function asksStatus(id,status,btn){
   btn.disabled=true;
   const before=asksShownIds();
   try{
-    const data=await patch(id,{status:status});
+    const data=await patch(id,{status:status,by:me()});
     const i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
     applyAsks();say(status==="resolved"?"Resolved":"Reopened");
     if(status==="resolved")asksAdvance(id,before);
@@ -2189,7 +2189,7 @@ async function asksSend(f,andResolve){
     let i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=data;
     asksDraft.delete(id);
     if(canResolve){
-      const done=await patch(id,{status:"resolved"});
+      const done=await patch(id,{status:"resolved",by:me()});
       i=asks.findIndex(x=>x.id===id);if(i>=0)asks[i]=done;
       applyAsks();say("Reply saved and resolved");
       asksAdvance(id,before);
