@@ -117,3 +117,16 @@ describe("3. the Undo toast speaks plain words; the stored what stays the server
     expect(html).toMatch(/\.au-undo\{[^}]*left:var\(--toast-x,var\(--edge\)\)[^}]*min-height:44px[^}]*max-width:min\(var\(--measure\)/);
   });
 });
+
+describe("4. the editor's controls are named by type and first words, not the record id", () => {
+  it("box, text, ... and Delete say 'claim: A seat hold lasts ten minutes.'", async () => {
+    const { p } = await open();
+    const a = await edit(p, "c-plain");
+    const nm = "claim: A seat hold lasts ten minutes.";
+    expect(a.box.getAttribute("aria-label")).toBe("Edit " + nm);
+    expect(a.ta.getAttribute("aria-label")).toBe("Text of " + nm);
+    expect(a.box.querySelector(".au-more")!.getAttribute("aria-label")).toBe("More for " + nm);
+    expect(a.box.querySelector(".au-menu button")!.getAttribute("aria-label")).toBe("Delete " + nm);
+    for (const el of a.box.querySelectorAll("[aria-label]")) expect(el.getAttribute("aria-label")).not.toContain("c-plain");
+  });
+});

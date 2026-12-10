@@ -1331,14 +1331,22 @@ function auFocusBody(rec){
   rb.setAttribute("tabindex","-1");rb.style.outline="none";
   rb.focus({preventScroll:true});
 }
+// A record as a screen reader hears it: its type and first words ("claim: A doc is only the start"), never its id.
+function auRecName(rec,text){
+  const w=[];let cur="";const t=String(text||"");
+  for(let i=0;i<t.length&&w.length<6;i++){const c=t[i];if(c===" "||c==="\\n"||c==="\\t"||c==="\\r"){if(cur){w.push(cur);cur="";}}else if("*_\`#>[]".indexOf(c)<0)cur+=c;}
+  if(cur&&w.length<6)w.push(cur);
+  return auTypeWord(rec).toLowerCase()+(w.length?": "+w.join(" "):"");
+}
 function auInline(rec){
   const id=rec.dataset.recordId,start=AU_BODIES[id];
-  const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+id,"data-au-inline":id});
-  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+id,rows:"1"});
+  const nm=auRecName(rec,start);
+  const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+nm,"data-au-inline":id});
+  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+nm,rows:"1"});
   ta.value=start;
-  const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+id,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
+  const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+nm,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
   const menu=auEl("div",{class:"au-menu"});menu.hidden=true;
-  const del=auEl("button",{type:"button",text:"Delete","aria-label":"Delete "+id});
+  const del=auEl("button",{type:"button",text:"Delete","aria-label":"Delete "+nm});
   menu.append(del);
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
   const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;

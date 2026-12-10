@@ -116,6 +116,21 @@ ITEMS[3] = async ({ browser, w, h, scheme, A }) => {
   await ctx.close();
 };
 
+ITEMS[4] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `4-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  const body = p.locator('[data-record-id="c-scattered"] > .rbody > .body');
+  await body.scrollIntoViewIfNeeded(); await body.click();
+  await p.locator('[data-record-id="c-scattered"] .au-more').click(); await p.waitForTimeout(150);
+  const snap = await p.locator('[data-record-id="c-scattered"] .au-inline').ariaSnapshot();
+  require("fs").writeFileSync(out + `${tag}-author-aria.txt`, snap);
+  check(tag + " names by type and words", /Edit claim: A doc is only the start/.test(await p.locator('[data-record-id="c-scattered"] .au-inline').getAttribute("aria-label")) && /Delete claim: A doc is only the start/.test(snap));
+  check(tag + " no id in names", !/c-scattered/.test(snap));
+  await shot(p, `${tag}-author-menu-open`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
