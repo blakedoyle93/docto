@@ -442,10 +442,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${r.type === "claim" ? "" : conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
     `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
-  // The footer: Ask (not in the calm view), and who approved it. The author page keeps the stamp's node, hidden: the author's menu reads it. A reader finds the approval on the id's hover title.
+  // The footer: Ask (not in the calm view). No approval stamp on the record (P25, LEDGER R2-E): the header says who approved once
+  // (docApprovalLine). The author page keeps the stamp's node, hidden, for the one quiet line in the record's "..." menu; a reader finds it on the id's hover title.
   const foot =
-    `<div class="rec-foot">${appr && ctx.author ? `<span class="appr">${escapeHtml(appr)}</span>` : ""}` +
-    `${appr && !ctx.author && !par ? `<details class="appr-d"><summary>Approval</summary><p class="appr">${escapeHtml(appr)}</p></details>` : ""}` +
+    `<div class="rec-foot">${appr && ctx.author ? `<span class="appr" hidden>${escapeHtml(appr)}</span>` : ""}` +
     `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
@@ -775,10 +775,6 @@ body{counter-reset:sec}
 [data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="schema"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
 .rid{position:absolute;right:0;top:0;display:none;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite);overflow-wrap:anywhere}
 @media (hover:hover){.rec:hover>summary .rid,.rec:focus-within>summary .rid{display:block}}
-.appr{align-self:center;margin-right:auto;padding-right:12px;font:500 var(--t2)/1.55 var(--sans);color:var(--graphite);overflow-wrap:anywhere;min-width:0}
-.appr-d{margin:0}.appr-d>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);cursor:pointer;list-style:none;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.25em}
-.appr-d>summary::-webkit-details-marker{display:none}
-.appr-d>.appr{margin:0 0 var(--s2);padding:0}
 /* The source line under a claim: the chip, then its confidence and Changed link in words, one 14px graphite line, a dot between items (P2, P3).
    The chip, the rest of its line and its group share one wrapper: reader.ts and ask-client.ts find the group from the chip's parent.
    A dot that would start a wrapped row is clipped (overflow-clip-margin keeps focus rings). The chip carries the dot before the tail on its own end;
@@ -1370,7 +1366,7 @@ ${SKIP_HTML}
     `<div class="tools"></div></div></header>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", author || needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)), doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined)}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
+${statusLineHtml(doc, true)}${docMetaHtml(doc, model, "", needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true)), doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined)}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

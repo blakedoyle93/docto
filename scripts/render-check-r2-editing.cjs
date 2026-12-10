@@ -272,6 +272,35 @@ ITEMS[10] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+async function approveAll(p) {
+  await p.locator("#more-btn").click(); await p.waitForTimeout(200);
+  await p.locator("#mi-signoff").click(); await p.waitForTimeout(400);
+  await p.locator("#so-all").click(); await p.waitForTimeout(1200);
+}
+ITEMS[11] = async ({ browser, w, h, scheme, A, file, startServer }) => {
+  const tag = `11-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  await approveAll(p);
+  await p.reload(); await p.waitForTimeout(600);
+  const stamps = await p.evaluate(() => [...document.querySelectorAll("#doc *")].filter((e) => e.children.length === 0 && /Approved by/.test(e.textContent) && e.getClientRects().length).map((e) => e.className));
+  check(`${tag} author: no visible per-record stamp ${JSON.stringify(stamps)}`, stamps.length <= 1);
+  await shot(p, `${tag}-author-after-approve-all`);
+  const body = p.locator('[data-record-id="c-scattered"] > .rbody > .body');
+  await body.scrollIntoViewIfNeeded(); await body.click();
+  await p.locator('[data-record-id="c-scattered"] .au-more').click(); await p.waitForTimeout(150);
+  const line = p.locator('[data-record-id="c-scattered"] .au-menu .au-appr');
+  check(`${tag} the ... menu says who approved`, (await line.count()) === 1 && /^Approved by .+, \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(await line.innerText()));
+  await shot(p, `${tag}-author-menu-approver`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+  const rs = await startServer({ file, port: 4892 });
+  const r = await page(browser, w, h, scheme, 4892);
+  const rstamps = await r.p.evaluate(() => ({ fold: document.querySelectorAll(".appr-d").length, vis: [...document.querySelectorAll("#doc *")].filter((e) => e.children.length === 0 && /Approved by/.test(e.textContent) && e.getClientRects().length).length }));
+  check(`${tag} reader: no Approval fold, stamp said once at most ${JSON.stringify(rstamps)}`, rstamps.fold === 0 && rstamps.vis <= 1);
+  await r.p.locator('[data-record-id="c-scattered"]').scrollIntoViewIfNeeded(); await shot(r.p, `${tag}-reader-approved`);
+  await r.ctx.close(); rs.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
@@ -284,7 +313,7 @@ ITEMS[10] = async ({ browser, w, h, scheme, A, R }) => {
       const a = await serve(startServer, fixtures[fx], 4890, true);
       const r = await serve(startServer, fixtures[fx], 4891, false);
       console.log("item", it, w, scheme);
-      try { await ITEMS[it]({ browser, w, h, scheme, A: 4890, R: 4891, file: a.file }); }
+      try { await ITEMS[it]({ browser, w, h, scheme, A: 4890, R: 4891, file: a.file, startServer }); }
       catch (e) { check(`item ${it} ${w} ${scheme} threw ${String(e).slice(0, 300)}`, false); }
       a.server.close(); r.server.close();
     }

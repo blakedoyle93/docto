@@ -225,3 +225,30 @@ describe("10. one highlight action: no Ask, a question is a comment", () => {
     expect(html).toContain('if(moreMode==="comment"&&!needsTouched&&!needsBox.checked&&moreText.value.includes("?")){needsBox.checked=true;}');
   });
 });
+
+describe("11. no approval stamp on a record; the author's ... menu says it once", () => {
+  const APPROVED = DOC.replace("id=c-plain section=a audience=po,eng,vis depth=detail status=pending", "id=c-plain section=a audience=po,eng,vis depth=detail status=approved approved_by=\"Dana Lee\" approved_on=2026-12-07");
+  it("the reader page has no Approval fold and no visible stamp; the id's title keeps it", () => {
+    const html = renderDoc(parseDoc(APPROVED, "d.md").doc, undefined, { standalone: true });
+    expect(html).not.toContain('class="appr-d"');
+    expect(html).not.toContain(">Approved by Dana Lee on 2026-12-07<");
+    expect(html).toContain('title="Approved by Dana Lee on 2026-12-07"');
+  });
+  it("the author page keeps the node hidden, and the ... menu words it as the header does: 'Approved by Dana Lee, 7 Dec 2026'", () => {
+    const html = renderDoc(parseDoc(APPROVED, "d.md").doc, { token: "t", base: "b" });
+    expect(html).toContain('<span class="appr" hidden>Approved by Dana Lee on 2026-12-07</span>');
+    const js = authorScript();
+    const src = js.slice(js.indexOf("function auApprLine"), js.indexOf("function auInline("));
+    const line = new Function(src + "; return auApprLine;")() as (rec: unknown) => string;
+    const rec = (t: string) => ({ querySelector: () => ({ textContent: t }) });
+    expect(line(rec("Approved by Dana Lee on 2026-12-07"))).toBe("Approved by Dana Lee, 7 Dec 2026");
+    expect(line(rec("Approved on 2026-12-07"))).toBe("Approved 7 Dec 2026");
+    expect(line(rec("Approved by Dana"))).toBe("Approved by Dana");
+    expect(js).toContain('if(ap)menu.append(auEl("p",{class:"au-appr",text:ap}));\n  menu.append(del);');
+  });
+  it("the author's header says who approved once, as the reader's does", () => {
+    const all = DOC.replace(/status=pending/g, 'status=approved approved_by="Dana Lee" approved_on=2026-12-07');
+    const html = renderDoc(parseDoc(all, "d.md").doc, { token: "t", base: "b" });
+    expect(html).toContain("Approved by Dana Lee, 7 Dec 2026");
+  });
+});

@@ -1338,6 +1338,18 @@ function auRecName(rec,text){
   if(cur&&w.length<6)w.push(cur);
   return auTypeWord(rec).toLowerCase()+(w.length?": "+w.join(" "):"");
 }
+// "Approved by Sam on 2026-12-09" (the hidden stamp the server leaves in the footer) as the header says it: "Approved by Sam, 9 Dec 2026".
+function auApprLine(rec){
+  const n=rec&&rec.querySelector?rec.querySelector(":scope > .rbody > .rec-foot > .appr"):null;
+  const t=n?String(n.textContent||"").trim():"";
+  if(!t)return "";
+  const i=t.lastIndexOf(" on "),d=i>=0?t.slice(i+4):"";
+  if(d.length!==10||d[4]!=="-"||d[7]!=="-")return t;
+  const mo=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(d.slice(5,7))-1];
+  if(!mo)return t;
+  const head=t.slice(0,i);
+  return head+(head==="Approved"?" ":", ")+Number(d.slice(8,10))+" "+mo+" "+d.slice(0,4);
+}
 function auInline(rec){
   const id=rec.dataset.recordId,start=AU_BODIES[id];
   const nm=auRecName(rec,start);
@@ -1347,6 +1359,9 @@ function auInline(rec){
   const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+nm,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
   const menu=auEl("div",{class:"au-menu"});menu.hidden=true;
   const del=auEl("button",{type:"button",text:"Delete "+auTypeWord(rec).toLowerCase(),"aria-label":"Delete "+nm});
+  // Who approved this record, said once and only here (the header says it for the doc): one quiet line above Delete.
+  const ap=auApprLine(rec);
+  if(ap)menu.append(auEl("p",{class:"au-appr",text:ap}));
   menu.append(del);
   const keep=auEl("input",{type:"checkbox","data-au":"keep"});
   const keepRow=auEl("label",{class:"au-keep"},keep,"Keep approved");keepRow.hidden=true;
