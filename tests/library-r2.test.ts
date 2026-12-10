@@ -103,3 +103,13 @@ describe("J4-J7: each fact once on a card", () => {
     expect(alpha.querySelector(".card-dt")!.textContent).not.toMatch(/Created/);
   });
 });
+
+describe("J9: at 390 the filters and sort are one sideways row", () => {
+  it("the status chips, Needs attention and Sort sit in one named group that does not wrap on a phone", () => {
+    const html = renderLibrary(withConflict());
+    expect(html).toMatch(/<div class="lib-ctl lib-filt" data-for="docs" role="group" aria-label="Filter and sort">/);
+    const phone = html.slice(html.indexOf("@media (max-width:699px)"));
+    expect(phone).toMatch(/\.lib-filt\{flex-wrap:nowrap;overflow-x:auto/);
+    expect(phone).not.toMatch(/\.lib-sort\{margin-left:0;width:100%\}/);
+  });
+});
