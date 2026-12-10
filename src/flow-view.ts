@@ -273,7 +273,7 @@ export const FLOW_CSS = `
 .fl-svg{height:auto!important;width:100%!important;margin-top:0!important;cursor:default}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:1}
 }
-.fl-group text{fill:var(--graphite);font:600 11px var(--sans);letter-spacing:.04em;text-transform:uppercase}
+.fl-group text{fill:var(--graphite);font:600 12px var(--sans)}
 .fl.hl .fl-node:not(.on),.fl.hl .fl-edge:not(.on){opacity:.22}
 .fl.hl .fl-node.on rect,.fl.hl .fl-node.on polygon{stroke-width:2.5}
 .fl.hl .fl-edge.on{color:var(--ink)}`;

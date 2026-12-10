@@ -98,13 +98,14 @@ export const PLAYBACK_CSS = `
 .pb-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .pb:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
 .rbody .pb-cap,.pb-cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
-.pb-k{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
+.pb-k{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
 .pb-t{flex:1 1 12em;min-width:0}
 .pb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.pb-bar>button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--hair);border-radius:8px;background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.pb-bar>button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--hair);border-radius:8px;background:var(--paper);color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .pb-bar>button:hover:not(:disabled){border-color:var(--ink)}
 .pb-bar>button:disabled{opacity:.4;cursor:default}
-.pb-bar>.pb-play{min-width:84px;padding:0 16px;border-color:var(--ink);background:var(--ink);color:var(--paper)}
+/* Play is the line variant with a graphite edge (3:1 on paper), not a solid: the page keeps one solid button. */
+.pb-bar>.pb-play{min-width:84px;padding:0 16px;border-color:var(--graphite);background:var(--paper);color:var(--ink)}
 .pb-play::before{content:"";width:0;height:0;margin-right:8px;border:6px solid transparent;border-left:9px solid currentColor;border-right:0}
 .pb-play[aria-pressed="true"]::before{width:3px;height:12px;border:0;border-left:3px solid currentColor;border-right:3px solid currentColor;box-sizing:content-box}
 .pb-prev,.pb-next{font-size:var(--t4)!important;line-height:1}

@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server.js";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
+import { MOCK_CSS } from "../src/mock-view.js";
+import { PLAYBACK_CSS } from "../src/playback.js";
 
 const req = createRequire(import.meta.url);
 function loadPlaywright(): any {
@@ -158,5 +160,37 @@ describe.skipIf(!canRun)("3. one-player", () => {
       expect(g.shown).toBe(true);
       expect(g.bad).toEqual([]);
     } finally { await a.ctx.close(); }
+  });
+});
+
+describe("4. drawn-labels, the style sheets", () => {
+  it("no uppercase and no letter-spacing around a mock or a player", () => {
+    for (const css of [MOCK_CSS, PLAYBACK_CSS]) {
+      expect(css).not.toMatch(/uppercase|letter-spacing|small-caps/);
+    }
+  });
+});
+
+describe.skipIf(!canRun)("4. drawn-labels", () => {
+  it("the chosen size is a tint with a 3px rule, not a solid; Skip mock is seen only on focus", async () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const a = await open("reap-mock/doc.md", 390, { scheme });
+      try {
+        const q = '[data-record-id="m-path"]';
+        const g = await a.page.evaluate((r: string) => {
+          const on = document.querySelector(`${r} .mock-dev[aria-pressed="true"]`)!, off = document.querySelector(`${r} .mock-dev[aria-pressed="false"]`)!;
+          const cs = getComputedStyle(on), paper = getComputedStyle(document.body).backgroundColor;
+          const skip = document.querySelector(`${r} .mock-skip`)!.getBoundingClientRect();
+          return { shadow: cs.boxShadow, bg: cs.backgroundColor, color: cs.color, offBg: getComputedStyle(off).backgroundColor, paper, skipW: skip.width, tt: getComputedStyle(document.querySelector(`${r} .mock-badge`)!).textTransform };
+        }, q);
+        expect(g.shadow).toMatch(/inset/);
+        expect(g.shadow).toMatch(/-3px/);
+        expect(g.bg).not.toBe(g.color);
+        expect(g.tt).toBe("none");
+        expect(g.skipW).toBeLessThanOrEqual(1);
+        await a.page.locator(`${q} .mock-skip`).focus();
+        expect(await a.page.evaluate((r: string) => document.querySelector(`${r} .mock-skip`)!.getBoundingClientRect().width, q)).toBeGreaterThan(40);
+      } finally { await a.ctx.close(); }
+    }
   });
 });

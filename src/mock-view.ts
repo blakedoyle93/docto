@@ -156,20 +156,25 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-flat{display:grid;gap:12px;margin:0 0 8px}
 .mock-flat-screen{margin:0;break-inside:avoid}
 .mock-flat-screen:not(:first-child){display:none}
-.mock-flat-screen figcaption{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
+.mock-flat-screen figcaption{font:600 var(--t2)/1.4 var(--sans);margin:0 0 4px}
 .mock-flat-shadow{max-width:390px;border:1px solid var(--hair)}
 .mock-steps{display:block}
 .mock-step{display:block;width:auto;min-height:0;padding:2px 0;border:0}
 }
-.mock-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin:0 0 var(--s2);font:600 var(--t1)/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
-.mock-badge{padding:3px 6px;border:1px solid var(--hair);color:var(--graphite)}
+.mock-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin:0 0 var(--s2);font:600 var(--t2)/1 var(--sans)}
+/* Labels around the device are sentence case at the secondary size, no tracking (DESIGN.md: labels). "Mock, not built" is plain graphite words, no box. */
+.mock-badge{color:var(--graphite)}
 .mock-tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
 .mock-seg{display:inline-flex}
-.mock-dev,.mock-present{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--ink);margin-left:-1px;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.mock-dev,.mock-present{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--graphite);margin-left:-1px;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .mock-dev:first-child{margin-left:0}
 .mock-present{margin-left:0}
-.mock-dev[aria-pressed="true"],.mock-present[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+/* The chosen size and Present when on: the schema's segmented pattern, a brand tint with a 3px brand rule and brand text (never the tint alone). */
+.mock-dev:hover{background:var(--brand-tint)}
+.mock-dev[aria-pressed="true"],.mock-present[aria-pressed="true"]{background:var(--brand-tint);color:var(--brand);box-shadow:inset 0 -3px 0 var(--brand)}
 .mock-skip{display:inline-flex;align-items:center;min-height:44px;color:var(--blue)}
+/* A keyboard skip link: seen only while it has focus, as "Skip to the doc" is. */
+.mock-skip:not(:focus){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The device: a bezel drawn in CSS, no image. Phone is 390 wide inside it and never wider than the column; desktop is a 1024 screen scaled to the panel. */
 .mock-device{margin:0 auto;width:100%}
 .mock[data-device="phone"] .mock-device{max-width:414px}
@@ -180,7 +185,7 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-screen{position:relative;overflow:hidden;border:1px solid var(--hair);background:var(--paper)}
 .mock-frame{display:block;width:100%;height:320px;border:0;background:var(--paper);transform-origin:0 0}
 .mock-live{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s3) 0 0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
-.mock-live b{flex:none;color:var(--blue);font:700 var(--t1)/1.6 var(--sans);letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:lining-nums tabular-nums}
+.mock-live b{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
 .mock-steps{margin:var(--s2) 0 0;padding:0;list-style:none}
 .mock-step{display:flex;align-items:baseline;gap:10px;width:100%;min-height:44px;padding:8px 4px 8px 12px;border:0;border-top:1px solid var(--hair);background:none;color:var(--ink);font:500 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .mock-step[aria-current="step"]{font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}
