@@ -816,8 +816,31 @@ function showMsg(text,retry){
   msgEl.querySelector("p").textContent=text||"";
   document.getElementById("ask-retry").hidden=!retry;
 }
+// A comment typed and not sent is never lost by closing the composer (Escape, a click elsewhere, the comments list opened from the
+// name step): it is kept for what it was written on and put back when the composer opens there again. This tab only, gone once sent
+// or once the reader empties the field.
+const CDRAFT_KEY="${STORAGE_PREFIX}-cdraft:"+DOC_KEY;
+let cdMem=null;
+function cdAll(){
+  if(!cdMem){
+    cdMem={};
+    try{const v=JSON.parse(sessionStorage.getItem(CDRAFT_KEY)||"{}");if(v&&typeof v==="object"&&!Array.isArray(v))Object.keys(v).forEach(k=>{if(k.charAt(0)==="["&&typeof v[k]==="string")cdMem[k]=v[k];});}catch(e){}
+  }
+  return cdMem;
+}
+function cdKey(c){return JSON.stringify([c.recordId,c.element||"",c.quote||""]);}
+function cdPut(c,text){
+  const all=cdAll(),k=cdKey(c);
+  delete all[k];
+  if(text&&text.trim())all[k]=String(text).slice(0,2000);
+  const ks=Object.keys(all);
+  while(ks.length>20)delete all[ks.shift()];
+  try{if(ks.length)sessionStorage.setItem(CDRAFT_KEY,JSON.stringify(all));else sessionStorage.removeItem(CDRAFT_KEY);}catch(e){}
+}
+function cdGet(c){const v=cdAll()[cdKey(c)];return typeof v==="string"?v:"";}
 function hide(){
   clearTimeout(selTimer);
+  if(cur&&(popState==="more"||popState==="who"))cdPut(cur,moreText.value);
   pop.hidden=true;popState="hidden";cur=null;
   popH=0;if(sheetH){sheetH=0;document.body.style.paddingBottom="";}
   moreForm.hidden=true;whoForm.hidden=true;whoThen=null;slotsEl.hidden=false;showMsg("");
@@ -1153,6 +1176,8 @@ function showMore(mode,keep){
   if(!keep){needsBox.checked=false;needsTouched=false;}
   needsLab.hidden=moreMode!=="comment";
   moreForm.hidden=false;renderSlots();
+  // What was typed here before and never sent comes back (cdPut in hide).
+  if(!keep&&cur&&!moreText.value){const d=cdGet(cur);if(d){moreText.value=d;if(d.includes("?"))needsBox.checked=true;moreReady();}}
   position();
   moreText.focus();
 }
@@ -1234,6 +1259,7 @@ async function save(slot,text){
     if(!r.ok){const er=new Error(data.error||("Server said "+r.status));er.server=true;throw er;}
     serverUp=true;
     asks.push(data);
+    cdPut(c,"");
     hideBack();
     const sel=getSelection();if(sel)sel.removeAllRanges();
     applyAsks();
@@ -1266,6 +1292,8 @@ function saveLocal(slot,text){
   if(sgq)req.suggestion=sgq;
   const a=cleanAsk(Object.assign({id:"local-"+Date.now().toString(36)+"-"+(localSeq++)+"-"+Math.random().toString(36).slice(2,8),local:true,doc:DOC_ID,created:new Date().toISOString(),status:"pending"},req));
   asks.push(a);localSave();
+  // Kept on the page now: it is no longer a draft.
+  cdPut(c,"");moreText.value="";
   hideBack();
   const sel=getSelection();if(sel)sel.removeAllRanges();
   applyAsks();
