@@ -133,3 +133,48 @@ describe("item 3: the decision record puts the statement first", () => {
     expect(cross.querySelector('#rec-d-x .rail a[data-jump="d-y"]')).not.toBeNull();
   });
 });
+
+describe("item 4: the conflict record puts its finding first", () => {
+  const CF = (extra = "", sec = "s") => [
+    `:::claim{id=c-a section=s status=approved}\nA hold lasts ten minutes.\n:::`,
+    `:::claim{id=c-b section=s status=approved}\nBank approval takes fifteen.\n:::`,
+    `:::claim{id=c-h section=s visibility=hidden status=approved}\nSecret side.\n:::`,
+    `:::conflict{id=x1 section=${sec} between=c-a,c-b status=approved${extra}}\nThe hold runs out first.\n:::`,
+  ].join("\n\n");
+  it("finding, then one Between line linking both sides, no boxes and no vs", () => {
+    const rec = author("", CF()).querySelector("#rec-x1")!;
+    const kids = rec.querySelector(".rbody")!.children.map((c) => c.getAttribute("class") ?? "");
+    expect(kids.indexOf("body")).toBeLessThan(kids.indexOf("conflict"));
+    expect(text(rec.querySelector("p.conflict"))).toBe("Between “A hold lasts ten minutes.” and “Bank approval takes fifteen.”");
+    expect(rec.querySelectorAll(".conflict a.cf-t[data-jump]").map((a) => a.getAttribute("data-jump"))).toEqual(["c-a", "c-b"]);
+    expect(rec.querySelector(".cf-vs")).toBeNull();
+  });
+  it("a hidden side reads 'a record not shown here' and leaks nothing", () => {
+    // The parser flags a hidden side, but the page must still hold up if one slips through (tests/conflict.test.ts).
+    const html = renderDoc(parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: Sec\n---\n${CF().replace("between=c-a,c-b", "between=c-a,c-h")}`, "a.md").doc, { token: "t", base: "b" });
+    const rec = parseHtml(html).querySelector("#rec-x1")!;
+    expect(text(rec.querySelector("p.conflict"))).toBe("Between “A hold lasts ten minutes.” and a record not shown here");
+    expect(rec.querySelector(".cf-side.cf-out")).not.toBeNull();
+    expect(html).not.toContain("Secret side");
+  });
+  it("the state word always shows: 'Conflict, open', or 'Open' under a Conflicts heading", () => {
+    expect(text(author("", CF()).querySelector("#rec-x1 .chip"))).toBe("Conflict, open");
+    expect(text(author("", CF(" resolved=resolved note=\"Hold raised to 15.\"")).querySelector("#rec-x1 .chip"))).toBe("Conflict, resolved");
+    const sec = parseHtml(renderDoc(parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: Conflicts\n---\n${CF()}`, "a.md").doc, { token: "t", base: "b" }));
+    expect(text(sec.querySelector("#rec-x1 .chip"))).toBe("Open");
+  });
+  it("keeps the resolution note; the amber rule only while open", () => {
+    const res = author("", CF(" resolved=resolved note=\"Hold raised to 15.\"")).querySelector("#rec-x1")!;
+    expect(text(res.querySelector(".cx-note"))).toBe("Hold raised to 15.");
+    expect(res.getAttribute("data-cstate")).toBe("resolved");
+    expect(author("", CF()).querySelector("#rec-x1")!.getAttribute("data-cstate")).toBe("open");
+    expect(renderDoc(parse("", CF()), { token: "t", base: "b" })).toMatch(/\.rec\[data-type="conflict"\]\[data-cstate="open"\]>\.rbody>\.body\{[^}]*box-shadow:inset 2px 0 0 var\(--k-conflict\)/);
+  });
+  it("no rail notes when the conflict and both sides share a section; across sections they stay", () => {
+    const same = author("", CF());
+    for (const id of ["x1", "c-a", "c-b"]) expect(same.querySelector(`#rec-${id} .rail`), id).toBeNull();
+    const cross = author("", CF("", "t"));
+    expect(cross.querySelector('#rec-x1 .rail a[data-jump="c-a"]')).not.toBeNull();
+    expect(cross.querySelector('#rec-c-a .rail a[data-jump="x1"]')).not.toBeNull();
+  });
+});

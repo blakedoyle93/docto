@@ -375,10 +375,13 @@ export function signedCount(doc: Doc): number {
 const CONFLICT_LABELS: Record<ConflictState, string> = { open: "Open", explained: "Explained", resolved: "Resolved" };
 const typeLabel = (t: RecordType) => t[0]!.toUpperCase() + t.slice(1);
 
-/** Where a conflict stands, as a chip, with the author's note beside it. */
+/** Where a conflict stands, in one word: Open, Explained, Resolved. On the record it rides on the type label ("Conflict, open"). */
+export const conflictWord = (r: DocRecord) => CONFLICT_LABELS[r.conflict?.state ?? "open"];
+
+/** The author's resolution note under a conflict record, when there is one. The state word is on the record's label, not here. */
 export function conflictStateHtml(r: DocRecord): string {
   const c = r.conflict ?? { state: "open" as const };
-  return `<p class="cx-foot"><span class="cx-chip cx-${c.state}">${CONFLICT_LABELS[c.state]}</span>${c.note ? `<span class="cx-note">${esc(c.note)}</span>` : ""}</p>`;
+  return c.note ? `<p class="cx-foot"><span class="cx-note">${esc(c.note)}</span></p>` : "";
 }
 
 /**
@@ -448,7 +451,7 @@ export const READER_CSS = `
 .cx-vs{display:flex;align-items:center;padding:0 8px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
 .cx-text{margin:8px 0 0;font:500 var(--t2)/1.45 var(--sans)}
 .cx-foot,.rbody .cx-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:6px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
-.rbody .cx-foot{margin:0 0 10px}
+.rbody .cx-foot{margin:var(--s2) 0 0;font-family:var(--serif)}
 .cx-chip{display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .cx-open{border-color:var(--k-conflict);color:var(--k-conflict)}
 .cx-explained{border-color:var(--ink);color:var(--ink)}

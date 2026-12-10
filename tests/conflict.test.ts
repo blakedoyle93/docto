@@ -83,7 +83,8 @@ describe("a conflict never leaks a hidden record", () => {
       expect(part).not.toContain("c-secret");
       expect(part).not.toContain("Secret body text");
     }
-    expect(main).toMatch(/<div class="cf-side cf-out"><span class="cf-note">Not shown<\/span><\/div>/);
+    // r1 item 4: the sides are one Between line; a hidden side is named only as "a record not shown here".
+    expect(main).toMatch(/<span class="cf-side cf-out"><span class="cf-note">a record not shown here<\/span><\/span>/);
     for (const lens of ["po", "eng", "vis"] as const) expect(renderLens(doc, lens)).not.toContain(SECRET);
   });
   it("add-conflict refuses a hidden side", () => {
@@ -130,13 +131,13 @@ describe("add-conflict", () => {
 describe("conflict in the viewer", () => {
   const src = conflict('between="c-a,c-c"', "Fixed <b>fee</b> vs tiers.");
   const { doc } = parseDoc(src, "a.md");
-  it("renders a two-sided card with both records", () => {
+  it("renders one Between line linking both records (r1 item 4: no boxes, no vs)", () => {
     const html = renderLens(doc, "eng");
-    expect(html).toMatch(/<div class="conflict">/);
+    expect(html).toMatch(/<p class="conflict">Between /);
     expect(html).toMatch(/class="cf-side"[^>]*>.*Fixed fee/);
     expect(html).toMatch(/data-jump="c-a"/);
     expect(html).toMatch(/data-jump="c-c"/);
-    expect(html).toMatch(/class="cf-vs"/);
+    expect(html).not.toMatch(/class="cf-vs"/);
     expect(html).not.toContain("<b>fee</b>");
   });
   it("counts conflicts in the section header, per lens", () => {

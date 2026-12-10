@@ -36,7 +36,7 @@ import { asReviewed } from "./figure.js";
 import { FIGURE_CSS, FIGURE_JS, IMPACT_CSS, INTAKE_CSS, OPTIONS_CSS, figureHtml, impactHtml, optionsHtml, problemHtml } from "./intake-view.js";
 import type { FigureLoad, Ref } from "./records.js";
 import { approvalLine, docApprovalLine } from "./approval.js";
-import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, contraPanelHtml, evidenceSourceLine, refName, signedCount, sourceName, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
+import { READ_JS, READER_CSS, READER_SCRIPT, isTeaserVisual, claimConfidence, confidenceIndex, type ConfidenceIndex, confidenceHtml, conflictStateHtml, conflictWord, contraPanelHtml, evidenceSourceLine, refName, signedCount, sourceName, unsignedIds, isTeased, readAttrs, teaserBodyId, teaserHtml } from "./reader.js";
 import { NAV_CSS, NAV_JS, NAV_SCRIPT, navNoteHtml } from "./nav-client.js";
 import { PRINT_SCRIPT, printCss } from "./print.js";
 import { FORCED_CSS } from "./forced-colors.js";
@@ -227,18 +227,18 @@ export interface RenderAssets {
   today?: string;
 }
 
-/** Two-sided card: the records a conflict sets against each other. A side the page does not draw is named, not linked. */
+/** The records a conflict sets against each other, as one line under its finding (P2, P4): Between "A" and "B", each a link to its record. A side the page does not draw is named, not linked; a hidden one is not named at all. */
 function conflictHtml(r: DocRecord, ctx: DrawCtx): string {
+  const q = (inner: string) => `\u201c${inner}\u201d`;
   const side = (id: string) => {
     const t = ctx.doc.records.find((x) => x.id === id);
     // A hidden record is absent from the output: no id, no title, whatever the parser let through.
-    if (!t || t.visibility === "hidden") return `<div class="cf-side cf-out"><span class="cf-note">Not shown</span></div>`;
-    const head = `<span class="cf-k">${TYPE_LABELS[t.type]} <span class="cf-id">${escapeHtml(t.id)}</span></span>`;
-    if (!ctx.ids.has(id)) return `<div class="cf-side cf-out" data-type="${t.type}">${head}<span class="cf-t">${escapeHtml(title(t))}</span><span class="cf-note">Not shown</span></div>`;
-    return `<div class="cf-side" data-type="${t.type}">${head}<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a></div>`;
+    if (!t || t.visibility === "hidden") return `<span class="cf-side cf-out"><span class="cf-note">a record not shown here</span></span>`;
+    if (!ctx.ids.has(id)) return `<span class="cf-side cf-out" data-type="${t.type}">${q(`<span class="cf-t">${escapeHtml(title(t))}</span>`)}<span class="cf-note">, not shown here</span></span>`;
+    return `<span class="cf-side" data-type="${t.type}">${q(`<a class="cf-t" href="#rec-${escapeHtml(id)}" data-jump="${escapeHtml(id)}">${escapeHtml(title(t))}</a>`)}</span>`;
   };
   const [a, b] = r.between as [string, string];
-  return `<div class="conflict">${side(a)}<span class="cf-vs" aria-label="versus">vs</span>${side(b)}</div>`;
+  return `<p class="conflict">Between ${side(a)} and ${side(b)}</p>`;
 }
 
 // Review state is shown to every reader: a record that is not approved carries a dashed badge and a hollow, dashed type tab (see .status in CSS).
@@ -337,7 +337,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
-    body = `${conflictHtml(r, ctx)}${conflictStateHtml(r)}<div class="body">${bodyHtml()}</div>`;
+    // The finding first, then the two sides in one line, then the author's resolution note (P2, P4). The state word is on the label.
+    body = `<div class="body">${bodyHtml()}</div>${conflictHtml(r, ctx)}${conflictStateHtml(r)}`;
   } else if (r.type === "note") {
     body = `<div class="body">${demoteHeadings(bodyHtml())}</div>`;
   } else if (r.type === "decision") {
@@ -407,7 +408,9 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // Who approved it and when, where the record says (written by set status=approved).
   const appr = approvalLine(r);
   const secTitle = ctx.doc.sections.find((x) => x.id === sec)?.title ?? sec;
-  const label = typeLabel(r, dstate === "proposed", secTitle);
+  const label0 = typeLabel(r, dstate === "proposed", secTitle);
+  // A conflict always says where it stands: "Conflict, open", or "Open" alone where the section title already says Conflict (P3).
+  const label = r.type === "conflict" ? (label0 ? `${label0}, ${conflictWord(r).toLowerCase()}` : conflictWord(r)) : label0;
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
@@ -417,7 +420,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !conf && autoTitle;
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}" data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${conf}` +
     `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
@@ -439,6 +442,9 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     const skip = new Set(([near[at - 1], near[at + 1]] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
     // A decision's meta line already says what it replaces and what replaced it: a partner in the same section gets no rail note too (P6).
     if (r.type === "decision") for (const x of decisionPartners(ctx.decisions, r)) if (x.section === r.section) skip.add(x.id);
+    // A conflict and its two sides in one section: the record's own Between line says it, no rail note on any of the three (P3). Across sections the notes stay.
+    if (r.type === "conflict") for (const id of r.between ?? []) { if (ctx.doc.records.find((x) => x.id === id)?.section === r.section) skip.add(id); }
+    for (const x of ctx.doc.records) if (x.type === "conflict" && x.section === r.section && x.between?.includes(r.id)) skip.add(x.id);
     const d = citeDrift(r);
     const rel = relationsHtml(ctx.simple ? { nodes: [], edges: [] } : graph, r.id, skip, d ? `Code changed ${d.since ? `since ${d.since}` : "since the last check"}` : undefined);
     if (rel) rail = `<div class="rail">${rel}</div>`;
@@ -799,15 +805,15 @@ p.xq-missing b{color:var(--ink);font-weight:600}
 .sec-conf{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border:1px solid var(--k-conflict);border-radius:var(--round);color:var(--k-conflict);font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap;margin-right:auto;text-decoration:none}.sec-conf:hover{text-decoration:underline}
 /* Every drop-down draws its own arrow, inset from the edge (the browser's sat against the border). */
 :root select:not([multiple]){appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
-.conflict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin:0 0 10px;border:1px solid var(--hair);border-radius:var(--r)}
-.cf-side{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:3px solid var(--k);min-width:0}
-.cf-k{font:600 var(--t2)/1.2 var(--sans);letter-spacing:0;text-transform:none;color:var(--graphite)}
-.cf-id{font-weight:500;text-transform:none;letter-spacing:0}
-.cf-t{font-weight:600;line-height:1.35;color:var(--ink);text-decoration-color:var(--hair)}
-a.cf-t:hover{text-decoration-color:var(--ink)}
-.cf-note{font:500 var(--t1)/1.3 var(--sans);color:var(--graphite)}
-.cf-vs{display:flex;align-items:center;padding:0 10px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
-@media (max-width:699px){.conflict{grid-template-columns:minmax(0,1fr)}.cf-vs{justify-content:center;padding:4px 0;border:0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}}
+/* The two sides: one 14px graphite line under the finding, each side a link. No boxes, no "vs" (P2). */
+.conflict{margin:var(--s2) 0 0;max-width:var(--measure);color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);overflow-wrap:anywhere}
+/* Inline so a long side wraps with the line; the 12px block padding keeps a 44px hit area without moving the line (a11y.ts draws .cf-t as a block for the old boxes). */
+.conflict .cf-t{display:inline;padding:12px 0;color:inherit}
+a.cf-t{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
+a.cf-t:hover{color:var(--ink);text-decoration-color:var(--ink)}
+/* An open conflict's finding hangs a 2px amber rule in the gutter, the text stays on the edge; settled ones draw none (P3). Under 700px there is no gutter: the rule sits on the edge. */
+.rec[data-type="conflict"][data-cstate="open"]>.rbody>.body{padding-left:12px;box-shadow:inset 2px 0 0 var(--k-conflict)}
+@media (min-width:700px){.rec[data-type="conflict"][data-cstate="open"]>.rbody>.body{margin-left:-14px;padding-left:14px}}
 
 /* Marks and margin queries (hooks for the ask flow): pencil until approved, then ink */
 mark{background:none;color:inherit;text-decoration:underline solid var(--blue) 2px;text-underline-offset:.22em}
