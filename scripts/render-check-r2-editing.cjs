@@ -200,6 +200,17 @@ ITEMS[6] = async ({ browser, w, h, scheme, A, R }) => {
 };
 ITEMS[6].fixture = "problem";
 
+ITEMS[7] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `7-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  await p.locator("#more-btn").click(); await p.waitForTimeout(300);
+  const menu = await p.locator("#more-pop").innerText();
+  check(`${tag} Menu uses approved, never signed off/reviewed`, /approved/.test(menu) && !/signed off|reviewed/i.test(menu));
+  await shot(p, `${tag}-author-menu`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

@@ -50,15 +50,15 @@ export function slackLink(raw: string, label = "Open the doc"): { text: string }
   return { text: `<${u.href.replace(/\|/g, "%7C").replace(/&/g, "&amp;")}|${slackText(label, 60)}>` };
 }
 
-/** The message, from the doc only. A record that is not approved is counted as not reviewed and never called approved or reviewed. */
+/** The message, from the doc only. "Approved" is the one review word: a record that is not approved is counted as not approved yet. */
 export function announceSlack(doc: Doc, link?: string): string {
   const lines: string[] = [bold(slackText(doc.title || "Untitled", TITLE_MAX))];
   if (doc.ask) lines.push(slackText(doc.ask));
   const shown = doc.records.filter((r) => r.visibility !== "hidden");
   const unreviewed = shown.filter((r) => r.status !== "approved").length;
-  const review = !shown.length ? "No records yet" : unreviewed ? `${unreviewed.toLocaleString("en-US")} of ${plural(shown.length, "record")} not reviewed yet` : `All ${plural(shown.length, "record")} reviewed`;
+  const review = !shown.length ? "No records yet" : unreviewed ? `${unreviewed.toLocaleString("en-US")} of ${plural(shown.length, "record")} not approved yet` : `All ${plural(shown.length, "record")} approved`;
   // The doc's other counts (open actions, blocked, broken), as the page's status line says them; its pending part is said above.
-  const rest = statusLineText(doc).split(", ").filter((p) => p && !/^\d+ pending$/.test(p) && p !== "All records reviewed");
+  const rest = statusLineText(doc).split(", ").filter((p) => p && !/^\d+ pending$/.test(p) && p !== "All records approved");
   const status = doc.status ? `Status: ${DOC_STATUS_LABELS[doc.status]}. ` : "";
   lines.push(slackText(`${status}${[review, ...rest].join(", ")}.`));
   const live = decisionModel(doc).items.filter((t) => t.state === "made" || t.state === "proposed");
@@ -66,7 +66,7 @@ export function announceSlack(doc: Doc, link?: string): string {
   for (const t of live) if ((t.r.decision?.date ?? "") >= (latest?.r.decision?.date ?? "")) latest = t;
   if (latest) {
     const d = latest.r.decision;
-    const who = [d?.by, d?.date ? shortDate(d.date, true) : "", latest.r.status === "approved" ? "" : "not reviewed yet"].filter(Boolean).join(", ");
+    const who = [d?.by, d?.date ? shortDate(d.date, true) : "", latest.r.status === "approved" ? "" : "not approved yet"].filter(Boolean).join(", ");
     const head = latest.state === "proposed" ? "Proposed" : "Latest decision";
     const title = decisionTitle(latest.r).replace(/[.\s]+$/, "");
     lines.push(`${head}: ${slackText(title, 140)}${who ? ` (${slackText(who, 50)})` : ""}.`);

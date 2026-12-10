@@ -5,6 +5,7 @@ import { renderDoc } from "../src/render.js";
 import { wordDiff } from "../src/word-diff.js";
 import { listUndo } from "../src/undo.js";
 import { authorScript } from "../src/author-client.js";
+import { announceSlack } from "../src/announce.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
 
@@ -162,5 +163,18 @@ describe("6. one disclosure glyph; Show less only where text was cut", () => {
   it("a jump uncaps a record only when its text is cut, and the button sits on the left edge at its own width", () => {
     expect(html).toContain('if(bd&&(bd.scrollHeight||0)>(bd.clientHeight||0)+2){rec.setAttribute("data-uncap","1")');
     expect(html).toMatch(/\.ev-more\{display:block;justify-self:start;width:fit-content;text-align:left/);
+  });
+});
+
+describe("7. 'approved' is the one review word on the author side", () => {
+  it("the share message says approved, and does not repeat the status line's 'All records approved'", () => {
+    const all = parseDoc(DOC.replace(/status=pending/g, "status=approved"), "d.md").doc;
+    const msg = announceSlack(all);
+    expect(msg).toContain("All 3 records approved");
+    expect(msg.match(/approved/gi)!.length).toBe(1);
+    expect(announceSlack(parseDoc(DOC, "d.md").doc)).toContain("3 of 3 records not approved yet");
+  });
+  it("the page script has no 'signed off' words left", () => {
+    expect(authorScript()).not.toMatch(/signed it off|signs it off/);
   });
 });

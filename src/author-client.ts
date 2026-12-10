@@ -922,7 +922,7 @@ function auDiffDraw(box,it){
   if(it.since===true)fold.append(auEl("p",{class:"au-why au-back au-since",text:"Changed since approved"}));
   const bare=it.since===true&&!it.ver;
   if(bare)fold.hidden=false;
-  else if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you signed it off. Keep signs it off again."}));
+  else if(it.restored===true)fold.append(auEl("p",{class:"au-why au-back",text:"Back as you approved it. Keep approves it again."}));
   else{
     const rec=host.closest?host.closest(".rec"):null;
     const prose=host.querySelector(":scope > .body")||host.querySelector(":scope > .pq");
