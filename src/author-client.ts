@@ -537,9 +537,15 @@ async function auVerLoad(){
 }
 // The records changed since approved that are still undecided (one put back is hidden until the next report, as a Changes row is).
 function auSinceRef(it){return {id:typeof it.ver==="string"?it.ver:""};}
+// The records this tab's author changed by hand (kept for the tab): their own edit is never theirs to review, so a record they
+// changed after it was approved is not in the "N to review" queue (it waits in the Menu's approved list like any pending record).
+const AU_MINE_KEY="${STORAGE_PREFIX}-au-mine";
+function auMine(){try{const a=JSON.parse(sessionStorage.getItem(AU_MINE_KEY)||"[]");return new Set(Array.isArray(a)?a.filter(x=>typeof x==="string"):[]);}catch(e){return new Set();}}
+function auMineAdd(id){if(typeof id!=="string"||!id)return;try{const m=auMine();m.add(id);sessionStorage.setItem(AU_MINE_KEY,JSON.stringify([...m].slice(-500)));}catch(e){}}
 function auSinceItems(){
   if(!auVer||!Array.isArray(auVer.since))return [];
-  return auVer.since.filter(it=>!auVerDone.has(auVerKey(auSinceRef(it),it)));
+  const mine=auMine();
+  return auVer.since.filter(it=>!mine.has(it.id)&&!auVerDone.has(auVerKey(auSinceRef(it),it)));
 }
 // True while there is a review queue: an agent's review, or records changed since approved.
 function auQueueOn(){return !!auVer&&(auVer.review||auSinceItems().length>0);}
@@ -1306,6 +1312,7 @@ function auProposer(o){
     if(busy)return false;busy=true;
     const j=await auPost(op,args,false);busy=false;
     if(j.ok){
+      if(args&&typeof args.id==="string")auMineAdd(args.id);
       let ex=extra||{};
       // The server kept no copy (j.undo is false): the toast must not offer an Undo that cannot work, and says so.
       if(j.undo===false&&typeof ex.quick==="string"){ex=Object.assign({},ex);ex.say=ex.quick+" It cannot be undone.";delete ex.quick;}

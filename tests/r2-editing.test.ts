@@ -4,10 +4,15 @@ import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { wordDiff } from "../src/word-diff.js";
-import { listUndo } from "../src/undo.js";
+import { listUndo, writeWithUndo } from "../src/undo.js";
+import { takeVersion, versionsReport } from "../src/versions.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { authorScript } from "../src/author-client.js";
 import { announceSlack } from "../src/announce.js";
 import { askHtml } from "../src/ask-client.js";
+import { agentScript } from "../src/agent-client.js";
 import { El } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
 
@@ -250,5 +255,31 @@ describe("11. no approval stamp on a record; the author's ... menu says it once"
     const all = DOC.replace(/status=pending/g, 'status=approved approved_by="Dana Lee" approved_on=2026-12-07');
     const html = renderDoc(parseDoc(all, "d.md").doc, { token: "t", base: "b" });
     expect(html).toContain("Approved by Dana Lee, 7 Dec 2026");
+  });
+});
+
+describe("12. 'N to review' leaves out the author's own approvals and edits", () => {
+  const js = agentScript();
+  const src = js.slice(js.indexOf("function agReviewN"), js.indexOf("// What the pill says now"));
+  const n = (auVer: unknown, items: number, queue = false, marks = 0) =>
+    (new Function("auVer", "auVerItems", "auQueueOn", "auMarkItems", src + "; return agReviewN();"))(auVer, () => new Array(items).fill({}), () => queue, () => new Array(marks).fill({})) as number;
+  it("38 changes the page itself made (Approve all) are 0 to review; 3 from outside are 3", () => {
+    expect(n({ ref: { who: "page" } }, 38)).toBe(0);
+    expect(n({ ref: { who: "outside" } }, 3)).toBe(3);
+  });
+  it("a report asked for right after the page's own write (before the watcher has seen it) says the page wrote it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "r2e-ver-"));
+    const file = join(dir, "d.md");
+    writeFileSync(file, DOC);
+    takeVersion(file, DOC, "outside");
+    const after = DOC.replace(/status=pending/g, "status=approved");
+    writeWithUndo(file, DOC, after, "sign off 3 records (in the browser)");
+    expect(versionsReport(file, after, null).ref!.who).toBe("page");
+    const outside = after + "\n";
+    writeFileSync(file, outside);
+    expect(versionsReport(file, outside, null).ref!.who).toBe("outside");
+  });
+  it("the queue (an agent's review, records changed since approved) is counted as before", () => {
+    expect(n({ ref: { who: "page" }, review: true }, 5, true, 2)).toBe(2);
   });
 });

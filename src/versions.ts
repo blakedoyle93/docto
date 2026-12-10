@@ -578,7 +578,9 @@ export function versionsReport(file: string, current: string, pendingWho: Who | 
   for (const [i, ref] of list.entries()) {
     if (ref.sha === cur) continue;
     // The edits since it are the steps into every checkpoint after it, plus what waits for the next one: "page" only when all were.
-    const steps: Who[] = [...list.slice(0, i).map((v) => v.who), ...(list[0]?.sha === cur ? [] : [pendingWho ?? "outside"])];
+    // pendingWho is null until the checkpoint watcher has seen the write (it is debounced): a report asked for right after the
+    // page's own write reads who wrote these bytes from the undo log instead of calling it someone else's.
+    const steps: Who[] = [...list.slice(0, i).map((v) => v.who), ...(list[0]?.sha === cur ? [] : [pendingWho ?? whoWrote(file, cur)])];
     const who: Who = steps.length && steps.every((x) => x === "page") ? "page" : "outside";
     const text = readVersion(file, ref.id);
     if (text === null) continue;

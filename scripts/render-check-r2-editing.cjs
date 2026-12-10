@@ -301,6 +301,30 @@ ITEMS[11] = async ({ browser, w, h, scheme, A, file, startServer }) => {
   await r.ctx.close(); rs.close();
 };
 
+ITEMS[12] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `12-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  await approveAll(p);
+  await p.waitForTimeout(2500);
+  const menuRows = async () => { await p.locator("#more-btn").click(); await p.waitForTimeout(400); const t = await p.locator("#more-pop").innerText(); return t; };
+  let t = await menuRows();
+  check(`${tag} right after Approve all the Menu has no 'to review' (${JSON.stringify(t.match(/\d+ to review/))})`, !/to review/.test(t));
+  await shot(p, `${tag}-author-menu-after-approve-all`);
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  // The author edits an approved record: it goes back to pending, and is not 'to review' either.
+  const n = p.locator('[data-record-id="n-artifact"] > .rbody > .body');
+  await n.scrollIntoViewIfNeeded(); await n.click();
+  await p.locator('[data-record-id="n-artifact"] textarea').press("End"); await p.keyboard.type(" Own edit.");
+  await p.locator("h1").first().click(); await p.waitForTimeout(900);
+  if (await p.locator('[data-record-id="n-artifact"] .au-wdiff').count()) { await p.keyboard.press("Enter"); await p.waitForTimeout(900); }
+  await p.waitForTimeout(2500);
+  t = await menuRows();
+  check(`${tag} after the author's own edit of an approved record: still no 'to review' (${JSON.stringify(t.match(/\d+ to review/))}), and it is in the approved count (${JSON.stringify(t.match(/\d+ of \d+ approved/))})`, !/to review/.test(t) && /\d+ of \d+ approved/.test(t));
+  await shot(p, `${tag}-author-menu-after-own-edit`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
