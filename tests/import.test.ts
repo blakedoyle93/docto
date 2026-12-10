@@ -71,8 +71,7 @@ describe("the messy Notion export", () => {
     expect(types.filter((t) => t === "figure")).toHaveLength(2);
     const bodies = doc.records.map((r) => r.body);
     expect(bodies.some((b) => b.startsWith("Holds are created at checkout start") && b.includes("- The timer starts on the server") && b.includes("    - The two drift apart on slow phones"))).toBe(true);
-    expect(bodies).toContain("Why we think it is the timer");
-    expect(bodies).toContain("It should read UTC.");
+    expect(doc.records.find((r) => r.label === "Why we think it is the timer")?.body).toContain("It should read UTC.");
     expect(bodies.some((b) => b.includes("Heads up: the numbers below"))).toBe(true);
     expect(bodies.some((b) => b.startsWith("| Week | Reports | Holds |"))).toBe(true);
     expect(bodies.some((b) => b.startsWith("```\nselect * from holds"))).toBe(true);

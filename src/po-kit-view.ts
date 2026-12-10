@@ -70,6 +70,18 @@ function statusParts(doc: Doc): string[] {
   return parts.length ? parts : ["All records approved"];
 }
 
+/** The import's own hidden record (import.ts SOURCE_ID) carries the day and, for a Notion export, from=notion. */
+const IMPORT_ID = "import-source";
+/** "Imported from Notion, 11 Dec 2026", then "11 statements without a source" while any claim a reader can see has no evidence and no refs. Empty for a doc that was not imported. */
+export function importParts(doc: Doc): string[] {
+  const src = doc.records.find((r) => r.id === IMPORT_ID);
+  const day = src?.extra?.imported;
+  if (!src || !day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
+  const supported = new Set(doc.records.filter((r) => r.type === "evidence" && r.for).map((r) => r.for));
+  const bare = doc.records.filter((r) => r.type === "claim" && r.visibility !== "hidden" && !supported.has(r.id) && !r.refs?.length).length;
+  return [`Imported${src.extra.from === "notion" ? " from Notion" : ""}, ${shortDate(day, true)}`, ...(bare ? [`${bare} ${bare === 1 ? "statement" : "statements"} without a source`] : [])];
+}
+
 /** "1 blocked action, 3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. */
 export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
 
@@ -77,8 +89,13 @@ export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
 export function statusLineHtml(doc: Doc, noPending = false): string {
   // The page says pending once, in its review count beside the title; this line then leaves it out (and is left out when that was all it said).
   const parts = statusParts(doc).filter((p) => !noPending || !/^\d+ pending$/.test(p));
-  if (!parts.length) return "";
-  const text = parts.map((p, i) => `<span class="sl-p">${esc(p)}${i < parts.length - 1 ? "," : ""}</span>`).join(" ");
+  // An imported doc says once where it came from and how many statements still have no source (P25), ahead of the counts, parts set apart by a middle dot.
+  const lead = importParts(doc);
+  if (!parts.length && !lead.length) return "";
+  const text = [
+    ...lead.map((p, i) => `<span class="sl-p">${esc(p)}${i < lead.length - 1 || parts.length ? " ·" : ""}</span>`),
+    ...parts.map((p, i) => `<span class="sl-p">${esc(p)}${i < parts.length - 1 ? "," : ""}</span>`),
+  ].join(" ");
   return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${text}</p></div>\n`;
 }
 
