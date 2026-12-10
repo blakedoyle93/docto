@@ -53,7 +53,14 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-nokeep{flex:1 1 100%;margin:0}
 .gd-nokeep[hidden]{display:none}
 .gd-top h2{font:700 var(--t3)/1.2 var(--sans)}
-.gd-meter{flex:1 1 260px;min-width:0;display:grid;gap:4px}
+.gd-meter{flex:1 1 200px;min-width:0;display:grid;gap:4px}
+.gd-meter>details>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;list-style:none}
+.gd-meter>details>summary::-webkit-details-marker{display:none}
+.gd-meter>details>summary::after{content:"";flex:none;width:6px;height:6px;margin:0 0 3px 10px;border:solid var(--graphite);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.gd-meter>details[open]>summary::after{transform:rotate(-135deg);margin-bottom:-3px}
+.gd-meter>details>p{max-width:60ch;color:var(--graphite)}
+.gd-top>.au-do{flex:none}
+@media (max-width:899px){.gd-top>h2{flex:1 1 100%}.gd-meter{flex:1 1 0}}
 .gd-meter progress{width:100%;height:8px;accent-color:var(--k-evidence)}
 .gd-meter b{font-weight:700}
 .gd-meter small,.gd small{font-size:var(--t1);color:var(--graphite)}
@@ -69,13 +76,12 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-sc em{font-style:normal;color:var(--ink)}
 .gd-tabs{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--ink);border-radius:var(--r);overflow:hidden}
 .gd-tabs button{min-height:44px;border:0;background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
-.gd-tabs button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
+.gd-tabs button[aria-pressed="true"]{background:var(--brand-tint);box-shadow:inset 0 -3px 0 var(--brand);color:var(--ink)}
 .gd[data-tab="q"] .gd-prev,.gd[data-tab="p"] .gd-form{display:none}
 .gd-form,.gd-prev{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start}
-.gd-kick{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
 .gd-form h3{font:400 var(--t5)/1.1 var(--serif,Georgia,serif)}
 .gd-form h3:focus{outline:none}
-.gd-form h3:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+.gd-form h3:focus-visible{outline:none}
 .gd-good{padding:12px 14px;border-left:3px solid var(--k-evidence);border-radius:var(--r);background:color-mix(in oklch,var(--k-evidence) 12%,transparent)}
 .gd-good b{display:block;margin-bottom:4px;font:700 var(--t2)/1.2 var(--sans);color:var(--k-evidence)}
 .gd-qs{display:grid;gap:12px}
@@ -87,7 +93,7 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-q[data-state="gap"] .gd-chip,.gd-q[data-state="template"] .gd-chip,.gd-q[data-state="typed"] .gd-chip,.gd-q[data-state="edited"] .gd-chip{background:var(--amber-soft);color:var(--amber)}
 .gd-q[data-state="gap"],.gd-q[data-state="template"]{border:1px dashed var(--amber);background:transparent}
 .gd-hint{color:var(--graphite)}
-.gd label{display:grid;gap:4px;font:700 var(--t1)/1.2 var(--sans);letter-spacing:.04em;color:var(--graphite)}
+.gd label{display:grid;gap:4px;font:700 var(--t1)/1.2 var(--sans);color:var(--graphite)}
 .gd input[type=text],.gd select,.gd textarea{width:100%;min-width:0;min-height:44px;padding:10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1.45 var(--sans);letter-spacing:0}
 .gd textarea{min-height:88px;resize:vertical}
 .gd textarea.gd-mono{font:400 var(--t1)/1.5 ui-monospace,Menlo,monospace}
@@ -99,8 +105,10 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-srcs li span{flex:1 1 200px;min-width:0}
 .gd-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:12px;border-top:1px solid var(--hair)}
 .gd-acts .gd-sp{flex:1 1 auto}
-.gd-prev{padding:14px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper)}
-.gd-prev>h3{font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite)}
+.gd-prev{padding:0;border:0;background:none}
+.gd-prev>h3{font:600 var(--t2)/1.3 var(--sans);color:var(--graphite)}
+.gd-src>details>summary{display:flex;align-items:center;min-height:44px;color:var(--graphite);cursor:pointer}
+.gd-src>details>p{margin:0 0 4px;color:var(--graphite)}
 .gd-prev-body{min-width:0;overflow-x:auto}
 .gd-prev-body .doc-section{margin:0;padding:0;border:0}
 .gd-prev-body .rbody{padding-left:0!important;display:block!important;max-width:65ch!important}
@@ -295,9 +303,10 @@ function gdRender(focus){
   const prog=auEl("progress",{max:String(m.total),value:String(m.done),"aria-label":"Steps with at least one record"});
   const exit=auEl("button",{type:"button",class:"au-do","data-gd":"exit",text:"Reader view"});
   exit.addEventListener("click",gdClose);
+  // The count is the disclosure: what it counts folds out under it, closed by default (P24, no standing hint text; the words stay, PLAN.md:157).
   const meter=auEl("div",{class:"gd-meter","data-gd":"meter"},prog,
-    auEl("span",{},auEl("b",{text:m.done+" of "+m.total+" steps have a record"})),
-    auEl("small",{text:"Counts steps that have at least one record written for review (pending or approved). Template text does not count, nor does anything typed and not applied. It is a count of records, not of quality: It does not say whether they are right or enough."}));
+    auEl("details",{},auEl("summary",{},auEl("b",{text:m.done+" of "+m.total+" steps have a record"})),
+    auEl("p",{},auEl("small",{text:"Counts steps that have at least one record written for review (pending or approved). Template text does not count, nor does anything typed and not applied. It is a count of records, not of quality: It does not say whether they are right or enough."}))));
   const nokeep=auEl("p",{class:"gd-nokeep au-err",role:"alert",text:"This browser could not keep your text (its storage is full or switched off). It is still in the form, but a reload or closing the tab would lose it: copy it somewhere safe before you go on."});
   nokeep.hidden=gdKept;
   fresh.append(auEl("div",{class:"gd-top"},auEl("h2",{text:"Guided steps"}),meter,exit,nokeep));
@@ -324,7 +333,7 @@ function gdRender(focus){
   // the form
   const h=auEl("h3",{tabindex:"-1",text:step.name});
   const form=auEl("div",{class:"gd-form"},
-    auEl("p",{class:"gd-kick",text:"Step "+(gdState.step+1)+" of "+GD.steps.length}),h,auEl("p",{text:step.intro}),
+    h,auEl("p",{text:step.intro}),
     auEl("div",{class:"gd-good"},auEl("b",{text:"What good looks like"}),auEl("p",{text:step.good})),
     auEl("p",{},auEl("b",{text:step.slots.length+" guiding questions"})));
   const qs=auEl("ol",{class:"gd-qs"});
@@ -344,8 +353,9 @@ function gdRender(focus){
     GD.steps.forEach((st,i)=>{
       const b=ol.children[i].querySelector("button"),have=st.slots.filter(s=>gdRec(s.id)&&!gdTpl(s)).length,gap=st.slots.filter(s=>gdIsGap(gdSlotState(s))).length;
       b.setAttribute("data-done",have===st.slots.length?"1":"0");b.setAttribute("data-gaps",gap?"1":"0");
-      const sc=b.querySelector(".gd-sc");sc.replaceChildren(have+"/"+st.slots.length);
-      if(gap)sc.append(" · ",auEl("em",{text:gap+(gap===1?" gap":" gaps")}));
+      // One count per row (P6): the gaps while any are left, else how many are written, else nothing (the filled ring says done).
+      const sc=b.querySelector(".gd-sc");
+      if(gap)sc.replaceChildren(auEl("em",{text:gap+(gap===1?" gap":" gaps")}));else sc.replaceChildren(have<st.slots.length?have+" of "+st.slots.length:"");
     });
     targets();
     gaps.replaceChildren(...step.slots.filter(s=>gdIsGap(gdSlotState(s))).map(s=>auEl("div",{class:"gd-gap","data-gap":s.id},auEl("b",{text:gdSlotState(s)==="template"?"Template text, not yet written":"Not yet researched"}),auEl("span",{text:s.q}))));
@@ -367,8 +377,12 @@ function gdRender(focus){
       else prevNote.textContent="Preview paused: "+((j.errors||[]).slice(1).join(" ")||(j.errors||[])[0]||"the edit does not apply yet")+".";
       return;
     }
-    prevNote.textContent="The "+step.name+" section as the doc draws it, with what you have typed. Nothing is written until you apply.";
-    if(j.html){prevBody.innerHTML=j.html;try{if(typeof wireFlows==="function")wireFlows(prevBody);if(typeof wireSequences==="function")wireSequences(prevBody);if(typeof wirePlayback==="function")wirePlayback(prevBody);}catch(e){}}
+    // Nothing typed and nothing in the section: one sentence, no boxes repeating the questions beside it (R2-A, P23).
+    const bare=!j.html&&!ops.length;
+    gaps.hidden=bare;
+    prevNote.textContent=bare?"Nothing to preview yet. Preview changes shows it here.":"The "+step.name+" section as the doc draws it, with what you have typed. Nothing is written until you apply.";
+    if(bare)prevBody.replaceChildren();
+    else if(j.html){prevBody.innerHTML=j.html;try{if(typeof wireFlows==="function")wireFlows(prevBody);if(typeof wireSequences==="function")wireSequences(prevBody);if(typeof wirePlayback==="function")wirePlayback(prevBody);}catch(e){}}
     else prevBody.replaceChildren(auEl("p",{class:"au-note",text:"No records in this section yet."}));
     if(!show)return;
     if(!ops.length){result.replaceChildren(auEl("p",{class:"au-note",text:"Nothing to apply: answer a question or add a source first."}));return;}
@@ -469,7 +483,7 @@ function gdRender(focus){
     sNote.textContent="Only the file's name was taken, as a path next to the doc. Nothing was read or uploaded: put the file beside the doc yourself.";
   });
   srcBox.append(auEl("h4",{text:"Sources for this step"}),
-    auEl("small",{text:"Paste text and it is saved as evidence for one of your answers (in Problem, as the customer's own words). A dropped file is not uploaded: only its name is kept, as a path next to the doc."}),
+    auEl("details",{},auEl("summary",{},auEl("small",{text:"How sources are kept"})),auEl("p",{},auEl("small",{text:"Paste text and it is saved as evidence for one of your answers (in Problem, as the customer's own words). A dropped file is not uploaded: only its name is kept, as a path next to the doc."}))),
     auEl("label",{},"Pasted text",sText),auEl("label",{},"Link or path (optional)",sLink),auEl("label",{},"Save it as",sFor),auEl("div",{},add),sNote,sList);
   form.append(srcBox);
   form.append(result);

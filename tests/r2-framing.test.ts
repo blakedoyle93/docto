@@ -80,3 +80,17 @@ describe("item 3: No source sits under the sentence at 14px", () => {
     expect(html).toMatch(/--t2:14px/);
   });
 });
+
+import { GUIDE_CSS, guideScript } from "../src/guide-client.js";
+describe("item 4: guided steps are calm", () => {
+  it("meter words behind a closed disclosure, no kicker, no uppercase, tab tint + 3px rule, no solid tab, empty preview one sentence", () => {
+    const js = guideScript();
+    const gdCss = GUIDE_CSS.split("\n").filter((l) => l.startsWith(".gd"));
+    expect(gdCss.filter((l) => /text-transform:uppercase|letter-spacing:\.0[4-9]/.test(l))).toEqual([]);
+    expect(GUIDE_CSS).toContain('.gd-tabs button[aria-pressed="true"]{background:var(--brand-tint);box-shadow:inset 0 -3px 0 var(--brand);color:var(--ink)}');
+    expect(js).not.toContain("gd-kick");
+    expect(js).toMatch(/auEl\("details",\{\},auEl\("summary",\{\},auEl\("b",\{text:m\.done\+" of "\+m\.total\+" steps have a record"\}\)\)/);
+    expect(js).toContain("Nothing to preview yet. Preview changes shows it here.");
+    expect(GUIDE_CSS).toContain(".gd-prev{padding:0;border:0;background:none}");
+  });
+});
