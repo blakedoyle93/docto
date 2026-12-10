@@ -49,3 +49,31 @@ describe("J3: one review vocabulary, the doc page's", () => {
     expect(p.snippet(p.cards()[0]!).querySelector(".k")!.textContent).toBe("Claim · to review");
   });
 });
+
+describe("J2 + J8: the hit is the obvious target; more hits in a doc are counted", () => {
+  it("title and Enter open the hit's record while a query is on, and go back to the doc top when it is cleared", async () => {
+    const root = tempDir("r2-hit");
+    put(root, "a.md", docSource({ title: "Alpha", status: "researching",
+      body: claim("c1", "Llamas graze early.") + claim("c2", "Llamas sleep late.") + claim("c3", "Llamas spit.") + claim("c4", "Nothing here.") }), "2026-12-05");
+    put(root, "b.md", docSource({ title: "Beta", status: "researching", body: claim("c1", "One llama only.") }), "2026-12-04");
+    const html = renderLibrary(collectLibrary(root, { now: NOW }));
+    expect(html).not.toContain(".card-s a{color:inherit");
+    const p = openPage(html);
+    await p.search("llamas");
+    const a = p.cards()[0]!;
+    const title = a.querySelector(".card-t")!;
+    expect(title.getAttribute("href")).toMatch(/^a\.html#r=c\d$/);
+    expect(p.snippet(a).querySelector("a")!.getAttribute("href")).toBe(title.getAttribute("href"));
+    const more = p.snippet(a).querySelector("a.more")!;
+    expect(more.textContent).toBe("and 2 more in this doc");
+    expect(more.getAttribute("href")).toBe("a.html");
+    // Beta matches "llama" only as a prefix of nothing: "llamas" is not in it, so one card.
+    expect(p.cards().length).toBe(1);
+    await p.key("Enter", p.$("lib-q"));
+    expect(p.location.href).toBe(title.getAttribute("href"));
+    await p.search("");
+    expect(title.getAttribute("href")).toBe("a.html");
+    await p.search("llama");
+    expect(p.snippet(p.cards().find((c) => c.querySelector(".card-t")!.textContent === "Beta")!).querySelector("a.more")).toBeNull();
+  });
+});

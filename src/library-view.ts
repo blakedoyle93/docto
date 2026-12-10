@@ -186,8 +186,7 @@ button.tag[aria-pressed="true"]{background:var(--brand);border-color:var(--brand
 .card-e{font:500 var(--t2)/1.5 var(--sans)}
 .card-err{border-style:dashed}
 .card-s{padding-top:8px;border-top:1px solid var(--hair);font:400 var(--t2)/1.5 var(--serif)}
-.card-s a{color:inherit;text-decoration:none}
-.card-s a:hover{text-decoration:underline;text-decoration-thickness:1px}
+.card-s .more{font:500 var(--t2)/1.5 var(--sans);white-space:nowrap}
 mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;border-radius:1px}
 .decs{border-top:1px solid var(--ink)}
 .lib-ns{margin:28px 0 4px;font:600 var(--t4)/1.2 var(--serif);color:var(--ink)}
@@ -262,6 +261,8 @@ const IX=JSON.parse($("${LIB_DATA_ID}").textContent);
 const docsList=$("lib-docs"),decsList=$("lib-decs"),live=$("lib-live"),none=$("lib-none"),noneT=$("lib-none-t"),sortSel=$("lib-sort");
 const cards=[...docsList.querySelectorAll(".card")],decs=[...decsList.querySelectorAll(".dec")];
 const snips=cards.map(c=>c.querySelector(".card-s")),heads=cards.map(c=>c.querySelector(".card-t"));
+// A card title's own address: while a search is on the title (and Enter) go to the hit, and back here when it is cleared.
+const homes=heads.map(h=>h.getAttribute("href"));
 const KIND=["Title","Decision","Claim","Text"];
 // The first sort offered is the one the page opens in: Needs attention first when a doc needs it, else Last changed.
 const SORT0=(sortSel.querySelector("option")||{value:"updated"}).value;
@@ -296,7 +297,7 @@ const SORTS={
 function quoted(){return st.q.trim()?" \\u201c"+st.q.trim().slice(0,60)+"\\u201d":"";}
 function applyDocs(){
   const hits=libSearch(IX,st.q);
-  const rank=hits?new Map(hits.map((h,i)=>[h.d,{at:i,p:h.p}])):null;
+  const rank=hits?new Map(hits.map((h,i)=>[h.d,{at:i,p:h.p,m:h.m}])):null;
   const sts=on(st.status),tgs=on(st.tags);
   let shown=0;
   cards.forEach((c,j)=>{
@@ -304,16 +305,22 @@ function applyDocs(){
     const ok=(!sts.length||sts.includes(c.dataset.status))&&(!st.attn||c.dataset.attn==="1")&&(!tgs.length||tgs.every(t=>cardTags[j].includes(t)))&&(!rank||rank.has(i));
     if(c.hidden!==!ok)c.hidden=!ok;
     const sn=snips[j];
+    const href=homes[j];
     if(ok&&rank){
-      const p=rank.get(i).p,href=heads[j].getAttribute("href");
+      const r=rank.get(i),p=r.p,to=href&&IX.pa[p]?href+"#"+IX.pa[p]:href;
+      if(href&&heads[j].getAttribute("href")!==to)heads[j].setAttribute("href",to);
       sn.replaceChildren();
       const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"to review"):"");
       const body=href?D.createElement("a"):D.createElement("span");
-      if(href)body.setAttribute("href",IX.pa[p]?href+"#"+IX.pa[p]:href);
+      if(href)body.setAttribute("href",to);
       paint(body,libSnippet(IX.pt[p],st.q,180));
       sn.append(k,body);
+      if(href&&r.m>0){const more=D.createElement("a");more.className="more";more.setAttribute("href",href);more.textContent="and "+r.m.toLocaleString("en-US")+" more in this doc";sn.append(" ",more);}
       sn.hidden=false;
-    }else if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
+    }else{
+      if(href&&heads[j].getAttribute("href")!==href)heads[j].setAttribute("href",href);
+      if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
+    }
     if(ok)shown++;
   });
   const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS[SORT0]);

@@ -25,20 +25,24 @@ function libTokens(s,max){
   return out;
 }
 function libLo(terms,t){let lo=0,hi=terms.length;while(lo<hi){const m=(lo+hi)>>1;if(terms[m]<t)lo=m+1;else hi=m;}return lo;}
-// Docs that hold every word of the query (each as the start of a word), best first: [{d,score,p}], p the passage that
-// matched best. null when the query has no word in it.
+// Docs that hold every word of the query (each as the start of a word), best first: [{d,score,p,m}], p the passage that
+// matched best, m how many other passages of the doc hold every word too. null when the query has no word in it.
 function libSearch(ix,q){
   const toks=libTokens(q,8);
   if(!toks.length)return null;
   const n=ix.n;
+  // For each passage, how many of the query's words it holds (each word counted once).
+  const held=new Uint8Array(ix.pd.length);
   let score=null,bestW=null,bestP=null;
-  for(const t of toks){
+  for(let k=0;k<toks.length;k++){
+    const t=toks[k];
     const w=new Float64Array(n),bp=new Int32Array(n).fill(-1);
     for(let i=libLo(ix.terms,t);i<ix.terms.length&&ix.terms[i].indexOf(t)===0;i++){
       const whole=ix.terms[i]===t?1.5:1;
       let p=0;
       for(const gap of ix.posts[i]){
         p+=gap;
+        if(held[p]===k)held[p]=k+1;
         const d=ix.pd[p],s=LIB_W[ix.pk[p]]*whole;
         if(s>w[d]){w[d]=s;bp[d]=p;}
       }
@@ -50,8 +54,10 @@ function libSearch(ix,q){
       if(w[d]>bestW[d]){bestW[d]=w[d];bestP[d]=bp[d];}
     }
   }
+  const all=new Int32Array(n);
+  for(let p=0;p<held.length;p++)if(held[p]===toks.length)all[ix.pd[p]]++;
   const out=[];
-  for(let d=0;d<n;d++)if(score[d]>0)out.push({d:d,score:score[d],p:bestP[d]});
+  for(let d=0;d<n;d++)if(score[d]>0)out.push({d:d,score:score[d],p:bestP[d],m:Math.max(0,all[d]-(held[bestP[d]]===toks.length?1:0))});
   out.sort((a,b)=>b.score-a.score||a.d-b.d);
   return out;
 }
@@ -112,7 +118,8 @@ export interface SearchIndex {
   perDoc: number;
 }
 
-export interface SearchHit { d: number; score: number; p: number }
+/** m: other passages of the doc that hold every word of the query, for "and N more in this doc". */
+export interface SearchHit { d: number; score: number; p: number; m: number }
 
 const fns = new Function(`${LIB_JS}\nreturn {libTokens,libSearch,libSnippet};`)() as {
   libTokens: (s: string, max?: number) => string[];
