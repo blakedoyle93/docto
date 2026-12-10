@@ -1292,6 +1292,8 @@ function auProposer(o){
   let pending=null,busy=false;
   const fail=(j)=>{
     pending=null;actions.hidden=true;
+    // A refusal the caller can say in plain words (o.refused gives the nodes, or null for the server's list).
+    if(o.refused&&j.status!==409){const v=o.refused(j);if(v){result.replaceChildren(...v);return;}}
     const ul=auEl("ul");for(const e of j.errors||[])ul.append(auEl("li",{text:e}));
     const box=auEl("div",{class:"au-err",role:"alert"},ul);
     if(j.status===409)auStale(box);
@@ -1339,6 +1341,30 @@ function auFocusBody(rec){
   rb.setAttribute("tabindex","-1");rb.style.outline="none";
   rb.focus({preventScroll:true});
 }
+// A refused delete in plain words (P22): no ids, no red box. When all that holds it is its own evidence, one action deletes
+// it with its sources: the same delete op with with-evidence, one write and one undo step, checked again by the server.
+let auDelByKey=false;
+function auDelRefused(rec,id,j,dx){
+  const errs=Array.isArray(j.errors)?j.errors.map(String):[],head=errs[0]||"";
+  const n=errs.slice(1).filter(e=>e.startsWith("  ")).length;
+  const word=auTypeWord(rec).toLowerCase();
+  const line=auEl("p",{class:"au-note"});
+  const box=auEl("div",{class:"au-refused",role:"status"},line);
+  if(head.indexOf("review item")>=0){line.textContent="This "+word+" has "+(n===1?"a comment":n+" comments")+" on it. Resolve "+(n===1?"it":"them")+" first.";return [box];}
+  if(!(head.indexOf(" link")>=0&&n>0))return null;
+  line.textContent="This "+word+" is still needed by "+(n===1?"another record.":n+" other records.");
+  (async()=>{
+    const d=await auPost("delete",{id:id,"with-evidence":"1"},true);
+    if(!d||!d.ok){line.textContent=(n===1?"Another record points":n+" other records point")+" at this "+word+". Change "+(n===1?"it":"them")+" first.";return;}
+    line.textContent="This "+word+" has "+n+(n===1?" source.":" sources.");
+    const go=auEl("button",{type:"button",class:"au-delall",text:"Delete with its sources"});
+    go.addEventListener("click",async()=>{go.disabled=true;const ok=await dx.write("delete",{id:id,"with-evidence":"1"},{quick:auTypeWord(rec)+" and its sources deleted."});if(!ok)go.disabled=false;});
+    box.append(go);
+    // From the keyboard, focus goes to the one action; after a pointer click it stays put, so no ring is drawn.
+    if(auDelByKey)go.focus({preventScroll:true});
+  })();
+  return [box];
+}
 // A record as a screen reader hears it: its type and first words ("claim: A doc is only the start"), never its id.
 function auRecName(rec,text){
   const w=[];let cur="";const t=String(text||"");
@@ -1377,7 +1403,7 @@ function auInline(rec){
   let wantFocus=false,closed=false,saving=null;
   // The preview shows the words that change, not the file: struck old words, underlined new ones.
   const px=auProposer({done:()=>({tick:id,focus:wantFocus?id:undefined,focusBody:wantFocus,quick:"Edit saved."}),view:()=>[auEl("p",{class:"au-note",text:approved&&!keep.checked?"Not saved yet. Saving takes its approval off.":"Not saved yet."}),auWordDiffNode(start,ta.value)]});
-  const dx=auProposer();
+  const dx=auProposer({refused:(j)=>auDelRefused(rec,id,j,dx)});
   px.apply.addEventListener("click",()=>{wantFocus=true;});
   const approved=rec.dataset.status==="approved",backed=(typeof GD==="object"?GD.recs:[]).some(r=>r.for===id);
   const risky=approved||backed||["problem","options","figure","impact"].includes(rec.dataset.type);
@@ -1413,7 +1439,8 @@ function auInline(rec){
     const on=menu.hidden;menu.hidden=!on;more.setAttribute("aria-expanded",String(on));
     if(on&&!(e&&e.detail>0))del.focus();
   });
-  del.addEventListener("click",async()=>{
+  del.addEventListener("click",async(e)=>{
+    auDelByKey=!(e&&e.detail>0);
     menuShut(false);
     del.disabled=true;
     const ok=await dx.write("delete",{id},{quick:auTypeWord(rec)+" deleted."});
@@ -1747,13 +1774,15 @@ async function auRefresh(j,o,n){
     if(nr&&anchor){const d=nr.getBoundingClientRect().top-anchor.top;if(Math.abs(d)>1)scrollBy(0,d);}
     else if(Math.abs(scrollY-y)>1)scrollTo(0,y);
   };
-  let target=null;
+  let target=null,near=false;
   if(o.focus){
     target=recOf(o.focus);
     if(target&&target.closest("[hidden]")&&typeof flashRecord==="function"){flashRecord(o.focus,null);target=null;}
   }else if(o.focusSel){target=document.querySelector(o.focusSel);}
   else if(actRec&&act&&!act.isConnected){
     target=recOf(actRec.dataset.recordId)||recOf(lost[0])||recOf(lost[1]);
+    // The record that had focus is gone (deleted): its neighbour takes it on its body, so no header row or ring is drawn.
+    near=!!target&&target.dataset.recordId!==actRec.dataset.recordId;
     if(target&&target.classList.contains("rec")&&target.dataset.recordId!==actRec.dataset.recordId)auSay("The record you were on changed, so focus moved to a neighbouring one.");
   }
   else if(act&&act!==document.body&&!act.isConnected){target=main;}
@@ -1763,9 +1792,9 @@ async function auRefresh(j,o,n){
       for(let d=target.parentElement?target.parentElement.closest("details.fold,details.rec"):null;d;d=d.parentElement?d.parentElement.closest("details.fold,details.rec"):null)d.open=true;
       const sm=target.querySelector(":scope > summary");
       // After an edit saved from the keyboard focus returns to the record's body: the summary would draw its header row and move the text.
-      if(o.focusBody)auFocusBody(target);
+      if(o.focusBody||near)auFocusBody(target);
       else if(sm)sm.focus({preventScroll:true});
-      if((o.focusBody||sm)&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
+      if((o.focusBody||near||sm)&&typeof target.scrollIntoView==="function")target.scrollIntoView({block:"nearest"});
     }else{
       if(target===main)main.setAttribute("tabindex","-1");
       target.focus({preventScroll:true});

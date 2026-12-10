@@ -397,6 +397,32 @@ ITEMS[14] = async ({ browser, w, h, scheme, A, R, file, rfile }) => {
   }
 };
 
+ITEMS[15] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `15-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  const rec = p.locator('[data-record-id="c-scattered"]');
+  const body = rec.locator(":scope > .rbody > .body");
+  await body.scrollIntoViewIfNeeded(); await body.click(); await p.waitForTimeout(200);
+  await rec.locator(".au-more").click(); await p.waitForTimeout(150);
+  await rec.locator(".au-menu button").last().click(); await p.waitForTimeout(1200);
+  const said = rec.locator(".au-refused");
+  const t = (await said.innerText()).replace(/\s+/g, " ").trim();
+  check(`${tag} refusal in plain words ${JSON.stringify(t)}`, t === "This claim has 1 source. Delete with its sources" && (await rec.locator(".au-err").count()) === 0 && !/e-scattered/.test(t));
+  const red = await said.evaluate((e) => { const c = getComputedStyle(e); return c.backgroundColor + "|" + c.borderTopWidth; });
+  check(`${tag} no red box (${red})`, /rgba\(0, 0, 0, 0\)|transparent/.test(red) && red.endsWith("|0px"));
+  await shot(p, `${tag}-author-delete-refused`);
+  await said.locator("button.au-delall").click(); await p.waitForTimeout(1500);
+  check(`${tag} the claim and its source are gone`, (await p.locator('[data-record-id="c-scattered"], [data-record-id="e-scattered"]').count()) === 0);
+  const toast = (await p.locator(".au-undo").innerText()).replace(/\s+/g, " ").trim();
+  check(`${tag} one toast with Undo ${JSON.stringify(toast)}`, /^Claim and its sources deleted\. Undo$/.test(toast));
+  await shot(p, `${tag}-author-deleted-with-sources`);
+  await p.locator('.au-undo [data-au="undo"]').click(); await p.waitForTimeout(1500);
+  check(`${tag} one Undo brings both back`, (await p.locator('[data-record-id="c-scattered"]').count()) === 1 && (await p.locator('[data-record-id="e-scattered"]').count()) === 1);
+  await shot(p, `${tag}-author-undone`);
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

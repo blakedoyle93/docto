@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { wordDiff } from "../src/word-diff.js";
+import { runOp } from "../src/edit.js";
 import { listUndo, writeWithUndo } from "../src/undo.js";
 import { takeVersion, versionsReport } from "../src/versions.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -309,5 +310,36 @@ describe("14. a resolved thread folds to one line: 'Resolved by NAME, DAY'", () 
     const css = ASK_CSS;
     expect(css).toContain('.query[data-state="resolved"][data-open="0"] .q-tg>:not(.q-tick,.q-res){display:none}');
     expect(css).toContain('.query[data-state="resolved"][data-open="1"] .q-res{display:none}');
+  });
+});
+
+describe("15. a refused delete in plain words, with one action: Delete with its sources", () => {
+  it("edit.ts: with-evidence deletes the record and its evidence in one write; refused when anything else points at either", () => {
+    const one = runOp(DOC, "d.md", "delete", { id: "c-ev", "with-evidence": "1" });
+    expect(one.ok).toBe(true);
+    const left = parseDoc((one as { source: string }).source, "d.md").doc.records.map((r) => r.id);
+    expect(left).toEqual(["c-plain"]);
+    expect(runOp(DOC, "d.md", "delete", { id: "c-ev" }).ok).toBe(false);
+    const linked = DOC.replace("A seat hold lasts ten minutes.", "A seat hold lasts ten minutes, see [this](#c-ev).");
+    expect(runOp(linked, "d.md", "delete", { id: "c-ev", "with-evidence": "1" }).ok).toBe(false);
+    const evLinked = DOC.replace("A seat hold lasts ten minutes.", "A seat hold lasts ten minutes, see [bench](#e1).");
+    expect(runOp(evLinked, "d.md", "delete", { id: "c-ev", "with-evidence": "1" }).ok).toBe(false);
+    const att = runOp(DOC, "d.md", "delete", { id: "c-ev", "with-evidence": "1" }, { attached: (id: string) => (id === "e1" ? ["comment r1"] : []) });
+    expect(att.ok).toBe(false);
+  });
+  it("the page says 'This claim has 1 source.' (no ids, no red box), and its one button deletes both in one write", async () => {
+    const { s, p } = await open();
+    const a = await edit(p, "c-ev");
+    await p.press(a.box.querySelector(".au-menu button")!, "click");
+    const said = a.box.querySelector(".au-refused")!;
+    expect(a.box.querySelector(".au-err")).toBeNull();
+    expect(said.querySelector(".au-note")!.textContent).toBe("This claim has 1 source.");
+    expect(said.textContent).not.toContain("e1");
+    const go = said.querySelector("button.au-delall")!;
+    expect(go.textContent).toBe("Delete with its sources");
+    await p.press(go, "click");
+    expect(s.doc().records.map((r) => r.id)).toEqual(["c-plain"]);
+    expect(listUndo(s.file).length).toBe(1);
+    expect(edits(p).filter((x) => !x.body.dry).map((x) => [x.body.op, x.body.args])).toEqual([["delete", { id: "c-ev" }], ["delete", { id: "c-ev", "with-evidence": "1" }]]);
   });
 });

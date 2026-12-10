@@ -1903,20 +1903,27 @@ export function previewDiff(before: string, after: string): string {
   return out.join("\n");
 }
 
-export function deleteRecord(src: string, file: string, o: { id: string; /** Review items anchored to the record (comments, research jobs), read by the caller. */ attached?: string[] }): EditResult {
+export function deleteRecord(src: string, file: string, o: { id: string; /** Review items anchored to the record (comments, research jobs), read by the caller. */ attached?: string[]; /** Also delete the evidence written for it, in the same write (one undo step), when nothing else points at the record or at that evidence. */ withEvidence?: boolean; /** Review items anchored to another record (the evidence going with it). */ attachedTo?: (id: string) => string[] }): EditResult {
   const loaded = load(src, file);
   if (loaded.errors.length) return fail("fix these first:", ...loaded.errors);
   const { doc } = loaded;
   const rec = doc.records.find((r) => r.id === o.id);
   if (!rec) return fail(doc.sections.some((x) => x.id === o.id) ? `no record "${o.id}". ${o.id} is a section: to remove it, ${CMD} delete-section ${file} ${o.id}` : `no record "${o.id}"`);
   const deps: string[] = [];
+  const evidence: typeof doc.records = [];
+  let onlyEvidence = true;
   for (const r of doc.records) {
     if (r.id === o.id) continue;
     const kinds = [...new Set(targets(r).filter(([, to]) => to === o.id).map(([k]) => k))];
     if (!kinds.length) continue;
     const words = kinds.map((k) => (k === "link" && r.type === "options" ? "an option row opens it" : LINK_WORDS[k] ?? k));
     deps.push(`  ${r.id} (${words.join(", ")})`);
+    if (r.type === "evidence" && kinds.length === 1 && kinds[0] === "evidence") evidence.push(r);
+    else onlyEvidence = false;
   }
+  // With its sources: the evidence for it goes in the same write, but only when that is all that points at it, and nothing
+  // points at the evidence either. Everything is checked again here against the file as it is now.
+  if (o.withEvidence && deps.length && onlyEvidence) return deleteWithEvidence(src, file, doc, rec, evidence, o);
   if (deps.length) return fail(`cannot delete ${o.id}: ${deps.length} record${deps.length === 1 ? " links" : "s link"} to it. Delete or repoint ${deps.length === 1 ? "it" : "them"} first:`, ...deps);
   const att = o.attached ?? [];
   if (att.length) return fail(`cannot delete ${o.id}: ${att.length} review item${att.length === 1 ? " is" : "s are"} attached to it. Resolve or remove ${att.length === 1 ? "it" : "them"} first:`, ...att.map((a) => `  ${a}`));
@@ -1931,6 +1938,32 @@ export function deleteRecord(src: string, file: string, o: { id: string; /** Rev
   const check = load(next, file);
   if (check.errors.length) return fail("the delete would break the doc, nothing written:", ...check.errors);
   if (check.doc.records.length !== doc.records.length - 1 || check.doc.records.some((r) => r.id === o.id)) return fail("the delete would remove more than one record, nothing written");
+  return syncSuperseded(src, { ok: true, source: next, id: o.id, at: rec.line }, file);
+}
+
+function deleteWithEvidence(src: string, file: string, doc: ReturnType<typeof load>["doc"], rec: ReturnType<typeof load>["doc"]["records"][number], evidence: ReturnType<typeof load>["doc"]["records"], o: { id: string; attached?: string[]; attachedTo?: (id: string) => string[] }): EditResult {
+  const going = new Set([rec.id, ...evidence.map((e) => e.id)]);
+  for (const r of doc.records) {
+    if (going.has(r.id)) continue;
+    const hit = targets(r).find(([, to]) => to !== rec.id && going.has(to));
+    if (hit) return fail(`cannot delete ${o.id} with its evidence: ${r.id} links to ${hit[1]}`);
+  }
+  const att = [...(o.attached ?? []), ...evidence.flatMap((e) => o.attachedTo?.(e.id) ?? [])];
+  if (att.length) return fail(`cannot delete ${o.id}: ${att.length} review item${att.length === 1 ? " is" : "s are"} attached to it or its evidence. Resolve or remove ${att.length === 1 ? "it" : "them"} first:`, ...att.map((a) => `  ${a}`));
+  const nl = eol(src);
+  let lines = src.split(/\r?\n/);
+  // Bottom first, so the lines of the blocks still to cut do not move.
+  for (const r of [rec, ...evidence].sort((a, b) => b.line - a.line)) {
+    let from = r.line - 1;
+    let to = r.endLine;
+    if ((lines[to] ?? "") === "" && to < lines.length - 1) to++;
+    else if (from > 0 && lines[from - 1] === "") from--;
+    lines = [...lines.slice(0, from), ...lines.slice(to)];
+  }
+  const next = lines.join(nl);
+  const check = load(next, file);
+  if (check.errors.length) return fail("the delete would break the doc, nothing written:", ...check.errors);
+  if (check.doc.records.length !== doc.records.length - going.size || check.doc.records.some((r) => going.has(r.id))) return fail("the delete would remove other records too, nothing written");
   return syncSuperseded(src, { ok: true, source: next, id: o.id, at: rec.line }, file);
 }
 
@@ -2251,7 +2284,7 @@ export function runOp(src: string, file: string, op: string, args: unknown, ctx:
     case "set":
       return setAttr(src, file, { id: a.id as string, key: a.key as string, value: a.value as string, ...(flag(a.raw) ? { raw: true } : {}), ...(flag(a["keep-status"]) ? { keepStatus: true } : {}), ...(a.key === "status" && ctx.approval ? { approval: ctx.approval } : {}), ...(a.key === "status" && ctx.includeTemplates ? { includeTemplates: true } : {}), ...(a.key === "status" && ctx.approval && ctx.figures ? { figures: ctx.figures } : {}) });
     case "delete":
-      return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string) } : {}) });
+      return deleteRecord(src, file, { id: a.id as string, ...(ctx.attached ? { attached: ctx.attached(a.id as string), attachedTo: ctx.attached } : {}), ...(flag(a["with-evidence"]) ? { withEvidence: true } : {}) });
   }
 }
 

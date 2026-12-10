@@ -39,6 +39,13 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 /* The "..." menu: a quiet popover (hairline, shadow), its one destructive row in red words that say what goes ("Delete claim"), no underline or fill at rest; hover is a faint red tint, keyboard focus the page's 2px pink ring. */
 .au-inline .au-menu{position:absolute;top:30px;right:-6px;z-index:3;display:grid;min-width:160px;padding:var(--s1) 0;background:var(--paper);border:1px solid var(--hair);border-radius:var(--r);box-shadow:var(--shadow)}
 .au-inline .au-menu[hidden]{display:none}
+.au-inline .au-refused{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);margin:var(--s2) 0 0}
+@media (max-width:699px){.au-inline .au-refused{flex-direction:column;align-items:flex-start}}
+.au-inline .au-refused .au-note{margin:0;color:var(--ink);font:500 var(--t2)/1.5 var(--sans)}
+.au-inline .au-refused .au-delall{min-height:44px;padding:0 var(--s3);border:1px solid var(--hair);border-radius:var(--r);background:var(--paper);color:var(--red);font:600 var(--t2)/1 var(--sans);cursor:pointer}
+.au-inline .au-refused .au-delall:hover{background:color-mix(in oklch,var(--red) 9%,var(--paper))}
+.au-inline .au-refused .au-delall:focus{outline:none}
+.au-inline .au-refused .au-delall:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .au-inline .au-menu .au-appr{margin:0;padding:var(--s2) var(--s4);color:var(--graphite);font:500 var(--t1)/1.4 var(--sans);border-bottom:1px solid var(--hair)}
 .au-inline .au-menu button{min-height:44px;padding:0 var(--s4);border:0;border-radius:0;background:none;color:var(--red);text-align:left;text-decoration:none;font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .au-inline .au-menu button:hover{background:color-mix(in oklch,var(--red) 9%,var(--paper))}
