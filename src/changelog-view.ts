@@ -43,7 +43,7 @@ export function changelogHtml(log: Changelog | undefined, exists: (id: string) =
 }
 
 export const CHANGELOG_CSS = `
-.chgl{display:none;align-items:center;min-height:22px;padding:2px 8px;border:1px dashed var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.chgl{display:none;align-items:center;min-height:22px;padding:2px 8px;border:1px dashed var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap}
 .chgl[data-d]{display:inline-flex}
 body[data-chg-n] .chgl{display:none}
 .chlog{margin:0;padding:0 var(--edge) 64px;max-width:calc(var(--comp) + 2*var(--edge))}
@@ -59,7 +59,7 @@ body[data-chg-n] .chgl{display:none}
 .chlog-s{min-width:0;overflow-wrap:anywhere}
 .chlog-r{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:0 16px;font:400 var(--t2)/1.5 var(--sans)}
 .chlog-r a{display:inline-flex;align-items:center;min-height:32px;color:var(--blue)}
-.chlog-k{font:700 11px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--graphite)}
+.chlog-k{font:600 var(--t2)/1 var(--sans);color:var(--graphite)}
 .chlog-none,.chlog-more,.chlog-cut{margin:4px 0 0;font:400 var(--t2)/1.45 var(--sans);color:var(--graphite)}
 @media print{.chlog,.chgl,body[data-chg-n] .chgl{display:none!important}}`;
 

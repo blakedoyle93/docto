@@ -148,11 +148,10 @@ export const ASK_CSS = `
 mark[data-ask]{cursor:pointer}
 .query{margin:10px 0 6px 24px;scroll-margin-top:40px;font-family:var(--sans)}
 .query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
-.query header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font:700 var(--t1)/1.4 var(--sans);text-transform:uppercase;letter-spacing:.08em}
+.query header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font:500 var(--t1)/1.4 var(--sans)}
 .query .key{margin-left:0}
 .q-meta{display:inline-flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font:500 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0;color:var(--graphite)}
 .q-meta .q-by{font-weight:700;color:var(--ink)}
-.query header{text-transform:none;letter-spacing:0;font-weight:500}
 .query header .q-meta{flex-basis:auto}
 .q-tick{color:var(--ink);font-weight:700}
 .query[data-state="discarded"]{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:4px;color:var(--graphite)}
@@ -173,7 +172,7 @@ mark[data-ask]{cursor:pointer}
 .query .qnote{color:var(--graphite)}
 .query .qerr{color:var(--red)}
 /* A suggested change on a card: words in the page's diff colours, plus underline and strike so colour is never the only cue. */
-.query .sg-cap{font:700 var(--t1)/1.4 var(--sans);letter-spacing:.04em;text-transform:uppercase;color:var(--graphite)}
+.query .sg-cap{font:600 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 /* The headline states the change in words (Replace "x" with "y"); the word diff sits under it. */
 .query .sg-head{font:700 var(--t2)/1.4 var(--sans);color:var(--ink);overflow-wrap:anywhere}
 /* Text changed, on a card's one line and on a list row: words in a tag, never colour alone. A quote that is gone is struck. */

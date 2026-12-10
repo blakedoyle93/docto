@@ -448,11 +448,11 @@ export const READER_CSS = `
 .cx-go:hover{border-color:var(--ink)}
 .cx-side{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 10px;border-top:3px solid var(--k,var(--graphite))}
 .cx-t{font:600 var(--t2)/1.35 var(--serif);font-size:15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.cx-vs{display:flex;align-items:center;padding:0 8px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:700 var(--t1)/1 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.cx-vs{display:flex;align-items:center;padding:0 8px;border-left:1px solid var(--hair);border-right:1px solid var(--hair);color:var(--k-conflict);font:600 var(--t2)/1 var(--sans)}
 .cx-text{margin:8px 0 0;font:500 var(--t2)/1.45 var(--sans)}
 .cx-foot,.rbody .cx-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:6px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .rbody .cx-foot{margin:var(--s2) 0 0;font-family:var(--serif)}
-.cx-chip{display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:700 11px/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.cx-chip{display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--graphite);border-radius:var(--round);color:var(--graphite);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap}
 .cx-open{border-color:var(--k-conflict);color:var(--k-conflict)}
 .cx-explained{border-color:var(--ink);color:var(--ink)}
 .cx-resolved{border-color:var(--k-evidence);color:var(--k-evidence)}
@@ -463,7 +463,7 @@ export const READER_CSS = `
 }
 @media print{.contra,.contra-btn,.ev-more,.ev-chip,.sec-more[aria-expanded="true"]{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
 .evidence[data-chip]{display:block!important}
-.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none}
+.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .sec-more::before,.sec-more::after{content:none}}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
@@ -472,17 +472,17 @@ export const READER_CSS = `
 .conf-n{position:absolute;inset:0;display:grid;place-items:center;font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
 .conf[data-level="0"] .conf-n{color:var(--graphite)}
 .conf-set .ring-t{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:3 2.6}
-.conf-l{order:1;color:var(--graphite);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.conf-l{order:1;color:var(--graphite);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap}
 .conf-set+.conf-l{color:var(--ink)}
 @media (min-width:1000px){.rec>summary>.conf{grid-column:3;grid-row:1;justify-self:start;margin:1px 0 0}
 .rec>summary>.conf-l{grid-column:3;grid-row:1;justify-self:start;margin:9px 0 0 38px}}
 @media print{.conf{print-color-adjust:exact}}
 .ev-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:var(--s2) 0 0;max-width:62ch;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans)}
-.ev-src-k{flex:none;color:var(--graphite);font:700 var(--t1)/1.45 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+.ev-src-k{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans)}
 .ev-src-l{color:var(--blue);min-width:0;overflow-wrap:anywhere}
 .ev-src-p{min-width:0;font:500 13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-style:normal}
 .ev-src-t{min-width:0;overflow-wrap:anywhere}
-.ev-src-flag{padding:1px 6px;border:1px dashed var(--amber);border-radius:3px;color:var(--ink);font:700 var(--t1)/1.5 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.ev-src-flag{padding:1px 6px;border:1px dashed var(--amber);border-radius:3px;color:var(--ink);font:600 var(--t2)/1.5 var(--sans);white-space:nowrap}
 .ev-src-none{color:var(--graphite);font-style:italic}
 .tz{display:none}
 .rec[data-tzc]>.rbody>.tz{display:block;margin:0}
@@ -494,7 +494,7 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
-.sec-more{position:relative;display:inline-flex;width:fit-content;justify-self:start;align-self:flex-start;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+.sec-more{position:relative;display:inline-flex;width:fit-content;justify-self:start;align-self:flex-start;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap;cursor:pointer}
 .sec-more::before{content:"+";font-size:var(--t2);line-height:1}
 .sec-more[aria-expanded="true"]::before{content:"\\2212"}
 .sec-more::after{content:"";position:absolute;inset:-7px 0}
