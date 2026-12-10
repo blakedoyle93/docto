@@ -100,3 +100,36 @@ describe("item 2: no empty trail", () => {
     expect(reader("", TRAIL).querySelector("#trail h2")).not.toBeNull();
   });
 });
+
+describe("item 3: the decision record puts the statement first", () => {
+  const root = author(SHARED, TRAIL);
+  const rec = (id: string) => root.querySelector(`#rec-${id}`)!;
+  it("the statement comes before one meta line, and the line keeps Replaced by / Replaces", () => {
+    const rbody = rec("d-a").querySelector(".rbody")!;
+    const kids = rbody.children.map((c) => c.getAttribute("class") ?? "");
+    expect(kids.indexOf("body")).toBeLessThan(kids.indexOf("dec-meta"));
+    expect(rec("d-a").querySelectorAll(".dec-meta .tr-meta")).toHaveLength(1);
+    const a = text(rec("d-a").querySelector(".dec-meta"));
+    expect(a).toContain("3 Dec 2026");
+    expect(a).toContain("Mara Okafor");
+    expect(a).not.toContain("decided");
+    expect(a).toContain("Superseded");
+    expect(a).toMatch(/Replaced by “Hold for fifteen minutes/);
+    expect(text(rec("d-b").querySelector(".dec-meta"))).toMatch(/Replaces “Hold for ten minutes/);
+  });
+  it("a superseded strike is graphite, never red, in all three places", () => {
+    const html = renderDoc(parse(SHARED, TRAIL), { token: "t", base: "b" });
+    expect(html).toMatch(/\.rec\[data-dstate="superseded"\]>\.rbody>\.body\{[^}]*text-decoration-color:var\(--graphite\)/);
+    expect(html).toMatch(/\.why-i\[data-state="superseded"\] h3\{[^}]*text-decoration-color:var\(--graphite\)/);
+    expect(html).toMatch(/\.tr-t s\{[^}]*text-decoration-color:var\(--graphite\)/);
+    expect(html).not.toMatch(/superseded[^{]*\{[^}]*text-decoration-color:var\(--red\)/);
+  });
+  it("no rail note for a same-section partner; a cross-section partner keeps it", () => {
+    for (const id of ["d-a", "d-b"]) expect(rec(id).querySelector(`.rail a[data-jump="${id === "d-a" ? "d-b" : "d-a"}"]`)).toBeNull();
+    const cross = author("", [
+      `:::decision{id=d-y section=s date=2026-12-03 source=meeting status=approved}\nOld plan.\n:::`,
+      `:::decision{id=d-x section=t date=2026-12-05 source=meeting supersedes=d-y status=approved}\nNew plan.\n:::`,
+    ].join("\n\n"));
+    expect(cross.querySelector('#rec-d-x .rail a[data-jump="d-y"]')).not.toBeNull();
+  });
+});

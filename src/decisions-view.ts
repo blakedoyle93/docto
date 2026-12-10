@@ -228,18 +228,33 @@ export function changedChip(m: DecisionModel, id: string): string {
   return `<a class="chg" href="#trail:${esc(c.by)}" data-goto="trail:${esc(c.by)}" title="A later decision changed this. Open it on the trail.">Changed ${shortDate(c.date)}</a>`;
 }
 
-/** Meta row at the top of a decision record: date, who, source, state, and what replaced it. */
+/** What a decision record says it replaces, or is replaced by, as one item of its meta line. */
+function relItem(t: TrailItem): string {
+  const q = (x: DocRecord) => `\u201c${decLink(x, esc(decisionTitle(x)), "trail")}\u201d`;
+  const was = t.replaces
+    ? `<span class="dec-rel${t.replacing ? "" : " tr-would"}">${t.replacing ? "Replaces" : t.r.status !== "approved" && t.state !== "proposed" && t.state !== "rejected" ? "Would replace, once approved," : "Would replace"} ${q(t.replaces)}</span>`
+    : "";
+  const by = t.replacedBy ? `<span class="dec-rel">Replaced by ${q(t.replacedBy)}</span>` : "";
+  return `${was}${by}`;
+}
+
+/** The meta line under a decision record's statement (P2, P4): date, who, source, state, and what it replaces or what replaced it. One line of words, a dot between items. */
 export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
   const t = m.items.find((x) => x.r === r);
   if (!t) return "";
   const d = r.decision;
   const date = d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : "";
-  const moved = t.replacedBy ? `<p class="tr-was">Replaced by ${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "trail")}</p>` : "";
   // A proposed decision's record already carries its "Proposed" chip: the state is drawn there, once.
   const state = t.state === "proposed" ? "" : stateChip(t.state);
-  if (!date && !d?.by && !d?.source && !state && !t.replaces && !moved) return "";
-  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces) return "";
-  return `<div class="dec-meta">${moved}${replacesLine(t, "trail")}<p class="tr-meta">${date}${who(t, true)}${sourceChip(r)}${state}</p></div>`;
+  if (!date && !d?.by && !d?.source && !state && !t.replaces && !t.replacedBy) return "";
+  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces && !t.replacedBy) return "";
+  return `<div class="dec-meta"><p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}${relItem(t)}</p></div>`;
+}
+
+/** The decisions a record's own meta line already names (what it replaces, what replaced it): the rail does not say them again. */
+export function decisionPartners(m: DecisionModel, r: DocRecord): DocRecord[] {
+  const t = m.items.find((x) => x.r === r);
+  return t ? [t.replaces, t.replacedBy].filter((x): x is DocRecord => !!x) : [];
 }
 
 export const TRAIL_CSS = `
@@ -288,7 +303,7 @@ main.has-trail{padding-bottom:40px}
 .tr-base .tr-t{font:600 var(--t2)/1.5 var(--sans);color:var(--graphite)}
 .tr-base .tr-meta{margin-top:0}
 .tr-t{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;margin:0;font:600 var(--t3)/1.4 var(--serif)}
-.tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--red);text-decoration-thickness:1.5px}
+.tr-t s{color:var(--graphite);font-weight:400;text-decoration-color:var(--graphite);text-decoration-thickness:1.5px}
 .tr-t a{color:var(--ink)}
 .tr-t-a{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
 .tr-t-a:hover{text-decoration-color:var(--ink)}
@@ -339,9 +354,15 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .tr.flash .tr-b,.why-i.flash{background:var(--blue-tint);transition:background-color .6s}
 .chg{position:relative;display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border:1px solid var(--ink);border-radius:var(--round);color:var(--ink);font:700 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;white-space:nowrap}
 .chg:hover{background:var(--hair-soft)}
-.dec-meta{margin:0 0 8px}
-.dec-meta .tr-meta{margin-top:0}
-.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px;color:var(--graphite)}
+/* Under the statement: one 14px graphite line, a dot before each item, clipped on the left so a dot never starts a line. A long replaces item wraps on its own. */
+.dec-meta{margin:6px 0 0}
+.dec-meta .tr-meta{gap:2px 18px;margin:-9px -4px;padding:9px 4px;overflow:clip;font-family:var(--serif)}
+.dec-meta .tr-meta>*{position:relative}
+.dec-meta .tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
+.dec-meta .tr-meta>time{font-weight:500}
+.dec-rel{min-width:0;overflow-wrap:anywhere}
+.dec-rel a{color:inherit}
+.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
 .why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:60px}
@@ -354,7 +375,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .why-i .body>:first-child{margin-top:0}
 .why-i .body p{margin:.6em 0 0}
 .why-i[data-state="superseded"] .body,.why-i[data-state="rejected"] .body{color:var(--graphite)}
-.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:1px}
+.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}
 .why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
 .why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t1);letter-spacing:.06em;text-transform:uppercase}
 .why-ev-k{font-weight:700}
@@ -377,6 +398,9 @@ body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #d
 .tr-meta a.src-chip{text-decoration:underline;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
 .tr-meta a.src-chip:hover{color:var(--ink)}
 .tr-who{gap:0}
+/* On the record the 2px pink rule already marks decided: the state word takes the plain separator dot, not the pink one. */
+.dec-meta .tr-meta>.dstate::before{content:"\\00b7" / "";position:absolute;left:-12px;width:auto;height:auto;margin:0;border:0;border-radius:0;background:none;color:var(--graphite)}
+.dec-meta .tr-meta>.dstate:first-child::before{content:none}
 `;
 
 /** Page script. Uses main, findRec, flashRecord, say and reducedMotion from the scripts before it. */

@@ -63,7 +63,8 @@ describe("markup: the grid tokens and what moved out of the record", () => {
   it("a decision row has no outlined pill and no initials avatar", () => {
     const rec = /<details class="rec[^"]*" id="rec-d-verbal"[\s\S]*?<\/details>/.exec(html)![0];
     expect(rec).not.toMatch(/class="av"/);
-        expect(rec).toMatch(/Mara Okafor decided/);
+    // r1 item 3: the record meta gives the name alone; its state word says the rest.
+    expect(rec).toMatch(/<span class="tr-who">Mara Okafor<\/span>/);
     expect(rec).toMatch(/Verbal/);
   });
   it("a chart says its title once: the caption is not drawn again under the figure", () => {

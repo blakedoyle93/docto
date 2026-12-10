@@ -163,10 +163,11 @@ describe("chips on records", () => {
   });
   it("marks the superseded record and shows a meta row with who, when and where", () => {
     expect(eng).toMatch(/id="rec-d-a"[^>]*data-dstate="superseded"/);
-    const rec = /id="rec-d-a"[\s\S]*?<div class="body">/.exec(eng)![0];
-    expect(rec).toMatch(/<p class="tr-was">Replaced by <a href="#trail:d-b"/);
+    // r1 item 3: the statement first, then one meta line under it; the name alone, no verb.
+    const rec = /id="rec-d-a"[\s\S]*?<\/div><\/div>/.exec(eng)![0];
+    expect(rec).toMatch(/<span class="dec-rel">Replaced by \u201c<a href="#trail:d-b"/);
     expect(rec).toContain('<time datetime="2026-12-03">3 Dec 2026</time>');
-    expect(rec).toContain("Mara Okafor decided");
+    expect(rec).toContain('<span class="tr-who">Mara Okafor</span>');
     expect(eng).toMatch(/id="rec-d-b"[^>]*data-dstate="made"/);
   });
   it("nests a decision's evidence under it", () => {

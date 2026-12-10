@@ -5,7 +5,7 @@ import { REVIEW_LABELS, linkName, plainInline, recordTitle as title, type Doc, t
 import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
@@ -341,7 +341,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "note") {
     body = `<div class="body">${demoteHeadings(bodyHtml())}</div>`;
   } else if (r.type === "decision") {
-    body = `${decisionMetaHtml(ctx.decisions, r)}<div class="body">${bodyHtml()}</div>`;
+    // The statement first, then one meta line under it (P2, P4).
+    body = `<div class="body">${bodyHtml()}</div>${decisionMetaHtml(ctx.decisions, r)}`;
   } else if (r.type === "action" || r.type === "assumption" || r.type === "requirement") {
     body = `${kitMetaHtml(r)}<div class="body">${bodyHtml()}</div>`;
   } else {
@@ -436,6 +437,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     const near = ctx.doc.records.filter((x) => x.section === r.section && x.visibility !== "hidden" && !ctx.childIds.has(x.id));
     const at = near.indexOf(r);
     const skip = new Set(([near[at - 1], near[at + 1]] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
+    // A decision's meta line already says what it replaces and what replaced it: a partner in the same section gets no rail note too (P6).
+    if (r.type === "decision") for (const x of decisionPartners(ctx.decisions, r)) if (x.section === r.section) skip.add(x.id);
     const d = citeDrift(r);
     const rel = relationsHtml(ctx.simple ? { nodes: [], edges: [] } : graph, r.id, skip, d ? `Code changed ${d.since ? `since ${d.since}` : "since the last check"}` : undefined);
     if (rel) rail = `<div class="rail">${rel}</div>`;
