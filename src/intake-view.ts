@@ -50,7 +50,7 @@ export function ringHtml(n: number): string {
   return (
     `<span class="ring" role="img" aria-label="Confidence ${n} of 5">` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-t" cx="12" cy="12" r="9"/><circle class="ring-v" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${n * 20} 100" transform="rotate(-90 12 12)"/></svg>` +
-    `<span class="ring-n" aria-hidden="true">${n}/5</span></span>`
+    `<span class="ring-n" aria-hidden="true">${n} of 5</span></span>`
   );
 }
 
@@ -66,7 +66,8 @@ export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () =>
   const note = r.body ? `<p class="tile-note">${esc(r.body)}</p>` : "";
   return (
     `<div class="tile" role="group" aria-label="${esc(m.who)}"${elAttr("tile")}><p class="tile-w">${esc(m.who)}</p>` +
-    `<p class="tile-v"><b class="tile-n">${num(m.count)}</b>${of}<span class="tile-u">${esc(m.unit)}</span></p>` +
+    // With no total the unit rides the figure's baseline in the "of N" size ("18,460 GBP"), so every tile's second row lines up (P2).
+    `<p class="tile-v"><b class="tile-n">${num(m.count)}</b>${of}<span class="tile-u${of ? "" : " tile-u-in"}">${esc(m.unit)}</span></p>` +
     (bar ? `<p class="tile-share">${bar}</p>` : "") +
     note +
     (src || ring ? `<p class="tile-f">${src}${ring}</p>` : "") +
@@ -203,6 +204,8 @@ export const IMPACT_CSS = `
 .tile-n{font:600 var(--t6)/1 var(--serif);letter-spacing:-.02em;font-variant-numeric:lining-nums tabular-nums}
 .tile-of{color:var(--graphite);font:500 var(--t3)/1.2 var(--sans);font-variant-numeric:lining-nums}
 .tile-u{flex:1 1 100%;font:500 var(--t2)/1.3 var(--sans)}
+.tile-u.tile-u-in{flex:0 1 auto;color:var(--graphite);font:500 var(--t3)/1.2 var(--sans)}
+.tiles>.rec .rail{min-width:0;max-width:100%}
 .rbody .tile-share{display:flex;align-items:center;gap:8px}
 .tile-bar{flex:1;height:6px;background:var(--hair);border-radius:var(--round);overflow:hidden}
 .tile-bar>span{display:block;height:100%;min-width:2px;background:var(--k);border-radius:var(--round)}
@@ -214,7 +217,8 @@ export const IMPACT_CSS = `
 .ring svg{width:22px;height:22px;flex:none}
 .ring-t{fill:none;stroke:var(--hair);stroke-width:3}
 .ring-v{fill:none;stroke:var(--k,var(--ink));stroke-width:3;stroke-linecap:butt}
-@media (max-width:699px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4) var(--s4)}.tiles>.rec{max-width:none}.tiles>.rec:first-child:nth-last-child(odd){grid-column:1/-1}.tile-n{font-size:var(--t5)}}
+/* A phone reads tiles one under another (P19): side by side they wrapped their source lines to two words a row. */
+@media (max-width:699px){.tiles{grid-template-columns:minmax(0,1fr);gap:var(--s4)}.tiles>.rec{max-width:none}.tile-n{font-size:var(--t5)}}
 `;
 
 export const OPTIONS_CSS = `

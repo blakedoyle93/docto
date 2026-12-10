@@ -94,3 +94,19 @@ describe("item 4: guided steps are calm", () => {
     expect(GUIDE_CSS).toContain(".gd-prev{padding:0;border:0;background:none}");
   });
 });
+
+import { IMPACT_CSS } from "../src/intake-view.js";
+describe("item 5: impact tiles", () => {
+  it("ring reads 'N of 5' (kept at every value and on reader pages), unit on the baseline with no total, one tile per row under 700px, notes stay in their tile", () => {
+    const doc = fixture("r2-problem.md");
+    for (const html of [renderDoc(doc), renderDoc(doc, undefined, { simple: true, standalone: true } as never)]) {
+      expect(html).toContain('<span class="ring-n" aria-hidden="true">2 of 5</span>');
+      expect(html).not.toMatch(/ring-n[^>]*>\d\/5</);
+      expect(html).toContain('<span class="tile-u tile-u-in">GBP</span>');
+      expect(html).toContain('<span class="tile-u">orders in 8 weeks</span>');
+    }
+    expect(IMPACT_CSS).toContain("@media (max-width:699px){.tiles{grid-template-columns:minmax(0,1fr);");
+    expect(IMPACT_CSS).not.toContain("repeat(2,minmax(0,1fr))");
+    expect(IMPACT_CSS).toContain(".tiles>.rec .rail{min-width:0;max-width:100%}");
+  });
+});
