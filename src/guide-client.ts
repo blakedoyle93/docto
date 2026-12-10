@@ -22,6 +22,8 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .au-inline textarea{display:block;box-sizing:border-box;width:calc(100% + 14px);min-height:1.6em;margin:0 0 0 -14px;padding:0 0 0 12px;border:0;border-left:2px solid var(--blue);border-radius:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;resize:none;overflow:hidden;outline:none}
 .rec[data-type="summary"] .au-inline textarea{font-size:var(--t4);line-height:1.4}
 .doc-section>.rec[data-type="summary"] .au-inline textarea{font-size:var(--t3);line-height:1.5}
+/* A toned note is a tinted box: its editor keeps the same box, so the words stay where they were (P21). */
+.rec[data-type="note"][data-tone] .au-inline textarea{padding:var(--s2) var(--s3) var(--s2) 12px;background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 .au-inline .au-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .au-inline .au-qrow{gap:0 8px}
 .au-inline button.au-q{min-height:44px;min-width:44px;padding:0 8px;border:0;background:none;color:var(--graphite);font:400 var(--t2)/1 var(--sans);cursor:pointer}
@@ -30,8 +32,9 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .au-inline button.au-q:hover,.au-inline button.au-q:focus-visible{color:var(--ink);text-decoration:underline;text-underline-offset:.22em}
 .au-inline button.au-del{margin-left:auto;padding-right:0}
 .au-inline button.au-del:hover,.au-inline button.au-del:focus-visible{color:var(--red)}
-.au-inline textarea{padding-right:24px}
 .au-inline button.au-more{position:absolute;top:-14px;right:-14px;z-index:2;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:var(--r);background:none;color:var(--graphite);font:700 var(--t3)/1 var(--sans);cursor:pointer}
+/* From 1100px the "..." sits in the gap past the measure, so it never covers the end of the first line. */
+@media (min-width:1100px){.au-inline button.au-more{top:-9px;right:-52px}.au-inline .au-menu{top:35px;right:-44px}}
 .au-inline button.au-more:hover,.au-inline button.au-more:focus-visible,.au-inline button.au-more[aria-expanded="true"]{color:var(--ink);background:var(--hair-soft)}
 .au-inline .au-menu{position:absolute;top:30px;right:-6px;z-index:3;display:grid;min-width:140px;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow)}
 .au-inline .au-menu[hidden]{display:none}

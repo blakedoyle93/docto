@@ -76,3 +76,14 @@ describe("1. a risky record's preview is its own words, Enter applies, Esc cance
   });
 });
 
+
+describe("2. clicking a record does not rewrap its text", () => {
+  it("the editor's textarea keeps the paragraph's width: no right padding inside the measure", () => {
+    const html = renderDoc(parseDoc(DOC, "d.md").doc, { token: "t", base: "b" });
+    expect(html).not.toMatch(/\.au-inline textarea\{padding-right/);
+    expect(html).toMatch(/\.au-inline textarea\{display:block;box-sizing:border-box;width:calc\(100% \+ 14px\);[^}]*padding:0 0 0 12px/);
+    // No row floor: a two-line claim opens as a two-line box, and fit() sizes it from there.
+    expect(html).toContain('"data-au":"inline-text","aria-label":');
+    expect(html).not.toContain("Math.max(3,start.split");
+  });
+});

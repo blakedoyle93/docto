@@ -1311,7 +1311,7 @@ function auFocusBody(rec){
 function auInline(rec){
   const id=rec.dataset.recordId,start=AU_BODIES[id];
   const box=auEl("div",{class:"au-inline",role:"group","aria-label":"Edit "+id,"data-au-inline":id});
-  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+id,rows:String(Math.min(16,Math.max(3,start.split("\\n").length+1)))});
+  const ta=auEl("textarea",{"data-au":"inline-text","aria-label":"Text of "+id,rows:"1"});
   ta.value=start;
   const more=auEl("button",{type:"button",class:"au-more","aria-label":"More for "+id,"aria-haspopup":"true","aria-expanded":"false",text:"\\u2026"});
   const menu=auEl("div",{class:"au-menu"});menu.hidden=true;

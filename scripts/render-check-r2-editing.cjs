@@ -70,6 +70,29 @@ ITEMS[1] = async ({ browser, w, h, scheme, A, R }) => {
   await r.ctx.close();
 };
 
+ITEMS[2] = async ({ browser, w, h, scheme, A }) => {
+  const tag = `2-${w}-${scheme}`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  for (const id of ["c-scattered", "n-artifact"]) {
+    const body = p.locator(`[data-record-id="${id}"] > .rbody > .body`);
+    await body.scrollIntoViewIfNeeded();
+    const before = await body.boundingBox();
+    const below = p.locator(`[data-record-id="${id}"] > .rbody > :last-child`);
+    const nextTop = (await p.locator(`[data-record-id="${id}"]`).evaluate((e) => { const n = e.nextElementSibling; return n ? n.getBoundingClientRect().top : 0; }));
+    if (id === "c-scattered") await shot(p, `${tag}-author-before-click`);
+    await body.click(); await p.waitForTimeout(200);
+    const ta = p.locator(`[data-record-id="${id}"] .au-inline textarea`);
+    const after = await ta.boundingBox();
+    const nextTop2 = (await p.locator(`[data-record-id="${id}"]`).evaluate((e) => { const n = e.nextElementSibling; return n ? n.getBoundingClientRect().top : 0; }));
+    check(`${tag} ${id} same height (${before.height} -> ${after.height})`, Math.abs(before.height - after.height) <= 2);
+    check(`${tag} ${id} next record did not move (${nextTop} -> ${nextTop2})`, Math.abs(nextTop - nextTop2) <= 2);
+    if (id === "c-scattered") await shot(p, `${tag}-author-after-click`);
+    await p.keyboard.press("Escape"); await p.waitForTimeout(150);
+  }
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
