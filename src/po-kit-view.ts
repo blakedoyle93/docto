@@ -103,7 +103,7 @@ export function statusLineHtml(doc: Doc, noPending = false): string {
 }
 
 export const KIT_CSS = `
-.kit{display:block;margin:6px 0 10px;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums}
+.rbody>.kit,.kit{display:block;margin:6px 0 10px;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums}
 .kit>i{display:inline-block;vertical-align:-1px;margin-right:7px;width:10px;height:10px;box-sizing:border-box;border:1.5px solid var(--brand);background:none}
 .kit-s>i{border-radius:50%}
 .kit-s-done>i,.kit-s-holds>i,.kit-s-met>i{background:var(--brand)}

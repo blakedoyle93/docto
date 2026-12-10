@@ -66,3 +66,17 @@ describe("item 2: a PO kit record is its sentence, then one meta line", () => {
     expect(statusLineText(doc)).toContain("1 open requirement");
   });
 });
+
+describe("item 3: No source sits under the sentence at 14px", () => {
+  it("every claim starts on its sentence; the flag follows the body in the source line, which is 14px graphite", () => {
+    const out = join(mkdtempSync(join(tmpdir(), "docto-r2f-")), "seats.md");
+    const res = importDoc({ from: join(here, "fixtures", "notion-export"), out, now: NOW });
+    if (!res.ok) throw new Error(res.errors.join("; "));
+    const html = renderDoc(parseDoc(res.source, out).doc);
+    const recs = html.split('<details class="rec').slice(1).filter((r) => r.includes('class="nosrc"'));
+    expect(recs.length).toBeGreaterThan(5);
+    for (const r of recs) expect(r.indexOf('class="body"')).toBeLessThan(r.indexOf('class="nosrc"'));
+    expect(html).toMatch(/\.src-line\{[^}]*color:var\(--graphite\);font:500 var\(--t2\)/);
+    expect(html).toMatch(/--t2:14px/);
+  });
+});
