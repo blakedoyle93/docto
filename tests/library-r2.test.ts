@@ -113,3 +113,25 @@ describe("J9: at 390 the filters and sort are one sideways row", () => {
     expect(phone).not.toMatch(/\.lib-sort\{margin-left:0;width:100%\}/);
   });
 });
+
+describe("J10, J13-J17: card target, decisions rows, dark pills, labels, key hint, footer", () => {
+  it("whole card opens the doc, decision rows link their doc, dark pills are outlines, labels are sentence case, the / hint hides while typing, the definition shows only with Needs attention on", async () => {
+    const html = renderLibrary(withConflict());
+    const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+    expect(css).toMatch(/a\.card-t::after\{content:"";position:absolute;inset:0/);
+    expect(css).not.toMatch(/-webkit-box-pack:center/);
+    expect(css).toMatch(/\.card-s a,\.card-o button\.tag\{position:relative;z-index:1\}/);
+    expect(css).toMatch(/\[data-theme="dark"\] :is\(\.st-decided,\.st-built,\.st-shipped,\.ds-made\)\{background:transparent/);
+    expect(css).not.toMatch(/text-transform:uppercase|letter-spacing:[.1-9]/);
+    expect(css).toMatch(/\.lib-find input:not\(:placeholder-shown\)\+kbd\{display:none\}/);
+    expect(renderLibrary(library())).toMatch(/<span class="k">In<\/span> <a class="dec-in" href="holds\.html">/);
+    expect(html).not.toMatch(/lib-foot">[^<]*Needs attention/);
+    const p = openPage(html);
+    expect(p.$("lib-def").hidden).toBe(true);
+    await p.click("#lib-attn");
+    expect(p.$("lib-def").hidden).toBe(false);
+    expect(p.$("lib-def").textContent).toMatch(/^Needs attention, as of /);
+    await p.click("#lib-attn");
+    expect(p.$("lib-def").hidden).toBe(true);
+  });
+});

@@ -95,7 +95,7 @@ function decisionRow(r: DecRow): string {
     `<span class="dec-d">${d.date ? esc(day(d.date)) : "No date"}</span>` +
     `<span class="dec-s">${decisionChip(d)}</span>` +
     `<a class="dec-t" href="${e.slug}.html#r=${encodeURIComponent(d.id)}">${esc(d.title)}</a>` +
-    `<span class="dec-w">${d.by ? `<span class="k">By</span> <bdi>${esc(d.by)}</bdi> · ` : ""}<span class="k">In</span> <bdi>${esc(shownTitle(e.title).slice(0, 80))}</bdi></span></li>`;
+    `<span class="dec-w">${d.by ? `<span class="k">By</span> <bdi>${esc(d.by)}</bdi> · ` : ""}<span class="k">In</span> <a class="dec-in" href="${e.slug}.html"><bdi>${esc(shownTitle(e.title).slice(0, 80))}</bdi></a></span></li>`;
 }
 
 const chip = (attr: string, value: string, label: string, count: number) =>
@@ -124,24 +124,25 @@ bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font-family:"Darumadrop One",var(--serif);font-size:30px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;padding-left:24px;border-left:1px solid var(--hair)}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .btn:hover{background:var(--brand);color:var(--paper)}
 main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
-.k{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite);margin-right:6px}
+.k{font:600 14px/1.2 var(--sans);color:var(--graphite);margin-right:6px}
 .lib-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:16px}
 .lib-sum{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin-right:auto}
 .seg{display:inline-flex;border:1px solid var(--ink);border-radius:var(--r)}
-.seg button{min-height:44px;padding:0 16px;border:0;background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.seg button{min-height:44px;padding:0 16px;border:0;background:transparent;font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .seg button+button{border-left:1px solid var(--ink)}
 .seg button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .seg .fn{font-weight:500;opacity:.8}
 .lib-find{position:relative;margin-bottom:12px}
 .lib-find input{display:block;width:100%;min-height:52px;padding:0 56px 0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;font:400 var(--t3)/1.2 var(--serif)}
 .lib-find input::placeholder{color:var(--graphite);opacity:1}
+.lib-find input:not(:placeholder-shown)+kbd{display:none}
 .lib-find kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);min-width:28px;padding:4px 8px;border:1px solid var(--hair);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);color:var(--graphite);text-align:center;pointer-events:none}
 .lib-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.fchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--hair);border-radius:var(--round);background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.02em;cursor:pointer}
+.fchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--hair);border-radius:var(--round);background:transparent;font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .fchip:hover{border-color:var(--ink)}
 .fchip[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .fn{font-weight:500;font-variant-numeric:tabular-nums}
@@ -150,16 +151,19 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .lib-sort{margin-left:auto;display:flex;align-items:center;gap:8px;font:500 var(--t2)/1 var(--sans);color:var(--graphite)}
 .lib-sort select{min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans)}
 .lib-live{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin:12px 0}
+.lib-def{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin:0 0 12px;max-width:62ch}
 .lib-cap,.lib-part{font:500 var(--t2)/1.4 var(--sans);margin:0 0 12px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--hair-soft)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
-.card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--hair);border-radius:var(--r)}
+.card{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--hair);border-radius:var(--r)}
 .card:hover,.card:focus-within{border-color:var(--ink)}
-.card-t{font:600 var(--t4)/1.2 var(--serif);color:var(--ink);text-decoration:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-box-pack:center;-webkit-line-clamp:3;overflow:hidden;min-height:44px}
-a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
+.card-t{font:600 var(--t4)/1.2 var(--serif);color:var(--ink);text-decoration:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+a.card-t::after{content:"";position:absolute;inset:0;border-radius:var(--r)}
+.card:hover a.card-t{text-decoration:underline;text-decoration-thickness:1px}
+.card-s a,.card-o button.tag{position:relative;z-index:1}
 .card-m,.card-n,.card-d,.card-o{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .card-d{color:var(--ink);align-items:baseline}
 .card-dd{flex:1 1 12rem;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.st,.ds{display:inline-block;padding:4px 8px 3px;border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
+.st,.ds{display:inline-block;padding:3px 8px 2px;border-radius:var(--r);font:600 14px/1.2 var(--sans);white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
 .st-researching{border-color:var(--k-claim)}
 .st-decided{background:var(--k-decision);border-color:var(--k-decision);color:var(--paper)}
 .st-built{background:var(--k-claim);border-color:var(--k-claim);color:var(--paper)}
@@ -167,12 +171,13 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .st-archived{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
 .st-err{background:var(--red);border-color:var(--red);color:var(--paper)}
 .ds-made{background:var(--ink);color:var(--paper)}
+[data-theme="dark"] :is(.st-decided,.st-built,.st-shipped,.ds-made){background:transparent;color:var(--ink)}
+@media (prefers-color-scheme:dark){:root:not([data-theme]) :is(.st-decided,.st-built,.st-shipped,.ds-made){background:transparent;color:var(--ink)}}
 .ds-proposed{border-style:dashed}
 .ds-superseded{border-color:var(--graphite);color:var(--graphite);text-decoration:line-through}
 .ds-rejected{border-color:var(--red);color:var(--red)}
 .trv{display:inline-block;padding:3px 8px 2px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.2 var(--sans);color:var(--graphite)}
-.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--graphite);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
-.conf{display:inline-block;padding:3px 8px 2px;border:1.5px solid var(--k-conflict);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--graphite);border-radius:var(--r);font:600 14px/1.2 var(--sans);color:var(--ink)}
 .tag{display:inline-block;max-width:100%;padding:3px 10px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.4 var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.tag{background:transparent;cursor:pointer;line-height:1.4}
 button.tag:hover{border-color:var(--ink)}
@@ -190,10 +195,11 @@ button.tag[aria-pressed="true"]{background:var(--brand);border-color:var(--brand
 mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;border-radius:1px}
 .decs{border-top:1px solid var(--ink)}
 .lib-ns{margin:28px 0 4px;font:600 var(--t4)/1.2 var(--serif);color:var(--ink)}
-.dec{display:grid;grid-template-columns:7rem 9.5rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:2px 0;border-bottom:1px solid var(--hair)}
+.dec{display:grid;grid-template-columns:7rem 11.5rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--hair)}
 .dec-d{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
 .dec-s{display:flex;flex-wrap:wrap;gap:6px}
-.dec-t{display:flex;align-items:center;min-height:44px;font:600 var(--t3)/1.35 var(--serif);color:var(--ink);text-decoration-color:var(--hair)}
+.dec-t{position:relative;font:600 var(--t3)/1.35 var(--serif);color:var(--ink);text-decoration-color:var(--hair)}
+.dec-t::after{content:"";position:absolute;left:0;right:0;top:50%;height:max(100%,44px);transform:translateY(-50%)}
 .dec-t:hover{text-decoration-color:var(--ink)}
 .dec-w{grid-column:3;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .lib-none,.lib-empty{padding:40px 20px;border:1px dashed var(--hair);border-radius:var(--r);text-align:center}
@@ -235,7 +241,7 @@ main{padding:12px 0;max-width:none}
 .cards{display:block}
 .card{break-inside:avoid;border:0;border-bottom:1px solid var(--hair);padding:10px 0;background:none}
 .card-t{font-size:var(--t3);-webkit-line-clamp:unset;display:block;min-height:0}
-.dec-t{display:inline;min-height:0}
+.dec-t::after{content:none}
 .card-s{display:none!important}
 .dec{break-inside:avoid}
 a{color:inherit;text-decoration:none}
@@ -422,6 +428,7 @@ function apply(){
   for(const e of D.querySelectorAll("[data-for]"))e.hidden=e.dataset.for!==st.view;
   if(docs){decsList.hidden=true;applyDocs();}else{docsList.hidden=true;applyDecs();}
   $("lib-decs-h").hidden=true;
+  const def=$("lib-def");if(def)def.hidden=!(docs&&st.attn);
 }
 let tm=0;
 // Typing rewrites the current address (one Back step per search, not per letter); a chip, a tag, the view and the sort each add a step.
@@ -518,7 +525,8 @@ ${LIBRARY_CSS}${LOGO_DARK_CSS}</style>
   const skipped = lib.skipped.length
     ? `<details class="lib-skip"><summary>${plural(lib.skipped.length, "file")} or ${lib.skipped.length === 1 ? "folder was" : "folders were"} skipped</summary><ul>${lib.skipped.slice(0, 200).map((s) => `<li><bdi>${esc(s.rel)}</bdi>: ${esc(s.reason)}</li>`).join("")}</ul></details>`
     : "";
-  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, records to review in a doc marked decided, built or shipped, an open conflict, or a doc verified until a day that has passed.</p>`;
+  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere.</p>`;
+  const attnDef = `<p class="lib-def" id="lib-def" hidden>Needs attention, as of ${esc(day(lib.built))}: a doc still researching or decided with no change for ${n(lib.staleDays)} days, records to review in a doc marked decided, built or shipped, an open conflict, or a review day that has passed.</p>\n`;
   const tail = `${skipped}\n${foot}\n</main>\n`;
   if (entries.length === 0) {
     return `${head}<div class="lib-empty" id="lib-empty"><h2>No docs here yet</h2><p>This folder holds no ${NAME} doc: a markdown file with the frontmatter and <code>:::</code> records ${CMD} writes.</p><p>Make the first one: <code>${CMD} new plan.md --title "Your feature"</code>, then build the library again.</p></div>
@@ -562,6 +570,7 @@ ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search
     `<label class="lib-sort">Sort <select id="lib-sort">${attn ? `<option value="need">Needs attention first</option>` : ""}<option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
 ${tagRow}<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
 <p class="lib-live vh" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
+${attn ? attnDef : ""}
 <ol class="cards" id="lib-docs">
 ${first.map((x) => cardHtml(x.e, x.i, tagAt)).join("\n")}
 </ol>
