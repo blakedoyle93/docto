@@ -99,7 +99,12 @@ function evidenceOf(doc: Doc, id: string): DocRecord[] {
 
 /** The dated trail, oldest first. Lives outside <main>. */
 export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
-  if (!m.items.length && !author) return "";
+  const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
+  // Rows under the marker: every dated entry after the baseline. With no doc date there is no "after", and every dated entry is the trail.
+  const after = m.baseline ? m.dated.filter((t) => m.after(t.r.decision?.date as string)).length : m.dated.length;
+  // Nothing dated after the doc: a reader gets no trail at all (no section, no outline entry, P23). The author keeps a bare
+  // #trail, no heading, that holds only the "Log a decision" row the page script adds (author-client.ts auQuickLog).
+  if (!after) return author ? `<section class="trail-sec trail-bare" id="trail" aria-label="Log a decision" data-decisions="${esc(opts)}"></section>` : "";
   const n = m.since.length;
   const base = m.baseline ? (m.baselineKind === "shared" ? "Doc shared" : "Doc created") : "";
   const rows: string[] = [];
@@ -132,8 +137,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
       m.undated.map((t) => `<li>${t.state === "proposed" ? `<span class="tu-k">Proposed</span>` : ""}<a href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${esc(undatedTitle(t.r))}</a></li>`).join("") +
       `</ul></details></div>`
     : "";
-  const list = m.dated.length ? `<ol class="trail">${rows.join("")}</ol>` : nu ? "" : `<p class="empty">No dated decisions yet.</p>`;
-  const opts = JSON.stringify(m.items.map((t) => ({ id: t.r.id, title: decisionTitle(t.r).slice(0, 70), date: t.r.decision?.date ?? "" })));
+  const list = `<ol class="trail">${rows.join("")}</ol>`;
   return (
     `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
     // The count is said once, on the Doc shared row; no intro paragraph (P24).
@@ -263,6 +267,8 @@ export const TRAIL_CSS = `
 main.has-trail{padding-bottom:40px}
 .trail-sec,.why-sec{margin:0;padding:0 var(--edge) 96px;scroll-margin-top:calc(var(--bar-h,56px) + var(--s4))}
 .trail-sec>.sec-head,.why-sec>.sec-head{justify-content:flex-start;align-items:baseline}
+/* The author's bare trail: only the "Log a decision" row, under the last section, no heading. */
+.trail-sec.trail-bare{padding-top:var(--s4);padding-bottom:48px;counter-increment:none}
 .trail-n{font:500 var(--t2)/1.3 var(--sans);color:var(--graphite)}
 .trail-lede{max-width:84ch;margin-top:6px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .trail{margin:22px 0 0;max-width:calc(var(--measure) + 70px)}

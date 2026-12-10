@@ -65,3 +65,38 @@ describe("item 1: the trail is an index", () => {
     expect(reader(SHARED, body).querySelector('#trail [data-decision="d-b"] .dstate-pending')).toBeNull();
   });
 });
+
+describe("item 2: no empty trail", () => {
+  const BEFORE = TRAIL.replace(/date=2026-12-0[5-7]/g, "date=2026-12-01");
+  it("a reader page draws no #trail when nothing is dated after the doc", () => {
+    const html = renderDoc(parse(SHARED, BEFORE), undefined, { simple: true });
+    expect(html).not.toContain('id="trail"');
+    expect(html).not.toContain('class="has-trail"');
+  });
+  it("the author page keeps a bare #trail: no heading, the decisions for the form, no outline entry", () => {
+    const root = author(SHARED, BEFORE);
+    const tr = root.querySelector("#trail")!;
+    expect(tr.classList.contains("trail-bare")).toBe(true);
+    expect(tr.querySelector("h2")).toBeNull();
+    expect(tr.getAttribute("aria-label")).toBe("Log a decision");
+    expect(JSON.parse(tr.getAttribute("data-decisions")!)).toHaveLength(4);
+    const html = renderDoc(parse(SHARED, BEFORE), { token: "t", base: "b" });
+    expect(html).toContain('#trail:not(.trail-bare)');
+    expect(html).toContain('trh=tr&&tr.querySelector("h2")');
+  });
+  it("an author page with no decisions at all still gets the bare trail", () => {
+    const root = author("", `:::claim{id=c1 section=s}\nx\n:::`);
+    expect(root.querySelector("#trail.trail-bare")).not.toBeNull();
+  });
+  it("the quick-log rests as one 'Log a decision' fold at any decision count, labels sentence case 14px", () => {
+    const html = renderDoc(parse("", `:::claim{id=c1 section=s}\nx\n:::`), { token: "t", base: "b" });
+    expect(html).toContain('const fold=auEl("details",{class:"qlog"},auEl("summary",{text:"Log a decision"}));');
+    expect(html).not.toContain("if(decs.length<2)return null;");
+    expect(html).toMatch(/\.qlog>summary\{[^}]*min-height:44px/);
+    expect(html).toMatch(/\.qlog label\{[^}]*font:600 var\(--t2\)/);
+    expect(html).not.toMatch(/\.qlog label\{[^}]*uppercase/);
+  });
+  it("a doc with no doc date still draws its dated decisions for a reader", () => {
+    expect(reader("", TRAIL).querySelector("#trail h2")).not.toBeNull();
+  });
+});

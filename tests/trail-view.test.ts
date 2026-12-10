@@ -73,7 +73,8 @@ describe("the strip under the title", () => {
     expect(renderDoc(doc("shared: 2026-12-06\n", BODY))).toMatch(/<span class="ds-t">1 decision since<\/span>/);
     const none = renderDoc(doc("shared: 2026-12-31\n", BODY));
     expect(none).not.toContain('class="dstrip"');
-    expect(none).toMatch(/<h2 id="trail-h">Decision trail<\/h2>/);
+    // r1 item 2: nothing dated after the doc, so a reader gets no trail.
+    expect(none).not.toContain('id="trail"');
   });
   it("without shared: or created: there is a trail but no 'since this doc' wording, strip or Changed chip", () => {
     const html = renderDoc(doc("", BODY));
@@ -214,7 +215,8 @@ describe("quick-log form", () => {
     const empty = doc("", `\n:::claim{id=c1 section=s}\nx\n:::\n`);
     const on = renderDoc(empty, { token: "t", base: "b" });
     expect(on).toContain('id="trail"');
-    expect(on).toContain("No dated decisions yet.");
+    // r1 item 2: a bare trail, no heading, that holds only the "Log a decision" fold.
+    expect(on).toContain('<section class="trail-sec trail-bare" id="trail" aria-label="Log a decision"');
   });
 });
 

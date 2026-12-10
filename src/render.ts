@@ -1085,7 +1085,7 @@ function spyRun(){
   spyQueued=false;
   const bar=parseFloat(getComputedStyle(root).getPropertyValue("--bar-h"))||56;
   const h1=document.querySelector("h1");
-  const secs=[...document.querySelectorAll("main .doc-section:not([hidden]),#trail")].filter(s=>s.getBoundingClientRect().height>0);
+  const secs=[...document.querySelectorAll("main .doc-section:not([hidden]),#trail:not(.trail-bare)")].filter(s=>s.getBoundingClientRect().height>0);
   const limit=bar+innerHeight*.15;
   let cur=null;
   for(const s of secs){if(s.getBoundingClientRect().top<=limit)cur=s;}
@@ -1133,7 +1133,7 @@ let jumpSig=null;
 function buildJump(){
   // The list is rebuilt only when what it would say has changed: a depth click that hides no section leaves it alone.
   const secs=[...main.querySelectorAll(".doc-section")];
-  const sig=secs.map((s,i)=>(s.hidden?"-":"+")+i+":"+s.querySelector("h2").textContent).join("\\n")+"|"+(document.getElementById("trail")?1:0);
+  const sig=secs.map((s,i)=>(s.hidden?"-":"+")+i+":"+s.querySelector("h2").textContent).join("\\n")+"|"+(document.querySelector("#trail h2")?1:0);
   if(sig===jumpSig&&jumpList.children.length&&secs.every((s,i)=>s.id==="sec-"+i))return;
   jumpSig=sig;
   jumpList.replaceChildren();
@@ -1143,8 +1143,9 @@ function buildJump(){
     a.href="#sec-"+i;a.textContent=s.querySelector("h2").textContent;
     li.appendChild(a);jumpList.appendChild(li);
   });
-  const tr=document.getElementById("trail");
-  if(tr){const li=document.createElement("li"),a=document.createElement("a");a.href="#trail";a.textContent=tr.querySelector("h2").textContent;li.appendChild(a);jumpList.appendChild(li);}
+  // The author's bare trail (no dated decision after the doc) holds only "Log a decision": it has no heading and no outline entry.
+  const tr=document.getElementById("trail"),trh=tr&&tr.querySelector("h2");
+  if(trh){const li=document.createElement("li"),a=document.createElement("a");a.href="#trail";a.textContent=trh.textContent;li.appendChild(a);jumpList.appendChild(li);}
   // With no sections the list is empty, but the menu still holds the theme button at 390, so only the list goes.
   jumpState(jump,jumpList.children.length);
   outlineBuild();

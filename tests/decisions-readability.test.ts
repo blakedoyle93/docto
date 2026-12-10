@@ -108,9 +108,11 @@ describe("Summary never hides a section's decisions without saying so", () => {
 describe("the trail's undated decisions", () => {
   const fourteen = Array.from({ length: 14 }, (_, i) => dec(`d${i}`, i === 3 ? "state=proposed" : "", `2026-11-${String(10 + i).padStart(2, "0")} Decision number ${i}.`)).join("\n\n");
   it("P2 M7 repro: fourteen undated decisions are one short sentence and a closed list of titles with no date in front", () => {
-    const trail = page(fourteen).querySelector("#trail")!;
+    // r1 item 2: with nothing dated there is no trail for a reader; the undated list shows beside a dated one (below).
+    expect(page(fourteen).querySelector("#trail")).toBeNull();
+    const trail = page(fourteen + "\n\n" + dec("dz", "date=2026-12-01 source=verbal")).querySelector("#trail")!;
     expect(trail.querySelector(".empty")).toBeNull();
-    expect(trail.querySelector(".trail-undated p")!.textContent).toBe("None of the 14 decisions here has a date yet, so there is no trail to draw.");
+    expect(trail.querySelector(".trail-undated p")!.textContent).toBe("14 more decisions have no date, so they are not on the trail.");
     const list = trail.querySelector("details.tu")!;
     expect(list.open).toBe(false);
     expect(list.querySelector("summary")!.textContent).toBe("Show the 14 undated");
@@ -122,7 +124,7 @@ describe("the trail's undated decisions", () => {
     expect(items[0]!.querySelector("a")!.getAttribute("data-jump")).toBe("d0");
   });
   it("the author is told how to date one, the reader is not", () => {
-    const d = parse(fourteen);
+    const d = parse(fourteen + "\n\n" + dec("dz", "date=2026-12-01 source=verbal"));
     expect(parseHtml(renderDoc(d)).querySelector("#trail .tu-hint")).toBeNull();
     expect(parseHtml(renderDoc(d, { token: "t", base: "b" })).querySelector("#trail .tu-hint")!.textContent).toBe("Date one to put it on the trail: docto set <file> <id> date=YYYY-MM-DD");
   });
@@ -171,6 +173,7 @@ describe("the 'since this doc' count agrees with the list under it", () => {
     expect(plain.querySelector("#dstrip")!.getAttribute("title")).toBe("1 decision since this doc. Latest 4 Dec. See the trail.");
     const none = page(dec("b1", "date=2026-12-01 source=verbal"), front);
     expect(none.querySelector("#dstrip")).toBeNull();
-    expect(none.querySelector("#trail .tr-base .tr-meta")!.textContent).toBe("Nothing is dated after this yet.");
+    // r1 item 2: nothing dated after the doc, so a reader gets no trail at all.
+    expect(none.querySelector("#trail")).toBeNull();
   });
 });
