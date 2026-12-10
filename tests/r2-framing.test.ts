@@ -134,3 +134,17 @@ describe("item 7: labels in sentence case; open questions are a ring", () => {
     expect(renderDoc(fixture("r2-problem.md"))).toContain('Follow-up questions <span class="pq-n">· 3 open</span>');
   });
 });
+
+import { wordCut } from "../src/graph-view.js";
+describe("item 8: answer rail notes say the relation and cut on a word", () => {
+  it("'Answers:' on the answer, 'Answered by:' on what it cites, titles cut at a word with the whole title on hover", () => {
+    const html = renderDoc(fixture("r2-pokit.md"));
+    const notes = [...html.matchAll(/<div class="rel">(.*?)<\/div>/g)].map((m) => textOf(m[1]!));
+    expect(notes).toContain("Answered by: Yes: keep the seat held until the bank…");
+    expect(notes).toContain("Answers: Buyers lose their seat when the bank takes…");
+    expect(html).toContain('title="Yes: keep the seat held until the bank answers or 20 minutes pass."');
+    for (const n of notes) expect(n).toMatch(/(^|\s)\S+…$|[^…]$/);
+    expect(wordCut("Yes: keep the seat held until the bank answers", 20)).toBe("Yes: keep the seat…");
+    expect(wordCut("short", 20)).toBe("short");
+  });
+});

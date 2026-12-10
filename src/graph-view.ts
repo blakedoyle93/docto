@@ -177,9 +177,16 @@ const REL_WORD: Partial<Record<EdgeKind, { out: string; in: string }>> = {
  * `skip` holds ids not worth a row (for example the drawing right next to the record that draws from it).
  * `changed` is the code-changed note, which always comes first. No ids, no kind captions. Plain details and links, so it works without JS.
  */
+/** A title cut at the last word that fits in `max` characters, with an ellipsis: never mid-word (P22). */
+export function wordCut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const sp = s.lastIndexOf(" ", max - 1);
+  return `${(sp > max / 2 ? s.slice(0, sp) : s.slice(0, max - 1)).replace(/[\s,;:.]+$/, "")}…`;
+}
+
 export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<string> = new Set(), changed?: string): string {
   const ix = indexOf(g);
-  type Item = { rank: number; text: string; other?: string; verb?: string; word?: string; warn: boolean };
+  type Item = { rank: number; text: string; other?: string; verb?: string; word?: string; warn: boolean; pre?: string };
   // One item per other record: the strongest relation to it wins (a conflict over a plain link), whichever way the edge runs.
   const byOther = new Map<string, Item>();
   const add = (kind: EdgeKind, dir: "out" | "in", other: string) => {
@@ -193,6 +200,8 @@ export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<stri
     const word = REL_WORD[kind]?.[dir];
     const item: Item = { rank, text: n.title, other, verb: PHRASE[kind][dir], warn: kind === "conflict" };
     if (word) item.word = word;
+    // An answer and what it cites say which side is which, in front, and the title is cut on a word (R1-A).
+    if (kind === "cite" && (dir === "out" ? ix.byId.get(id)?.type : n.type) === "answer") { item.pre = dir === "out" ? "Answers:" : "Answered by:"; item.text = wordCut(n.title, 44); item.verb = n.title; }
     byOther.set(other, item);
   };
   for (const e of ix.out.get(id) ?? []) add(e.kind, "out", e.to);
@@ -204,7 +213,8 @@ export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<stri
   if (!items.length) return "";
   const word = (it: Item) => (it.word ? `<span class="rel-w">${esc(it.word)}</span>` : "");
   const link = (it: Item) =>
-    it.other === undefined ? `<span class="rel-t">${esc(it.text)}</span>` : `<a href="#rec-${esc(it.other)}" data-jump="${esc(it.other)}" title="${esc(it.verb ?? "")}">${esc(it.text)}</a>`;
+    (it.pre ? `<span class="rel-p">${esc(it.pre)}</span> ` : "") +
+    (it.other === undefined ? `<span class="rel-t">${esc(it.text)}</span>` : `<a href="#rec-${esc(it.other)}" data-jump="${esc(it.other)}" title="${esc(it.verb ?? "")}"${it.pre ? ' class="rel-a"' : ""}>${esc(it.text)}</a>`);
   const first = items[0] as Item;
   const rest = items.slice(1);
   const more = rest.length
@@ -256,6 +266,11 @@ ${KCOLOR}
 .rel a{color:var(--graphite);text-decoration-color:var(--hair);text-underline-offset:.2em}
 .rel a:hover{color:var(--ink);text-decoration-color:var(--ink)}
 .rel-w{flex:none;font:600 var(--t1)/1 var(--sans)}
+.rel-p{flex:none;color:var(--graphite);font-weight:600}
+/* The relation word in front and the title cut on a word: two lines at most, never an ellipsis mid-word. */
+.rel:has(>.rel-a){display:block;line-height:1.4;padding:4px 0}
+.rel>a.rel-a{white-space:normal;overflow:visible}
+.rail>.rel:has(>.rel-a){height:auto;min-height:0}
 .rel[data-warn]>.rel-w{color:var(--warn)}
 .rel-more>summary{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 var(--s2);border-radius:var(--round);background:var(--brand-tint);color:var(--ink);font:600 var(--t1)/1 var(--sans);list-style:none;cursor:pointer}
 .rel-more>summary::-webkit-details-marker{display:none}
