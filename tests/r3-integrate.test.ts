@@ -72,3 +72,12 @@ describe("Slack reply gather", () => {
     expect(step).toMatch(/own Slack connector/);
   });
 });
+
+describe("MCP guide", () => {
+  it("docs/guide/mcp.md lists the actions tool in the Tools line, with the read tools", () => {
+    const guide = readFileSync(join(root, "docs", "guide", "mcp.md"), "utf8");
+    const tools = guide.split("\n").find((l) => l.startsWith("Tools: "))!;
+    expect(tools).toContain("`outline`, `actions`, `start_doc`");
+    expect(guide).toMatch(/`actions` with `unfiled`/);
+  });
+});
