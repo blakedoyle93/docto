@@ -242,17 +242,32 @@ function relItem(t: TrailItem): string {
   return `${was}${by}`;
 }
 
+/**
+ * A superseded decision rests as one line (R4-3; P4, P5): the struck title (the record's own .rtitle), then "Superseded 6 Dec"
+ * and an arrow to the replacement, in its summary row; the old statement and its meta line fold under it.
+ */
+export function supersededLineHtml(m: DecisionModel, r: DocRecord): string {
+  const t = m.items.find((x) => x.r === r);
+  if (!t || t.state !== "superseded") return "";
+  const day = t.replacedBy?.decision?.date ?? m.changed.get(r.id)?.date;
+  const to = t.replacedBy ? `<span class="sup-to"><span class="tr-arr" aria-hidden="true">\u2192</span><span class="vh">replaced by </span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "trail")}</span>` : "";
+  return `<span class="sup-w">Superseded${day ? ` ${shortDate(day)}` : ""}</span>${to}`;
+}
+
 /** The meta line under a decision record's statement (P2, P4): date, who, source, state, and what it replaces or what replaced it. One line of words, a dot between items. */
 export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
   const t = m.items.find((x) => x.r === r);
   if (!t) return "";
   const d = r.decision;
   const date = d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : "";
-  // A proposed decision's record already carries its "Proposed" chip: the state is drawn there, once.
-  const state = t.state === "proposed" ? "" : stateChip(t.state);
-  if (!date && !d?.by && !d?.source && !state && !t.replaces && !t.replacedBy) return "";
-  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces && !t.replacedBy) return "";
-  return `<div class="dec-meta"><p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}${relItem(t)}</p></div>`;
+  // A proposed decision's record already carries its "Proposed" chip, and a superseded one's summary line says "Superseded" and
+  // links its replacement (supersededLineHtml): the state and the replacement are drawn there, once.
+  const sup = t.state === "superseded";
+  const state = t.state === "proposed" || sup ? "" : stateChip(t.state);
+  const rel = sup ? relItem({ ...t, replacedBy: undefined } as TrailItem) : relItem(t);
+  if (!date && !d?.by && !d?.source && !state && !rel) return "";
+  if (!date && !d?.by && !d?.source && t.state === "made" && !rel) return "";
+  return `<div class="dec-meta"><p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}${rel}</p></div>`;
 }
 
 /** The decisions a record's own meta line already names (what it replaces, what replaced it): the rail does not say them again. */
@@ -371,6 +386,20 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .dec-rel{min-width:0;overflow-wrap:anywhere}
 .dec-rel a{color:inherit}
 .rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
+/* R4-3: the superseded decision's one line. Title, "Superseded 6 Dec" and the arrow to its replacement on one row, each cut
+   with an ellipsis rather than wrapped; the shared disclosure chevron (reader.ts) at its start; the old body folds under it. */
+.rec[data-dstate="superseded"]>summary{flex-wrap:nowrap;gap:0 var(--s3);min-height:44px;max-width:var(--measure);padding-right:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+.rec[data-dstate="superseded"]>summary::after{content:none}
+.rec[data-dstate="superseded"]>summary::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 2px 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.rec[data-dstate="superseded"][open]>summary::before{transform:rotate(45deg)}
+.rec[data-dstate="superseded"]>summary>.slug{display:none}
+.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]:not([open])>summary .rtitle{display:block;flex:0 0 auto;max-width:45%;order:0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:600 var(--t2)/1.4 var(--sans);-webkit-line-clamp:unset}
+.rec[data-dstate="superseded"][open]>summary .rtitle.auto{display:block}
+.sup-w{flex:none;white-space:nowrap}
+.sup-to{display:flex;align-items:baseline;gap:6px;flex:0 1 auto;min-width:0}
+.sup-to>a{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite)}
+.sup-to>a:hover{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.rec[data-dstate="superseded"]>summary::before{transition:none}}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
 .why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:60px}

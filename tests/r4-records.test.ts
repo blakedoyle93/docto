@@ -56,3 +56,25 @@ describe("R4-1: one status slot under the meta row, one vocabulary", () => {
     expect(root.querySelector(".doc-appr")).toBeNull();
   });
 });
+
+describe("R4-3: a superseded decision rests as one line", () => {
+  for (const mode of ["reader", "author"] as const) {
+    it(`struck title, "Superseded <day>", a link to the replacement; the body folds (${mode})`, () => {
+      const root = parseHtml(mode === "author" ? renderDoc(example("doctopus-research"), AUTHOR) : renderDoc(example("doctopus-research")));
+      const rec = root.querySelector("#rec-dec-auth")!;
+      expect(rec.getAttribute("data-dstate")).toBe("superseded");
+      expect(rec.hasAttribute("open")).toBe(false);
+      const sum = rec.querySelector("summary")!;
+      expect(sum.querySelector(".rtitle s, s.rtitle, .rtitle")!.textContent).toBe("Auth strategy");
+      expect(flat(sum.querySelector(".sup-w"))).toBe("Superseded 6 Dec");
+      const to = sum.querySelector(".sup-to a")!;
+      expect(to.getAttribute("href")).toBe("#trail:dec-comments-first");
+      // Said once, on the line: no Changed chip above it, and the folded meta line does not repeat the state or the replacement.
+      expect(sum.querySelector(".chg")).toBeNull();
+      const meta = flat(rec.querySelector(".rbody .dec-meta"));
+      expect(meta).not.toContain("Superseded");
+      expect(meta).not.toContain("Replaced by");
+      expect(meta).toContain("5 Dec 2026");
+    });
+  }
+});

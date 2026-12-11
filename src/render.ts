@@ -5,7 +5,7 @@ import { REVIEW_LABELS, plainInline, recordTitle as title, type Doc, type DocRec
 import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, linkWords, trailHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, linkWords, supersededLineHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml, guideLeft } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
@@ -446,16 +446,16 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
-  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
+  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" || dstate === "superseded" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
   const marks = marks0;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
-  const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle;
+  const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle && dstate !== "superseded";
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) && dstate !== "superseded" ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${r.type === "claim" ? "" : conf}` +
-    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
+    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${dstate === "superseded" ? supersededLineHtml(ctx.decisions, r) : ""}</summary>` +
     `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
   // The footer: Ask (not in the calm view). No approval stamp on the record (P25, LEDGER R2-E): the header says who approved once
   // (docApprovalLine). The author page keeps the stamp's node, hidden, for the one quiet line in the record's "..." menu; a reader finds it on the id's hover title.
