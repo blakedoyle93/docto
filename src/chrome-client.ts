@@ -199,6 +199,8 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
 .why-back{margin-left:auto}
 .hm-say{margin:0;padding:6px 14px 6px 0;min-height:calc(1.3em + 12px);color:var(--ink);font-weight:700;font-size:var(--t1)}
+#share-say:empty{min-height:0;padding:0}
+.hm-more-pop #share-pop .hm-i{padding-left:0}
 .hm-share-fb{display:grid;gap:4px;padding:0 14px 8px 0}
 .hm-share-fb label{font-size:var(--t1);color:var(--graphite)}
 .hm-share-fb input{min-height:44px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1 var(--sans)}
@@ -336,16 +338,20 @@ if(chMore){
     return st&&st.r?base+"#r="+encodeURIComponent(st.r):base;
   }
   // A file or a loopback address opens nowhere else (the author's page is always one): one short line says so. What to send instead is the downloads below.
+  const shareHost=location.hostname,loopback=shareHost==="localhost"||/\\.localhost$/.test(shareHost)||shareHost==="[::1]"||shareHost==="::1"||shareHost==="[::]"||shareHost==="::"||shareHost==="0.0.0.0"||/^127\\./.test(shareHost);
+  // On a local server Copy link cannot reach anyone, so it is not offered and needs no caption: Share is the downloads (review-J J11).
+  const copyGone=location.protocol==="http:"&&loopback;
+  if(copyGone){const cl=sp.querySelector?sp.querySelector('[data-share="link"]'):null;if(cl)cl.hidden=true;}
   function placeNote(){
-    const h=location.hostname,local=location.href.indexOf("file:")===0||h==="localhost"||/\\.localhost$/.test(h)||h==="[::1]"||h==="::1"||h==="[::]"||h==="::"||h==="0.0.0.0"||/^127\\./.test(h);
-    const t=local||root.hasAttribute("data-author")?"This link only opens on this computer.":"";
+    const local=location.href.indexOf("file:")===0||loopback;
+    const t=!copyGone&&(local||root.hasAttribute("data-author"))?"This link only opens on this computer.":"";
     note.textContent=t;note.hidden=!t;
   }
   // A served page (docto start, docto serve) also offers real outputs to send: the page, Markdown and the share zip, made by the server on request.
   // A built page has no server: its script is told so (render.ts fileOnly), and this never runs there.
   if(location.protocol==="http:"&&typeof sp.insertBefore==="function"){
-    const dh=document.createElement("p");dh.className="hm-h";dh.textContent="Download";sp.insertBefore(dh,say);
-    [["page","Page"],["markdown","Markdown"],["zip","Folder zip"]].forEach((k)=>{
+    // Each row says what you get; the zip holds the page, its comments (reviews-export.json) and a README (review-J J12).
+    [["page","Web page"],["markdown","Markdown file"],["zip","Zip with comments"]].forEach((k)=>{
       const a=document.createElement("a");a.className="hm-i keep";a.setAttribute("href","/download/"+k[0]);a.setAttribute("download","");a.setAttribute("data-dl",k[0]);a.textContent=k[1];
       // After the line about the link, so that line reads as Copy link's and not a download's.
       sp.insertBefore(a,say);

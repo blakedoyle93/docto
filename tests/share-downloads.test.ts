@@ -116,7 +116,7 @@ describe("share downloads (r1-page 2)", () => {
       expect(served).toContain('if(location.protocol==="http:"&&typeof sp.insertBefore==="function"){');
     }
     expect(shareHtml()).not.toContain("download");
-    expect(CHROME_SCRIPT).toContain('[["page","Page"],["markdown","Markdown"],["zip","Folder zip"]]');
+    expect(CHROME_SCRIPT).toContain('[["page","Web page"],["markdown","Markdown file"],["zip","Zip with comments"]]');
     // The author page's long note is gone: one short line where the link only opens on this computer.
     expect(CHROME_SCRIPT).not.toContain("To send a reader link");
     expect(CHROME_SCRIPT).toContain("This link only opens on this computer.");

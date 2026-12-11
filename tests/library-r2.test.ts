@@ -135,3 +135,14 @@ describe("J10, J13-J17: card target, decisions rows, dark pills, labels, key hin
     expect(p.$("lib-def").hidden).toBe(true);
   });
 });
+
+describe("J11 + J12: Share on a local server is the downloads, each saying what you get", () => {
+  it("hides Copy link and its caption on http loopback, drops the Download header, names the rows, one left edge, no empty status gap", async () => {
+    const { CHROME_SCRIPT, CHROME_CSS } = await import("../src/chrome-client.js");
+    expect(CHROME_SCRIPT).toContain('const copyGone=location.protocol==="http:"&&loopback;');
+    expect(CHROME_SCRIPT).toContain('[["page","Web page"],["markdown","Markdown file"],["zip","Zip with comments"]]');
+    expect(CHROME_SCRIPT).not.toContain('dh.textContent="Download"');
+    expect(CHROME_CSS).toContain("#share-say:empty{min-height:0;padding:0}");
+    expect(CHROME_CSS).toContain(".hm-more-pop #share-pop .hm-i{padding-left:0}");
+  });
+});
