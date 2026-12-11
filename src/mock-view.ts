@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import type { DocRecord } from "./records.js";
 import { externalSends, screenLabel, type MockData, type MockTrace } from "./mock.js";
-import { flowSteps, playbackHtml } from "./playback.js";
+import { flowSteps, playbackHtml, stepsFoldHtml } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_CSS, FLOW_SCRIPT, flowListHtml, flowSvg } from "./flow-view.js";
 
@@ -102,9 +102,9 @@ function traceHtml(r: DocRecord, t: MockTrace, m: MockData): string {
 }
 
 /**
- * A mock, live: the framed app, drawn the same wherever the page is read. Said once: the step list marks the current
- * step and the title row says the caption, so the live caption and the figcaption are kept for a screen reader (and as
- * the Skip mock target) but not shown.
+ * A mock, live: the framed app, drawn the same wherever the page is read. Under it the live caption says the step, then
+ * the step list folds to one closed "Steps · N" row (a flow's markup, src/playback.ts; P4), open in print and with script
+ * off. The title row says the caption, so the figcaption is kept for a screen reader (and as the Skip mock target) only.
  */
 export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): string {
   const m = r.mock!;
@@ -131,8 +131,8 @@ export function mockHtml(r: DocRecord, elements?: Map<string, ElementRef>): stri
     `<div class="mock-device"><div class="mock-bezel"><div class="mock-screen">` +
     `<iframe class="mock-frame" sandbox="allow-scripts" title="${cap}. Mock, step ${at + 1} of ${n}: ${esc(labels[at] as string)}" referrerpolicy="no-referrer" srcdoc="${esc(frameDoc(m, nonce))}"></iframe>` +
     `</div></div></div>` +
-    `<p class="mock-live vh" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
-    `<ol class="mock-steps" aria-label="Steps of this mock">${steps}</ol>` +
+    `<p class="mock-live" aria-live="polite"><b>Step ${at + 1} of ${n}</b> ${esc(labels[at] as string)}</p>` +
+    stepsFoldHtml(n, `<ol class="mock-steps" aria-label="Steps of this mock">${steps}</ol>`) +
     `<div class="mock-trace" role="region" aria-label="What happens when pressed" hidden tabindex="-1">` +
     `<div class="mock-trace-head"><b class="mock-trace-title"></b><button type="button" class="mock-trace-close">Close</button></div>` +
     `<div class="mock-trace-body"></div></div>` +

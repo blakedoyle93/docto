@@ -216,7 +216,7 @@ describe.skipIf(!canRun)("5. say-once", () => {
       });
       for (const id of ["d-context", "f-ask", "s-ask", "m-ask"]) expect(g[id]).toEqual({ same: true, seen: false, display: "block", hidden: false });
       expect(g.ask).toContain("Records feed lenses");
-      expect(g.live).toEqual({ polite: "polite", seen: false });
+      expect(g.live).toEqual({ polite: "polite", seen: true }); // r3-polish 4: the step list folds, so the caption says the step
 
       await a.page.locator('[data-record-id="m-ask"] .mock-skip').focus();
       await a.page.keyboard.press("Enter");

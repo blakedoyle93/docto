@@ -45,3 +45,26 @@ describe("3. one chevron rule for every fold row (DESIGN.md Folds: one disclosur
     expect(READER_CSS).toMatch(/:is\([^)]*\.pb-fold\[open\]>summary[^)]*\)::before\{transform:rotate\(45deg\)\}/);
   });
 });
+
+import { parseDoc } from "../src/parse.js";
+import { mockHtml } from "../src/mock-view.js";
+import { parseHtml } from "./fake-dom.js";
+
+describe("4. a mock's step list folds like a flow's: a closed Steps · N row under the mock (P4)", () => {
+  const md = `---\ntitle: T\nsections: [{id: s, title: S}]\n---\n:::mock{id=m1 section=s caption="Sign in flow" start=login}\n\`\`\`screen login\n<h1>Sign in</h1><button data-go="home">Go</button>\n\`\`\`\n\`\`\`screen home\n<h1>Home</h1>\n\`\`\`\n\`\`\`screen out\n<h1>Out</h1>\n\`\`\`\n:::\n`;
+  it("the same details.pb-fold markup as a flow, closed, holding the ol; the caption above it shows the step", () => {
+    const root = parseHtml(mockHtml(parseDoc(md, "a.md").doc.records[0]!));
+    const fold = root.querySelector("figure.mock > details.pb-fold")!;
+    expect(fold).not.toBeNull();
+    expect(fold.hasAttribute("open")).toBe(false);
+    expect(fold.querySelector("summary")!.textContent).toBe("Steps · 3");
+    expect(fold.querySelector("ol.mock-steps")).not.toBeNull();
+    expect(root.querySelector("figure.mock > ol.mock-steps")).toBeNull();
+    const live = root.querySelector("figure.mock > p.mock-live")!;
+    expect(live.getAttribute("class")).toBe("mock-live");
+    expect(live.nextElementSibling).toBe(fold);
+  });
+  it("open in print and with script off (the playback rule, which the page always carries)", () => {
+    expect(PLAYBACK_CSS).toMatch(/@media print,\(scripting:none\)\{[^}]*\.pb-fold::details-content\{content-visibility:visible/);
+  });
+});
