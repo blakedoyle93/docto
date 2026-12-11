@@ -33,12 +33,14 @@ export function timelineRecordHtml(t: Timeline, caption: string, depth: string, 
     .map((r, i) => {
       const w = when[i] as keyof typeof WHEN_WORD;
       const tid = `tl-${id.replace(/[^A-Za-z0-9_-]/g, "_")}-${i}`;
-      const more = r.text
-        ? open
-          ? `<p class="tl-text" id="${tid}">${esc(r.text)}</p>`
-          : `<button type="button" class="tl-toggle" aria-expanded="false" aria-controls="${tid}">Details</button><p class="tl-text" id="${tid}" hidden>${esc(r.text)}</p>`
-        : "";
-      return `<li class="tl-row" data-when="${w}"${elAttr(String(i))}><span class="tl-dc"><time class="tl-date" datetime="${esc(r.date)}">${esc(formatDate(r.date))}</time><span class="tl-st">${WHEN_WORD[w]}</span></span><div class="tl-main"><b class="tl-label">${esc(r.label)}</b>${more}</div></li>`;
+      // R4-9 (P2, P4): a row with text is its own fold, the label is the summary with the shared quiet chevron; no boxed button.
+      const label = `<b class="tl-label">${esc(r.label)}</b>`;
+      const main = !r.text
+        ? label
+        : open
+          ? `${label}<p class="tl-text" id="${tid}">${esc(r.text)}</p>`
+          : `<details class="tl-d"><summary>${label}</summary><p class="tl-text" id="${tid}">${esc(r.text)}</p></details>`;
+      return `<li class="tl-row" data-when="${w}"${elAttr(String(i))}><span class="tl-dc"><time class="tl-date" datetime="${esc(r.date)}">${esc(formatDate(r.date))}</time><span class="tl-st">${WHEN_WORD[w]}</span></span><div class="tl-main">${main}</div></li>`;
     })
     .join("");
   return `<figure class="tlrec"><ol class="tl" aria-label="${esc(caption)}">${rows}</ol><figcaption>${esc(caption)}</figcaption></figure>`;
@@ -57,18 +59,19 @@ export const TIMELINE_CSS = `
 .tl-row[data-when="now"] .tl-st{color:var(--ink);font-weight:600}
 .tl-label{font:600 var(--t2)/1.4 var(--sans);color:var(--ink)}
 .tl-text{margin:4px 0 0;font:400 var(--t2)/1.5 var(--serif);color:var(--ink)}
-.tl-toggle{display:inline-block;margin:4px 0 0 10px;font:600 var(--t1)/1 var(--sans);min-height:32px;padding:0 8px;color:var(--blue);background:none;border:1px solid var(--hair);border-radius:6px;cursor:pointer}
+/* Own copy of the shared fold chevron (reader.ts :is rule, off-limits to this lane): fold .tl-d>summary into it on merge. */
+.tl-d>summary{display:flex;align-items:center;gap:var(--s2);width:max-content;max-width:100%;list-style:none;cursor:pointer}
+.tl-d>summary::-webkit-details-marker{display:none}
+.tl-d>summary::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.tl-d[open]>summary::before{transform:rotate(45deg)}
+.tl-d>summary:hover .tl-label{text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}
+.tl-main>.tl-label{padding-left:calc(11px + var(--s1) + var(--s2))}
+@media (max-width:699px),(pointer:coarse){.tl-d>summary{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.tl-d>summary::before{transition:none}}
 .tl-main{min-width:0}
 .tlrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 @media(min-width:640px){.tl-row{grid-template-columns:120px 1fr;gap:14px}.tl-dc{flex-direction:column;padding-top:2px}}
-@media print{.tl-toggle{display:none}.tl-text[hidden]{display:block!important}.tl-row{break-inside:avoid}}`;
+@media print{.tl-d::details-content{content-visibility:visible!important;display:block!important;height:auto!important}.tl-d>summary::before{display:none}.tl-row{break-inside:avoid}}`;
 
-/** One delegated handler on the doc, so it survives a redraw of main's children. */
-export const TIMELINE_SCRIPT = `
-main.addEventListener("click",(e)=>{
-  const b=e.target.closest(".tl-toggle");if(!b)return;
-  const t=document.getElementById(b.getAttribute("aria-controls"));if(!t)return;
-  const open=b.getAttribute("aria-expanded")!=="true";
-  b.setAttribute("aria-expanded",String(open));t.hidden=!open;b.textContent=open?"Hide":"Details";
-});
-`;
+/** The timeline needs no script: each row is a native details (R4-9). Kept as an export for render.ts. */
+export const TIMELINE_SCRIPT = "";

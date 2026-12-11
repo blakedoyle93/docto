@@ -19,12 +19,11 @@ html{scroll-padding-top:calc(var(--bar-h,72px) + 8px)}
 .rel-list li>a{padding:13px 0}
 .tr-to>a,.tr-from>a{display:inline-block;padding:4px 0;min-height:44px;box-sizing:border-box}
 .ref-ticket,.ref-github{min-height:44px;display:inline-flex;align-items:center}
-.opt-t,.tr-open,.chg,.tl-toggle,.mock-skip{position:relative}
+.opt-t,.tr-open,.chg,.mock-skip{position:relative}
 .opt-t,.cf-t{display:inline-block;padding:12px 0}
 .mock-skip{display:inline-block;padding:17px 0}
 .tr-open{display:inline-flex;align-items:center;min-height:44px}
 .chg{min-height:44px}
-.tl-toggle{min-height:44px;min-width:44px}
 .el-dot::before{inset:-8px}
 .el-n::before{content:"";position:absolute;inset:-11px}
 /* The step dots show where playback is. On a phone they are not something to press: the arrows beside them are. */

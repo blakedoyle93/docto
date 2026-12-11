@@ -158,3 +158,23 @@ describe("R4-8: one dot code on the trail and the timeline", () => {
     expect(c).not.toMatch(/\.tl-row:last-child::before\{background/);
   });
 });
+
+describe("R4-9: a timeline row is its own fold, no boxed Details button", () => {
+  it("each row with text is a details whose summary is the label; no tl-toggle button", () => {
+    const html = renderDoc(example("doctopus-research"), undefined, { today: "2026-12-11" });
+    const tl = parseHtml(html).querySelector(".tlrec")!;
+    expect(tl.querySelectorAll("button").length).toBe(0);
+    expect(html).not.toContain("tl-toggle");
+    const rows = tl.querySelectorAll(".tl-row");
+    for (const row of rows) {
+      const d = row.querySelector("details.tl-d")!;
+      expect(d).not.toBeNull();
+      expect(d.hasAttribute("open")).toBe(false);
+      expect(d.querySelector("summary .tl-label")).not.toBeNull();
+      expect(flat(d.querySelector(".tl-text")).length).toBeGreaterThan(0);
+    }
+    expect(flat(rows[0]!.querySelector("summary"))).toBe("Research and plan drafted");
+    // Same quiet chevron as every other fold row.
+    expect(html.replace(/\s+/g, "")).toMatch(/\.tl-d>summary::before\{content:"";[^}]*border-width:01\.5px1\.5px0/);
+  });
+});
