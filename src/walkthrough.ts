@@ -10,6 +10,7 @@ import { readRegular } from "./watch.js";
 import { plainMsg } from "./records.js";
 import { signWalkthrough } from "./listen-key.js";
 import { parseVtt } from "./transcribe.js";
+import { MAX_ELEMENT_KEY, validElementKey } from "./elements.js";
 
 /** An id the page makes up: wt-<day>T<time>-<6 hex>. Anything else is refused before a path is built from it. */
 export const WT_ID = /^wt-\d{8}T\d{6}-[0-9a-f]{6}$/;
@@ -38,6 +39,10 @@ const MIME = /^(video|audio)\/(webm|mp4|ogg)(?:;.*)?$/i;
 const SURFACES = ["browser", "window", "monitor", "none"] as const;
 const RECORD_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 const LENS = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** Log v2 (docs/research/2026-12-11-reader-record-log-v2.md): a record's hash as the page writes it (data-hash). */
+const HASH = /^[0-9a-f]{8,64}$/;
+export const WT_LOG_HASHES_MAX = 2000;
+export const WT_LOG_VIEW_MAX = 40;
 
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null);
 
@@ -48,22 +53,53 @@ export function cleanEvent(raw: unknown): Record<string, unknown> | null {
   const t = num(e.t, 0, WT_MAX_MS + 60_000);
   if (t === null || typeof e.kind !== "string") return null;
   const rid = typeof e.recordId === "string" && RECORD_ID.test(e.recordId) ? { recordId: e.recordId } : {};
+  // v2: the element under the pointer, only with the record it belongs to (the review anchor's rule).
+  const el = rid.recordId && typeof e.el === "string" && e.el.length <= MAX_ELEMENT_KEY && validElementKey(e.el) ? { el: e.el } : {};
   switch (e.kind) {
     case "start": {
       const v = (e.viewport ?? {}) as Record<string, unknown>;
       const w = num(v.w, 0, 100_000), h = num(v.h, 0, 100_000);
       const dpr = typeof v.dpr === "number" && v.dpr > 0 && v.dpr <= 16 ? Math.round(v.dpr * 100) / 100 : null;
-      return { t, kind: "start", ...(w !== null && h !== null ? { viewport: { w, h, ...(dpr !== null ? { dpr } : {}) } } : {}), ...(typeof e.lens === "string" && LENS.test(e.lens) ? { lens: e.lens } : {}) };
+      const v2: Record<string, unknown> = {};
+      if (e.v === 2) {
+        v2.v = 2;
+        if (e.role === "reader" || e.role === "author") v2.role = e.role;
+        if (typeof e.hashes === "object" && e.hashes !== null && !Array.isArray(e.hashes)) {
+          // No prototype: a record id may be "__proto__", and it stays an ordinary key.
+          const out: Record<string, string> = Object.create(null);
+          let n = 0;
+          for (const [k, hv] of Object.entries(e.hashes as Record<string, unknown>)) {
+            if (n >= WT_LOG_HASHES_MAX) break;
+            if (RECORD_ID.test(k) && typeof hv === "string" && HASH.test(hv)) { out[k] = hv; n++; }
+          }
+          v2.hashes = out;
+        }
+      }
+      return { t, kind: "start", ...v2, ...(w !== null && h !== null ? { viewport: { w, h, ...(dpr !== null ? { dpr } : {}) } } : {}), ...(typeof e.lens === "string" && LENS.test(e.lens) ? { lens: e.lens } : {}) };
     }
     case "move": {
       const x = num(e.x, -100_000, 100_000), y = num(e.y, -100_000, 100_000);
-      return x === null || y === null ? null : { t, kind: "move", x, y, ...rid };
+      return x === null || y === null ? null : { t, kind: "move", x, y, ...rid, ...el };
     }
     case "select": {
       if (typeof e.quote !== "string") return null;
       const quote = plainMsg(e.quote).slice(0, 500);
-      return quote.trim() ? { t, kind: "select", ...rid, quote } : null;
+      return quote.trim() ? { t, kind: "select", ...rid, ...el, quote } : null;
     }
+    case "view": {
+      if (!Array.isArray(e.ids)) return null;
+      const ids: string[] = [];
+      for (const i of e.ids) {
+        if (ids.length >= WT_LOG_VIEW_MAX) break;
+        if (typeof i === "string" && RECORD_ID.test(i) && !ids.includes(i)) ids.push(i);
+      }
+      return { t, kind: "view", ids };
+    }
+    case "open":
+    case "close":
+      return rid.recordId ? { t, kind: e.kind, ...rid } : null;
+    case "click":
+      return { t, kind: "click", ...rid, ...el };
     case "scroll": {
       const y = num(e.y, -1_000_000, 1_000_000);
       return y === null ? null : { t, kind: "scroll", y };

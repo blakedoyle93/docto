@@ -6,7 +6,8 @@
 // to the author's routes, without one to the reader upload path (no token header). The Record row is the author's only
 // for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
 import { AUTHOR_HEADER } from "./brand.js";
-import { WT_MAX_EVENTS, WT_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
+import { WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
+import { MAX_ELEMENT_KEY } from "./elements.js";
 
 export const WALK_CSS = `
 .rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
@@ -47,7 +48,7 @@ function wkVoice(t){
 const WK_MAX=${WT_MAX_EVENTS};
 // A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
 const WK_MAX_MS=(typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<${WT_MAX_MS})?window.__wkMaxMs:${WT_MAX_MS};
-const wk={later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
+const wk={view:null,later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
 const wkHdr=(h)=>Object.assign(wkTok()?{"${AUTHOR_HEADER}":wkTok()}:{},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
 async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
@@ -151,13 +152,42 @@ function wkLogOn(){
   const T=()=>Math.round(performance.now()-wk.t0);
   const push=(o)=>{if(wk.log.length<WK_MAX)wk.log.push(o);};
   const recOf=(n)=>{const e=n&&n.nodeType===1?n:n&&n.parentElement;const r=e&&e.closest?e.closest("[data-record-id]"):null;return r?r.getAttribute("data-record-id"):"";};
-  push({t:0,kind:"start",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1}});
+  // v2: the element under the pointer (its data-el key), only inside the record it belongs to.
+  const elOf=(n,rid)=>{const e=n&&n.nodeType===1?n:n&&n.parentElement;const x=e&&e.closest?e.closest("[data-el]"):null;if(!x||!rid)return "";const k=x.getAttribute("data-el")||"";const r=x.closest("[data-record-id]");return k&&k.length<=${MAX_ELEMENT_KEY}&&r&&r.getAttribute("data-record-id")===rid?k:"";};
+  // v2: each record's hash as drawn, so a comment placed later can tell a record that changed since.
+  const hashes=Object.create(null);let nh=0;
+  for(const r of document.querySelectorAll("[data-record-id][data-hash]")){
+    if(nh>=${WT_LOG_HASHES_MAX})break;
+    const id=r.getAttribute("data-record-id");
+    if(id&&!Object.prototype.hasOwnProperty.call(hashes,id)){hashes[id]=r.getAttribute("data-hash")||"";nh++;}
+  }
+  push({t:0,kind:"start",v:2,role:wkTok()?"author":"reader",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1},hashes:hashes});
+  // v2: the records at least half on screen (or filling half of it), when the scroll settles and every 5 s; the same list twice is skipped.
+  let lv=null,vT=0;
+  const view=()=>{
+    const H=innerHeight,ids=[];
+    for(const r of document.querySelectorAll("[data-record-id]")){
+      if(ids.length>=${WT_LOG_VIEW_MAX})break;
+      const id=r.getAttribute("data-record-id");
+      if(!id||ids.includes(id))continue;
+      const b=r.getBoundingClientRect();
+      if(b.height<=0||b.width<=0)continue;
+      const vis=Math.min(b.bottom,H)-Math.max(b.top,0);
+      if(vis>0&&vis>=Math.min(b.height,H)/2)ids.push(id);
+    }
+    const k=ids.join(" ");if(k===lv)return;lv=k;
+    push({t:T(),kind:"view",ids:ids});
+  };
+  // Called again when the media starts: what was logged before it is dropped, so the first view is written again.
+  wk.view=()=>{lv=null;view();};
+  view();
+  const vTick=setInterval(view,5000);
   let lx=-1,ly=-1,lm=-1000;
   const onMove=(e)=>{
     const n=T();if(n-lm<100)return;
     const x=Math.round(e.clientX),y=Math.round(e.clientY);if(x===lx&&y===ly)return;
     lm=n;lx=x;ly=y;
-    const o={t:n,kind:"move",x:x,y:y},r=recOf(e.target);if(r)o.recordId=r;push(o);
+    const o={t:n,kind:"move",x:x,y:y},r=recOf(e.target);if(r){o.recordId=r;const k=elOf(e.target,r);if(k)o.el=k;}push(o);
   };
   let selT=0,lq="";
   const onSel=()=>{
@@ -166,15 +196,26 @@ function wkLogOn(){
       const s=typeof getSelection==="function"?getSelection():null,q=s?String(s).trim():"";
       if(!q||q===lq)return;
       lq=q;
-      const o={t:at,kind:"select",quote:q.slice(0,500)},r=recOf(s.anchorNode);if(r)o.recordId=r;push(o);
+      const o={t:at,kind:"select",quote:q.slice(0,500)},r=recOf(s.anchorNode);if(r){o.recordId=r;const k=elOf(s.anchorNode,r);if(k)o.el=k;}push(o);
     },300);
   };
   let scT=0;
-  const onScroll=()=>{if(scT)return;scT=setTimeout(()=>{scT=0;push({t:T(),kind:"scroll",y:Math.round(scrollY)});},250);};
+  const onScroll=()=>{clearTimeout(vT);vT=setTimeout(view,300);if(scT)return;scT=setTimeout(()=>{scT=0;push({t:T(),kind:"scroll",y:Math.round(scrollY)});},250);};
+  // v2: a record opened or closed (the record itself, or a fold or Show all inside it).
+  const onToggle=(e)=>{const d=e.target;if(!d||d.tagName!=="DETAILS")return;const r=recOf(d);if(r)push({t:T(),kind:d.open?"open":"close",recordId:r});};
+  const onClick=(e)=>{
+    const at=T(),r=recOf(e.target),o={t:at,kind:"click"};
+    if(r){o.recordId=r;const k=elOf(e.target,r);if(k)o.el=k;}
+    push(o);
+    const x=r&&e.target&&e.target.closest?e.target.closest("[aria-expanded]"):null;
+    if(x&&!x.closest("#rec-pill"))setTimeout(()=>{const v=x.getAttribute("aria-expanded");if(v==="true"||v==="false")push({t:T(),kind:v==="true"?"open":"close",recordId:r});},0);
+  };
   addEventListener("pointermove",onMove,{passive:true,capture:true});
   document.addEventListener("selectionchange",onSel);
   addEventListener("scroll",onScroll,{passive:true});
-  wk.off=()=>{removeEventListener("pointermove",onMove,{capture:true});document.removeEventListener("selectionchange",onSel);removeEventListener("scroll",onScroll);clearTimeout(selT);clearTimeout(scT);};
+  document.addEventListener("toggle",onToggle,true);
+  addEventListener("click",onClick,{passive:true,capture:true});
+  wk.off=()=>{removeEventListener("pointermove",onMove,{capture:true});document.removeEventListener("selectionchange",onSel);removeEventListener("scroll",onScroll);document.removeEventListener("toggle",onToggle,true);removeEventListener("click",onClick,{capture:true});clearTimeout(selT);clearTimeout(scT);clearTimeout(vT);clearInterval(vTick);wk.view=null;};
 }
 async function wkStart(){
   // Set before any await: a second click while the picker is open starts nothing.
@@ -213,6 +254,7 @@ async function wkStart(){
   rec.onstart=()=>{
     const d=Math.round(performance.now()-wk.t0);wk.t0+=d;
     wk.log=wk.log.map((o)=>o.kind==="start"?o:Object.assign({},o,{t:o.t-d})).filter((o)=>o.t>=0);
+    if(wk.view)wk.view();
   };
   rec.onstop=()=>{wkFinish();};
   rec.onerror=()=>{wkFail("");};

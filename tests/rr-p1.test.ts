@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { walkScript } from "../src/walkthrough-client.js";
-import { WT_READER_UPLOAD } from "../src/walkthrough.js";
+import { WT_READER_UPLOAD, cleanEvent } from "../src/walkthrough.js";
 import { CALM_SRC } from "./calm-fixture.js";
 
 const doc = () => parseDoc(CALM_SRC, "d.md").doc;
@@ -46,5 +46,51 @@ describe("item 1: the recorder is on the reader page", () => {
     const [c] = await postChunk("tok");
     expect(c!.url.startsWith("/author/walkthrough/wt-")).toBe(true);
     expect(Object.values(c!.headers)).toContain("tok");
+  });
+});
+
+describe("item 2: log v2 is cleaned to the contract, v1 logs clean the same", () => {
+  it("v1 events clean exactly as before", () => {
+    expect(cleanEvent({ t: 0, kind: "start", viewport: { w: 1440, h: 900, dpr: 2 } })).toEqual({ t: 0, kind: "start", viewport: { w: 1440, h: 900, dpr: 2 } });
+    expect(cleanEvent({ t: 5, kind: "move", x: 1, y: 2, recordId: "c1" })).toEqual({ t: 5, kind: "move", x: 1, y: 2, recordId: "c1" });
+    expect(cleanEvent({ t: 6, kind: "select", quote: "hi", recordId: "c1" })).toEqual({ t: 6, kind: "select", recordId: "c1", quote: "hi" });
+    expect(cleanEvent({ t: 7, kind: "scroll", y: 300 })).toEqual({ t: 7, kind: "scroll", y: 300 });
+    expect(cleanEvent({ t: 8, kind: "stop" })).toEqual({ t: 8, kind: "stop" });
+  });
+  it("start keeps v 2, the role and the record hashes (valid ones, at most 2000)", () => {
+    const hashes: Record<string, unknown> = { c1: "0123abcd", c2: "ffffffff", "bad id": "0123abcd", c3: "nothex!!", c4: 5 };
+    const e = cleanEvent({ t: 0, kind: "start", v: 2, role: "reader", viewport: { w: 390, h: 800 }, hashes })!;
+    expect(e).toMatchObject({ t: 0, kind: "start", v: 2, role: "reader", viewport: { w: 390, h: 800 } });
+    expect({ ...(e.hashes as object) }).toEqual({ c1: "0123abcd", c2: "ffffffff" });
+    expect(cleanEvent({ t: 0, kind: "start", v: 2, role: "admin" })).not.toHaveProperty("role");
+    expect(cleanEvent({ t: 0, kind: "start", v: 3 })).not.toHaveProperty("v");
+    const many: Record<string, string> = {};
+    for (let i = 0; i < 2500; i++) many["r" + i] = "0123abcd";
+    expect(Object.keys(cleanEvent({ t: 0, kind: "start", v: 2, role: "author", hashes: many })!.hashes as object)).toHaveLength(2000);
+    const proto = cleanEvent(JSON.parse('{"t":0,"kind":"start","v":2,"role":"author","hashes":{"__proto__":"0123abcd"}}'))!;
+    expect(Object.keys(proto.hashes as object)).toEqual(["__proto__"]);
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+  it("view keeps valid ids, once each, at most 40", () => {
+    expect(cleanEvent({ t: 9, kind: "view", ids: ["c1", "c1", "bad id", 4, "c2"] })).toEqual({ t: 9, kind: "view", ids: ["c1", "c2"] });
+    expect(cleanEvent({ t: 9, kind: "view", ids: [] })).toEqual({ t: 9, kind: "view", ids: [] });
+    expect(cleanEvent({ t: 9, kind: "view" })).toBeNull();
+    expect((cleanEvent({ t: 9, kind: "view", ids: Array.from({ length: 60 }, (_, i) => "r" + i) })!.ids as string[])).toHaveLength(40);
+  });
+  it("move and select keep el (a valid element key, with its record); open, close and click", () => {
+    expect(cleanEvent({ t: 1, kind: "move", x: 1, y: 2, recordId: "c1", el: "row-2" })).toEqual({ t: 1, kind: "move", x: 1, y: 2, recordId: "c1", el: "row-2" });
+    expect(cleanEvent({ t: 1, kind: "move", x: 1, y: 2, el: "row-2" })).toEqual({ t: 1, kind: "move", x: 1, y: 2 });
+    expect(cleanEvent({ t: 1, kind: "move", x: 1, y: 2, recordId: "c1", el: "a‮b" })).toEqual({ t: 1, kind: "move", x: 1, y: 2, recordId: "c1" });
+    expect(cleanEvent({ t: 1, kind: "move", x: 1, y: 2, recordId: "c1", el: "x".repeat(121) })).toEqual({ t: 1, kind: "move", x: 1, y: 2, recordId: "c1" });
+    expect(cleanEvent({ t: 2, kind: "select", quote: "q", recordId: "c1", el: "Bank" })).toEqual({ t: 2, kind: "select", recordId: "c1", el: "Bank", quote: "q" });
+    expect(cleanEvent({ t: 3, kind: "open", recordId: "c1" })).toEqual({ t: 3, kind: "open", recordId: "c1" });
+    expect(cleanEvent({ t: 3, kind: "close", recordId: "c1" })).toEqual({ t: 3, kind: "close", recordId: "c1" });
+    expect(cleanEvent({ t: 3, kind: "open" })).toBeNull();
+    expect(cleanEvent({ t: 4, kind: "click" })).toEqual({ t: 4, kind: "click" });
+    expect(cleanEvent({ t: 4, kind: "click", recordId: "c1", el: "Bank", extra: 1 })).toEqual({ t: 4, kind: "click", recordId: "c1", el: "Bank" });
+  });
+  it("the page script writes every v2 event", () => {
+    const s = walkScript();
+    for (const k of ['kind:"view"', 'v:2', "hashes", 'kind:d.open?"open":"close"', 'kind:"click"', "o.el="]) expect(s).toContain(k);
   });
 });
