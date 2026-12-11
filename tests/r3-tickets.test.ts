@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 vi.setConfig({ testTimeout: 30_000 });
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -75,5 +75,19 @@ describe("docto actions", () => {
       expect(j.base).toMatch(/^[0-9a-f]{16,}$/);
     }
     await client.close();
+  });
+
+  it("skill step File tickets: list unfiled, file through the connector, write the ref back; Jira never replaces a description; no Done from the doc; no tokens", () => {
+    const skill = readFileSync(join(__dirname, "..", "skills", "doctopus", "SKILL.md"), "utf8");
+    const step = skill.split("\n").find((l) => l.startsWith("- **File tickets.**")) ?? "";
+    expect(step).toContain("docto actions <doc.md> --unfiled --json");
+    expect(step).toMatch(/`actions` with `unfiled` true/);
+    expect(step).toContain("`ticket:<linear|jira|github-issue>:<KEY>@<issue url>`");
+    expect(step).toContain("`ticket-status`");
+    expect(step).toMatch(/#r=<id>/);
+    expect(step).toMatch(/In Jira, create the issue or add a comment to an existing one: never replace or edit an issue's description/);
+    expect(step).toMatch(/Never claim Done from the doc/);
+    expect(step).toMatch(/Docto holds no tracker token/);
+    expect(skill).toMatch(/`action-no-ticket` \(advisory, never fails `--strict`/);
   });
 });
