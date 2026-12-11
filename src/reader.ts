@@ -501,13 +501,13 @@ export const READER_CSS = `
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
 .ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
 .ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
-/* One disclosure glyph (P4): a small graphite chevron drawn with two borders, right when shut and down when open, on every fold row (source chips, folds, a chart's data table). */
-:is(.ev-chip,.fold>summary,.rec .ch-data>summary)::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
-:is(.ev-chip[aria-expanded="true"],.fold[open]>summary,.rec .ch-data[open]>summary)::before{transform:rotate(45deg)}
+/* One disclosure glyph (P4): a small graphite chevron drawn with two borders, right when shut and down when open, on every fold row (source chips, folds, a chart's data table, a drawn record's or mock's Steps · N). */
+:is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary)::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+:is(.ev-chip[aria-expanded="true"],.fold[open]>summary,.rec .ch-data[open]>summary,.pb-fold[open]>summary)::before{transform:rotate(45deg)}
 .rec .ch-data>summary{display:flex;align-items:center;gap:var(--s1);list-style:none}
 .rec .ch-data>summary::-webkit-details-marker{display:none}
 .ev-chip:hover{color:var(--ink)}
-@media (prefers-reduced-motion:reduce){:is(.ev-chip,.fold>summary,.rec .ch-data>summary)::before{transition:none}}
+@media (prefers-reduced-motion:reduce){:is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary)::before{transition:none}}
 /* What backs a claim: secondary type, one hairline hanging in the gutter so the text keeps the edge. Evidence a conflict names is the same shape in amber and is never tucked. */
 .evidence,.ev-pending{margin:var(--s1) 0 var(--s4) -14px;padding-left:12px;border-left:2px solid var(--hair);font-size:var(--t2);line-height:1.55;color:var(--graphite);max-width:62ch}
 .ev-pending{border-left:2px dashed var(--warn)}

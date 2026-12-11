@@ -29,3 +29,19 @@ describe("2. no tracking on labels and buttons (DESIGN.md Tokens: sentence case,
     expect(hits).toEqual([]);
   });
 });
+
+import { READER_CSS } from "../src/reader.js";
+import { PLAYBACK_CSS } from "../src/playback.js";
+import { MOCK_CSS } from "../src/mock-view.js";
+
+describe("3. one chevron rule for every fold row (DESIGN.md Folds: one disclosure glyph, drawn in reader.ts)", () => {
+  const GLYPH = /([^{}]*)\{[^{}]*border-width:0 1\.5px 1\.5px 0[^{}]*rotate\(-45deg\)/g;
+  it("the step-list fold row draws no chevron of its own; reader.ts's one rule covers it, shut and open", () => {
+    expect([...PLAYBACK_CSS.matchAll(GLYPH)]).toEqual([]);
+    expect([...MOCK_CSS.matchAll(GLYPH)]).toEqual([]);
+    const rules = [...READER_CSS.matchAll(GLYPH)].map((m) => m[1].trim());
+    expect(rules.length).toBe(1);
+    expect(rules[0]).toContain(".pb-fold>summary");
+    expect(READER_CSS).toMatch(/:is\([^)]*\.pb-fold\[open\]>summary[^)]*\)::before\{transform:rotate\(45deg\)\}/);
+  });
+});
