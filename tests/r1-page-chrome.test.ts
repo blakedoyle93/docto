@@ -133,8 +133,8 @@ describe.skipIf(!canRun)("item 2: the Share row in Chrome", () => {
         await page.goto(`http://127.0.0.1:${p}/`);
         await openShare(page, theme);
         expect(await page.evaluate(() => document.documentElement.dataset.theme ?? "light")).toBe(theme);
-        expect(await rows(page)).toEqual(["Copy link", "Download", "Page", "Markdown", "Folder zip"]);
-        for (const name of ["Page", "Markdown", "Folder zip"]) {
+        expect(await rows(page)).toEqual(["Web page", "Markdown file", "Zip with comments"]);
+        for (const name of ["Web page", "Markdown file", "Zip with comments"]) {
           const b = await page.locator("#share-pop a", { hasText: name }).boundingBox();
           expect(b.height, name).toBeGreaterThanOrEqual(44);
         }
@@ -145,7 +145,7 @@ describe.skipIf(!canRun)("item 2: the Share row in Chrome", () => {
         await page.screenshot({ path: join(SHOTS, `2-share-${author ? "author" : "reader"}-${w}-${theme}.png`) });
 
         // Each download is the file the route names, and the row says so. A double click is one download.
-        for (const [label, name] of [["Page", "plan.html"], ["Markdown", "plan.md"], ["Folder zip", "plan.zip"]] as const) {
+        for (const [label, name] of [["Web page", "plan.html"], ["Markdown file", "plan.md"], ["Zip with comments", "plan.zip"]] as const) {
           const got: any[] = [];
           const seen = (d: any) => got.push(d);
           page.on("download", seen);

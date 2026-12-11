@@ -61,9 +61,9 @@ function library() {
 }
 
 describe("library page: search", () => {
-  it("opens with every doc, newest change first, and says how many", () => {
+  it("opens with every doc, the ones that need attention first, then newest change first, and says how many", () => {
     const p = openPage(renderLibrary(library()));
-    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Cache plan", "Seat holds", "Old research"]);
+    expect(p.titles()).toEqual(["Seat holds", "Old research", "Approval flow", "Refund policy", "Cache plan"]);
     expect(p.live()).toMatch(/5 docs/);
   });
 
@@ -73,12 +73,17 @@ describe("library page: search", () => {
     // Title, then a decision, then a claim.
     expect(p.titles()).toEqual(["Seat holds", "Cache plan", "Refund policy"]);
     expect(p.live()).toMatch(/3 of 5 docs/);
-    const snip = p.snippet(p.cards()[1]!);
-    expect(snip.hidden).toBe(false);
-    const marks = snip.querySelectorAll("mark");
-    expect(marks.map((m) => m.textContent)).toEqual(["seat"]);
-    expect(snip.textContent).toContain("Ship the read cache for seat maps.");
-    expect(snip.querySelector("a")!.getAttribute("href")).toBe("cache.html#r=d3");
+    // The hit is the card's latest decision: marked in place, no second copy (review-J J7), and the title opens it.
+    const cache = p.cards()[1]!;
+    expect(p.snippet(cache).hidden).toBe(true);
+    expect(cache.querySelector(".card-dd bdi")!.querySelectorAll("mark").map((m) => m.textContent)).toEqual(["seat"]);
+    expect(cache.querySelector(".card-dd bdi")!.textContent).toBe("Ship the read cache for seat maps.");
+    expect(cache.querySelector(".card-t")!.getAttribute("href")).toBe("cache.html#r=d3");
+    const refunds = p.snippet(p.cards()[2]!);
+    expect(refunds.hidden).toBe(false);
+    expect(refunds.querySelectorAll("mark").map((m) => m.textContent)).toEqual(["Seat"]);
+    await p.search("");
+    expect(cache.querySelector(".card-dd bdi")!.querySelectorAll("mark")).toHaveLength(0);
   });
 
   it("waits for the typing to stop: five keystrokes are one search", async () => {
@@ -94,7 +99,7 @@ describe("library page: search", () => {
     const p = openPage(renderLibrary(library()));
     await p.search("seat");
     await p.search("");
-    expect(p.titles()).toEqual(["Approval flow", "Refund policy", "Cache plan", "Seat holds", "Old research"]);
+    expect(p.titles()).toEqual(["Seat holds", "Old research", "Approval flow", "Refund policy", "Cache plan"]);
     expect(p.cards().every((c) => p.snippet(c).hidden)).toBe(true);
   });
 
@@ -145,9 +150,9 @@ describe("library page: filters, sort and views", () => {
     expect(p.document.querySelector(`#lib-status button[data-status="built"]`)).toBeNull();
     await p.click(`#lib-status button[data-status="researching"]`);
     expect(chip("researching").getAttribute("aria-pressed")).toBe("true");
-    expect(p.titles()).toEqual(["Refund policy", "Old research"]);
+    expect(p.titles()).toEqual(["Old research", "Refund policy"]);
     await p.click(`#lib-status button[data-status="shipped"]`);
-    expect(p.titles()).toEqual(["Refund policy", "Cache plan", "Old research"]);
+    expect(p.titles()).toEqual(["Old research", "Refund policy", "Cache plan"]);
     await p.search("seat");
     expect(p.titles()).toEqual(["Cache plan", "Refund policy"]);
     await p.search("");
@@ -161,7 +166,7 @@ describe("library page: filters, sort and views", () => {
     expect(p.$("lib-attn").textContent).toMatch(/Needs attention\s*2/);
     await p.click("#lib-attn");
     expect(p.titles()).toEqual(["Seat holds", "Old research"]);
-    expect(p.cards()[0]!.querySelector(".card-a")!.textContent).toMatch(/1 pending record in a decided doc/);
+    expect(p.cards()[0]!.querySelector(".card-a")!.textContent).toMatch(/1 record to review in a decided doc/);
     expect(p.cards()[1]!.querySelector(".card-a")!.textContent).toMatch(/No change for 340 days/);
   });
 
@@ -184,7 +189,7 @@ describe("library page: filters, sort and views", () => {
     const rows = p.decs();
     expect(rows.map((r) => r.querySelector("a")!.getAttribute("href"))).toEqual(["cache.html#r=d3", "holds.html#r=d1", "holds.html#r=d0", "refunds.html#r=d2"]);
     expect(rows.map((r) => r.dataset.state)).toEqual(["made", "made", "rejected", "proposed"]);
-    expect(rows[3]!.textContent).toMatch(/Not reviewed yet/);
+    expect(rows[3]!.textContent).toMatch(/To review/);
     expect(p.live()).toMatch(/4 decisions/);
   });
 
@@ -290,9 +295,12 @@ describe("library page: a snippet says when what it quotes is not approved", () 
     const p = openPage(renderLibrary(collectLibrary(root, { now: NOW })));
     const label = async (q: string) => { await p.search(q); return p.snippet(p.cards()[0]!).querySelector(".k")!.textContent; };
     expect(await label("walruses")).toBe("Claim");
-    expect(await label("zebras")).toBe("Claim · pending");
+    expect(await label("zebras")).toBe("Claim · to review");
     expect(await label("okapis")).toBe("Claim · draft");
-    expect(await label("quagga")).toBe("Decision · pending");
+    // The only decision is the latest one, shown on the card: marked there, with no snippet (review-J J7).
+    await p.search("quagga");
+    expect(p.snippet(p.cards()[0]!).hidden).toBe(true);
+    expect(p.cards()[0]!.querySelector(".card-dd mark")!.textContent).toBe("quagga");
   });
 });
 

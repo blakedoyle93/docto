@@ -8,7 +8,7 @@ import { fontCss } from "./fonts.js";
 import type { LibDecision, LibEntry, Library, UpdatedFrom } from "./library.js";
 import { LIB_JS, buildSearchIndex } from "./library-search.js";
 import { LOGO_DARK_CSS, faviconLink, logoSvg } from "./logo.js";
-import { DECISION_STATES, DOC_STATUSES, REVIEW_LABELS } from "./records.js";
+import { DECISION_STATES, DOC_STATUSES } from "./records.js";
 import { LIGHT_PALETTE, THEME_CSS, THEME_HEAD, THEME_HEAD_SCRIPT, THEME_JS, contentPolicy, escapeHtml, tidyScript } from "./render.js";
 import { ROBOTS_META } from "./seo-meta.js";
 
@@ -21,6 +21,9 @@ export const TAGS_MAX = 200;
 
 const esc = escapeHtml;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Which docs come first under "Needs attention first": the most pressing reason a doc has (an open conflict, a review day passed, records to review in a settled doc, no change for long); no reason last. */
+const ATTN_RANK: Record<string, number> = { conflicts: 1, review: 2, pending: 3, stale: 4 };
+export const attnRank = (e: { attention: readonly { kind: string }[] }): number => Math.min(9, ...e.attention.map((a) => ATTN_RANK[a.kind] ?? 9));
 const n = (x: number) => x.toLocaleString("en-US");
 const plural = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
 const day = (iso: string) => shortDate(iso, true);
@@ -48,34 +51,39 @@ export const UPDATED_FROM: Record<UpdatedFrom, string> = {
 const UPDATED_FROM_DIRTY = "From the file's modified time (it has a change that is not committed)";
 export const updatedFromText = (e: { updatedFrom?: UpdatedFrom; dated?: unknown; dirty?: boolean }): string => (e.updatedFrom === "file" && e.dirty ? UPDATED_FROM_DIRTY : e.updatedFrom ? UPDATED_FROM[e.updatedFrom] : "");
 
+/** The library's one review vocabulary, the doc page's: "approved", and "to review" for what is not (a draft says so). */
+export const LIB_REVIEW = { pending: "To review", draft: "Draft" } as const;
+
 function decisionChip(d: LibDecision): string {
-  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(REVIEW_LABELS[d.draft ? "draft" : "pending"])}</span>` : ""}`;
+  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(LIB_REVIEW[d.draft ? "draft" : "pending"])}</span>` : ""}`;
 }
 
 function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = new Map()): string {
   const sortTitle = esc(shownTitle(e.title).slice(0, 80).toLowerCase());
   if (e.error) {
-    return `<li class="card card-err" data-i="${i}" data-status="none" data-so="${DOC_STATUSES.length}" data-attn="0" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+    return `<li class="card card-err" data-i="${i}" data-status="none" data-so="${DOC_STATUSES.length}" data-attn="0" data-ar="9" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
       `<span class="card-t">${esc(e.rel)}</span>` +
       `<p class="card-e"><span class="st st-err">Not built</span> ${esc(e.rel)}:${e.error.line}: ${esc(e.error.message.slice(0, 400))}${e.error.count > 1 ? ` (and ${n(e.error.count - 1)} more)` : ""}</p>` +
       `<p class="card-s" hidden></p></li>`;
   }
   const status = e.status ?? "none";
   const meta: string[] = [];
-  if (e.updated) meta.push(`<span class="card-up" title="${esc(updatedFromText(e))}">Updated ${esc(day(e.updated))}</span>`);
-  if (e.created) meta.push(esc(`Created ${day(e.created)}`));
+  // Created only in the Updated tooltip: on most cards it is the same day (review-J J6).
+  const upTip = `${updatedFromText(e)}${e.created ? `. Created ${day(e.created)}` : ""}`;
+  if (e.updated) meta.push(`<span class="card-up" title="${esc(upTip)}">Updated ${esc(day(e.updated))}</span>`);
   if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
-  if (e.verified) meta.push(esc(`Verified until ${day(e.verified.until)}`));
-  const counts = [plural(e.sections, "section"), plural(e.records, "record")];
-  const flags = `${e.pending ? `<span class="pend">${n(e.pending)} ${e.pending === 1 ? "needs" : "need"} your review</span>` : ""}${e.conflicts ? `<span class="conf">${plural(e.conflicts, "open conflict")}</span>` : ""}`;
+  if (e.verified) meta.push(esc(`Review by ${day(e.verified.until)}`));
+  // Records and the count to review on one line; the to-review count is neutral, amber is kept for what Needs attention
+  // counts (the reasons block under the title, which also says any open conflict, so no conflict pill here).
+  const flags = e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : "";
   const l = e.latest;
-  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}">` +
+  return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-ar="${attnRank(e)}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}"${l ? ` data-ld="r=${esc(encodeURIComponent(l.id))}"` : ""}>` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
-    `<p class="card-m"><span class="st st-${status}">${e.status ? cap(e.status) : "No status"}</span><span class="card-dt">${meta.join(" · ")}</span></p>` +
-    `<p class="card-n"><span>${counts.join(" · ")}</span>${flags}</p>` +
-    (l ? `<p class="card-d"><span class="k">Latest decision</span> ${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
-    (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
     (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
+    `<p class="card-m">${e.status ? `<span class="st st-${status}">${cap(e.status)}</span>` : ""}<span class="card-dt">${meta.join(" · ")}</span></p>` +
+    `<p class="card-n"><span>${plural(e.records, "record")}</span>${flags}</p>` +
+    (l ? `<p class="card-d">${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
+    (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
     `<p class="card-s" hidden></p></li>`;
 }
 
@@ -87,7 +95,7 @@ function decisionRow(r: DecRow): string {
     `<span class="dec-d">${d.date ? esc(day(d.date)) : "No date"}</span>` +
     `<span class="dec-s">${decisionChip(d)}</span>` +
     `<a class="dec-t" href="${e.slug}.html#r=${encodeURIComponent(d.id)}">${esc(d.title)}</a>` +
-    `<span class="dec-w">${d.by ? `<span class="k">By</span> <bdi>${esc(d.by)}</bdi> · ` : ""}<span class="k">In</span> <bdi>${esc(shownTitle(e.title).slice(0, 80))}</bdi></span></li>`;
+    `<span class="dec-w">${d.by ? `<span class="k">By</span> <bdi>${esc(d.by)}</bdi> · ` : ""}<span class="k">In</span> <a class="dec-in" href="${e.slug}.html"><bdi>${esc(shownTitle(e.title).slice(0, 80))}</bdi></a></span></li>`;
 }
 
 const chip = (attr: string, value: string, label: string, count: number) =>
@@ -116,24 +124,25 @@ bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font-family:"Darumadrop One",var(--serif);font-size:30px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;padding-left:24px;border-left:1px solid var(--hair)}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .btn:hover{background:var(--brand);color:var(--paper)}
 main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
-.k{font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--graphite);margin-right:6px}
+.k{font:600 14px/1.2 var(--sans);color:var(--graphite);margin-right:6px}
 .lib-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:16px}
 .lib-sum{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin-right:auto}
 .seg{display:inline-flex;border:1px solid var(--ink);border-radius:var(--r)}
-.seg button{min-height:44px;padding:0 16px;border:0;background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.seg button{min-height:44px;padding:0 16px;border:0;background:transparent;font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .seg button+button{border-left:1px solid var(--ink)}
 .seg button[aria-pressed="true"]{background:var(--brand);color:var(--paper)}
 .seg .fn{font-weight:500;opacity:.8}
 .lib-find{position:relative;margin-bottom:12px}
 .lib-find input{display:block;width:100%;min-height:52px;padding:0 56px 0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;font:400 var(--t3)/1.2 var(--serif)}
 .lib-find input::placeholder{color:var(--graphite);opacity:1}
+.lib-find input:not(:placeholder-shown)+kbd{display:none}
 .lib-find kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);min-width:28px;padding:4px 8px;border:1px solid var(--hair);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);color:var(--graphite);text-align:center;pointer-events:none}
 .lib-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.fchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--hair);border-radius:var(--round);background:transparent;font:700 var(--t2)/1 var(--sans);letter-spacing:.02em;cursor:pointer}
+.fchip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--hair);border-radius:var(--round);background:transparent;font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .fchip:hover{border-color:var(--ink)}
 .fchip[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .fn{font-weight:500;font-variant-numeric:tabular-nums}
@@ -142,17 +151,19 @@ main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .lib-sort{margin-left:auto;display:flex;align-items:center;gap:8px;font:500 var(--t2)/1 var(--sans);color:var(--graphite)}
 .lib-sort select{min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans)}
 .lib-live{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin:12px 0}
+.lib-def{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);margin:0 0 12px;max-width:62ch}
 .lib-cap,.lib-part{font:500 var(--t2)/1.4 var(--sans);margin:0 0 12px;padding:10px 14px;border-left:3px solid var(--ink);background:var(--hair-soft)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
-.card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--hair);border-radius:var(--r)}
+.card{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--hair);border-radius:var(--r)}
 .card:hover,.card:focus-within{border-color:var(--ink)}
-.card-t{font:600 var(--t4)/1.2 var(--serif);color:var(--ink);text-decoration:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-box-pack:center;-webkit-line-clamp:3;overflow:hidden;min-height:44px}
-a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
+.card-t{font:600 var(--t4)/1.2 var(--serif);color:var(--ink);text-decoration:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+a.card-t::after{content:"";position:absolute;inset:0;border-radius:var(--r)}
+.card:hover a.card-t{text-decoration:underline;text-decoration-thickness:1px}
+.card-s a,.card-o button.tag{position:relative;z-index:1}
 .card-m,.card-n,.card-d,.card-o{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .card-d{color:var(--ink);align-items:baseline}
 .card-dd{flex:1 1 12rem;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.st,.ds{display:inline-block;padding:4px 8px 3px;border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
-.st-none{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
+.st,.ds{display:inline-block;padding:3px 8px 2px;border-radius:var(--r);font:600 14px/1.2 var(--sans);white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
 .st-researching{border-color:var(--k-claim)}
 .st-decided{background:var(--k-decision);border-color:var(--k-decision);color:var(--paper)}
 .st-built{background:var(--k-claim);border-color:var(--k-claim);color:var(--paper)}
@@ -160,11 +171,13 @@ a.card-t:hover{text-decoration:underline;text-decoration-thickness:1px}
 .st-archived{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
 .st-err{background:var(--red);border-color:var(--red);color:var(--paper)}
 .ds-made{background:var(--ink);color:var(--paper)}
+[data-theme="dark"] :is(.st-decided,.st-built,.st-shipped,.ds-made){background:transparent;color:var(--ink)}
+@media (prefers-color-scheme:dark){:root:not([data-theme]) :is(.st-decided,.st-built,.st-shipped,.ds-made){background:transparent;color:var(--ink)}}
 .ds-proposed{border-style:dashed}
 .ds-superseded{border-color:var(--graphite);color:var(--graphite);text-decoration:line-through}
 .ds-rejected{border-color:var(--red);color:var(--red)}
-.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--amber);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
-.conf{display:inline-block;padding:3px 8px 2px;border:1.5px solid var(--k-conflict);border-radius:var(--r);font:700 var(--t1)/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.trv{display:inline-block;padding:3px 8px 2px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.2 var(--sans);color:var(--graphite)}
+.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--graphite);border-radius:var(--r);font:600 14px/1.2 var(--sans);color:var(--ink)}
 .tag{display:inline-block;max-width:100%;padding:3px 10px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.4 var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.tag{background:transparent;cursor:pointer;line-height:1.4}
 button.tag:hover{border-color:var(--ink)}
@@ -174,19 +187,19 @@ button.tag[aria-pressed="true"]{background:var(--brand);border-color:var(--brand
 .tchip .tn{max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
 .tmore{border-style:dashed}
 .own{display:inline-flex;align-items:baseline;margin-right:4px}
-.card-a{margin-top:auto;padding:8px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);font:500 var(--t2)/1.4 var(--sans)}
+.card-a{padding:8px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);font:500 var(--t2)/1.4 var(--sans)}
 .card-e{font:500 var(--t2)/1.5 var(--sans)}
 .card-err{border-style:dashed}
 .card-s{padding-top:8px;border-top:1px solid var(--hair);font:400 var(--t2)/1.5 var(--serif)}
-.card-s a{color:inherit;text-decoration:none}
-.card-s a:hover{text-decoration:underline;text-decoration-thickness:1px}
+.card-s .more{font:500 var(--t2)/1.5 var(--sans);white-space:nowrap}
 mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;border-radius:1px}
 .decs{border-top:1px solid var(--ink)}
 .lib-ns{margin:28px 0 4px;font:600 var(--t4)/1.2 var(--serif);color:var(--ink)}
-.dec{display:grid;grid-template-columns:7rem 9.5rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:2px 0;border-bottom:1px solid var(--hair)}
+.dec{display:grid;grid-template-columns:7rem 11.5rem minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--hair)}
 .dec-d{font:500 var(--t2)/1.4 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
 .dec-s{display:flex;flex-wrap:wrap;gap:6px}
-.dec-t{display:flex;align-items:center;min-height:44px;font:600 var(--t3)/1.35 var(--serif);color:var(--ink);text-decoration-color:var(--hair)}
+.dec-t{position:relative;font:600 var(--t3)/1.35 var(--serif);color:var(--ink);text-decoration-color:var(--hair)}
+.dec-t::after{content:"";position:absolute;left:0;right:0;top:50%;height:max(100%,44px);transform:translateY(-50%)}
 .dec-t:hover{text-decoration-color:var(--ink)}
 .dec-w{grid-column:3;font:500 var(--t2)/1.4 var(--sans);color:var(--graphite)}
 .lib-none,.lib-empty{padding:40px 20px;border:1px dashed var(--hair);border-radius:var(--r);text-align:center}
@@ -202,8 +215,11 @@ mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;bor
 /* One line each: a phone broke "Library" and "Dark" mid-word. */
 .bar h1{padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar-in .btn{white-space:nowrap}
-.lib-sort{margin-left:0;width:100%}
-.lib-sort select{flex:1}
+/* One row that scrolls sideways inside itself, so the first card starts in the top 40% of a phone (review-J J9). */
+.lib-filt{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;margin:0 calc(-1 * var(--pad)) 8px;padding:0 var(--pad) 6px;scroll-padding:0 var(--pad)}
+.lib-filt .chips{flex-wrap:nowrap}
+.lib-filt .fchip,.lib-sort{flex:none;white-space:nowrap}
+.lib-sort{margin-left:0}
 .lib-find kbd{display:none}
 .lib-find input{padding-right:16px}
 .dec{grid-template-columns:minmax(0,1fr);gap:6px}
@@ -225,7 +241,7 @@ main{padding:12px 0;max-width:none}
 .cards{display:block}
 .card{break-inside:avoid;border:0;border-bottom:1px solid var(--hair);padding:10px 0;background:none}
 .card-t{font-size:var(--t3);-webkit-line-clamp:unset;display:block;min-height:0}
-.dec-t{display:inline;min-height:0}
+.dec-t::after{content:none}
 .card-s{display:none!important}
 .dec{break-inside:avoid}
 a{color:inherit;text-decoration:none}
@@ -254,8 +270,14 @@ const IX=JSON.parse($("${LIB_DATA_ID}").textContent);
 const docsList=$("lib-docs"),decsList=$("lib-decs"),live=$("lib-live"),none=$("lib-none"),noneT=$("lib-none-t"),sortSel=$("lib-sort");
 const cards=[...docsList.querySelectorAll(".card")],decs=[...decsList.querySelectorAll(".dec")];
 const snips=cards.map(c=>c.querySelector(".card-s")),heads=cards.map(c=>c.querySelector(".card-t"));
+// A card title's own address: while a search is on the title (and Enter) go to the hit, and back here when it is cleared.
+const homes=heads.map(h=>h.getAttribute("href"));
+// The latest decision's sentence on each card: a hit on that decision is marked in place, with no second copy below.
+const lds=cards.map(c=>c.querySelector(".card-dd bdi")),ldText=lds.map(b=>b?b.textContent:""),marked=cards.map(()=>false);
 const KIND=["Title","Decision","Claim","Text"];
-const st={view:"docs",status:{},state:{},tags:{},attn:false,sort:sortSel.value||"updated",q:""};
+// The first sort offered is the one the page opens in: Needs attention first when a doc needs it, else Last changed.
+const SORT0=(sortSel.querySelector("option")||{value:"updated"}).value;
+const st={view:"docs",status:{},state:{},tags:{},attn:false,sort:sortSel.value||SORT0,q:""};
 // Tags by number: a chip and a card's tag carry the number, the name is the chip's own text.
 const tagChips=[...D.querySelectorAll("#lib-tags button[data-tag]")],tagMore=$("lib-tags-more");
 const TAGN=[];for(const b of tagChips){const n=b.querySelector(".tn");TAGN[+b.dataset.tag]=n?n.textContent:"";}
@@ -279,13 +301,16 @@ function order(list,items){
 const byTitle=(a,b)=>a.dataset.title<b.dataset.title?-1:a.dataset.title>b.dataset.title?1:(+a.dataset.i)-(+b.dataset.i);
 const SORTS={
   title:byTitle,
+  need:(a,b)=>(+a.dataset.ar)-(+b.dataset.ar)||SORTS.updated(a,b),
   updated:(a,b)=>a.dataset.updated>b.dataset.updated?-1:a.dataset.updated<b.dataset.updated?1:byTitle(a,b),
   status:(a,b)=>(+a.dataset.so)-(+b.dataset.so)||byTitle(a,b)
 };
+// The count line is read out always, and shown only while a search or a filter narrows the list (the switch says the total).
+function seen(v){const c=v?"lib-live":"lib-live vh";if(live.className!==c)live.className=c;}
 function quoted(){return st.q.trim()?" \\u201c"+st.q.trim().slice(0,60)+"\\u201d":"";}
 function applyDocs(){
   const hits=libSearch(IX,st.q);
-  const rank=hits?new Map(hits.map((h,i)=>[h.d,{at:i,p:h.p}])):null;
+  const rank=hits?new Map(hits.map((h,i)=>[h.d,{at:i,p:h.p,m:h.m}])):null;
   const sts=on(st.status),tgs=on(st.tags);
   let shown=0;
   cards.forEach((c,j)=>{
@@ -293,22 +318,35 @@ function applyDocs(){
     const ok=(!sts.length||sts.includes(c.dataset.status))&&(!st.attn||c.dataset.attn==="1")&&(!tgs.length||tgs.every(t=>cardTags[j].includes(t)))&&(!rank||rank.has(i));
     if(c.hidden!==!ok)c.hidden=!ok;
     const sn=snips[j];
+    const href=homes[j],ld=lds[j];
+    let inPlace=false;
     if(ok&&rank){
-      const p=rank.get(i).p,href=heads[j].getAttribute("href");
+      const r=rank.get(i),p=r.p,to=href&&IX.pa[p]?href+"#"+IX.pa[p]:href;
+      if(href&&heads[j].getAttribute("href")!==to)heads[j].setAttribute("href",to);
+      inPlace=!!ld&&IX.pk[p]===1&&IX.pa[p]===c.dataset.ld;
       sn.replaceChildren();
-      const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"pending"):"");
-      const body=href?D.createElement("a"):D.createElement("span");
-      if(href)body.setAttribute("href",IX.pa[p]?href+"#"+IX.pa[p]:href);
-      paint(body,libSnippet(IX.pt[p],st.q,180));
-      sn.append(k,body);
-      sn.hidden=false;
-    }else if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
+      if(inPlace)paint(ld,libSnippet(ldText[j],st.q,ldText[j].length*4+4));
+      else{
+        const k=D.createElement("span");k.className="k";k.textContent=(KIND[IX.pk[p]]||"Text")+(IX.pn&&IX.pn[p]?" \u00b7 "+(IX.pn[p]===2?"draft":"to review"):"");
+        const body=href?D.createElement("a"):D.createElement("span");
+        if(href)body.setAttribute("href",to);
+        paint(body,libSnippet(IX.pt[p],st.q,180));
+        sn.append(k,body);
+      }
+      if(href&&r.m>0){const more=D.createElement("a");more.className="more";more.setAttribute("href",href);more.textContent=(inPlace?"":"and ")+r.m.toLocaleString("en-US")+" more in this doc";if(!inPlace)sn.append(" ");sn.append(more);}
+      sn.hidden=!sn.firstChild;
+    }else{
+      if(href&&heads[j].getAttribute("href")!==href)heads[j].setAttribute("href",href);
+      if(!sn.hidden){sn.hidden=true;sn.replaceChildren();}
+    }
+    if(inPlace)marked[j]=true;else if(marked[j]){marked[j]=false;ld.textContent=ldText[j];}
     if(ok)shown++;
   });
-  const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS.updated);
+  const cmp=rank?(a,b)=>{const x=rank.get(+a.dataset.i),y=rank.get(+b.dataset.i);return (x?x.at:1e9)-(y?y.at:1e9)||byTitle(a,b);}:(SORTS[st.sort]||SORTS[SORT0]);
   order(docsList,[...cards].sort(cmp));
   const filtered=sts.length||st.attn||tgs.length||rank;
   live.textContent=filtered?shown.toLocaleString("en-US")+" of "+plural(cards.length,"doc")+(rank?" for"+quoted():""):plural(cards.length,"doc");
+  seen(!!filtered);
   docsList.hidden=shown===0;
   none.hidden=shown!==0;
   if(shown===0)noneT.textContent="No docs match"+quoted()+(sts.length||st.attn||tgs.length?" with these filters":"")+".";
@@ -326,6 +364,7 @@ function applyDecs(){
     if(r.hidden!==!ok)r.hidden=!ok;
     if(ok)shown++;
   });
+  seen(!!(sts.length||toks.length));
   live.textContent=sts.length||toks.length?shown.toLocaleString("en-US")+" of "+plural(decs.length,"decision")+(toks.length?" for"+quoted():""):plural(decs.length,"decision");
   decsList.hidden=shown===0;
   none.hidden=shown!==0;
@@ -347,7 +386,7 @@ function sync(){
 // The search and filters live in the page address (after #), so Back, Forward, a reload and a pasted link restore them.
 // Read as data only: a value is kept when it names a chip, a tag or a sort this page has, and is never written as HTML.
 const HIST=typeof history==="object"&&history&&typeof location==="object"&&location&&typeof URLSearchParams==="function"?history:null;
-const SORT_KEYS=["updated","title","status"];
+const SORT_KEYS=[...sortSel.querySelectorAll("option")].map(o=>o.value);
 const has=(sel,key)=>[...D.querySelectorAll(sel)].map(b=>b.dataset[key]);
 function addr(){
   const u=new URLSearchParams();
@@ -356,7 +395,7 @@ function addr(){
   if(on(st.status).length)u.set("status",on(st.status).join(","));
   for(const t of on(st.tags))if(TAGN[+t])u.append("tag",TAGN[+t]);
   if(st.attn)u.set("attn","1");
-  if(st.sort!=="updated")u.set("sort",st.sort);
+  if(st.sort!==SORT0)u.set("sort",st.sort);
   if(on(st.state).length)u.set("state",on(st.state).join(","));
   return u.toString();
 }
@@ -378,7 +417,7 @@ function fromAddr(){
   st.state=pick(u.get("state"),has("button[data-state]","state"));
   st.tags={};for(const t of u.getAll("tag").slice(0,40)){const i=t?TAGN.indexOf(t):-1;if(i>=0)st.tags[i]=true;}
   st.attn=u.get("attn")==="1"&&!!$("lib-attn");
-  st.sort=SORT_KEYS.includes(u.get("sort"))?u.get("sort"):"updated";
+  st.sort=SORT_KEYS.includes(u.get("sort"))?u.get("sort"):SORT0;
   if(tm)clearTimeout(tm);tm=0;
   return true;
 }
@@ -389,6 +428,7 @@ function apply(){
   for(const e of D.querySelectorAll("[data-for]"))e.hidden=e.dataset.for!==st.view;
   if(docs){decsList.hidden=true;applyDocs();}else{docsList.hidden=true;applyDecs();}
   $("lib-decs-h").hidden=true;
+  const def=$("lib-def");if(def)def.hidden=!(docs&&st.attn);
 }
 let tm=0;
 // Typing rewrites the current address (one Back step per search, not per letter); a chip, a tag, the view and the sort each add a step.
@@ -410,7 +450,7 @@ D.addEventListener("click",(e)=>{
     act();q.focus();
   }
 });
-sortSel.addEventListener("change",()=>{settle();st.sort=SORT_KEYS.includes(sortSel.value)?sortSel.value:"updated";act();});
+sortSel.addEventListener("change",()=>{settle();st.sort=SORT_KEYS.includes(sortSel.value)?sortSel.value:SORT0;act();});
 if(typeof addEventListener==="function"){
   const back=()=>{const h=(location.hash||"").replace(/^#/,"");if(h===addr())return;if(fromAddr())apply();};
   addEventListener("popstate",back);addEventListener("hashchange",back);
@@ -485,7 +525,8 @@ ${LIBRARY_CSS}${LOGO_DARK_CSS}</style>
   const skipped = lib.skipped.length
     ? `<details class="lib-skip"><summary>${plural(lib.skipped.length, "file")} or ${lib.skipped.length === 1 ? "folder was" : "folders were"} skipped</summary><ul>${lib.skipped.slice(0, 200).map((s) => `<li><bdi>${esc(s.rel)}</bdi>: ${esc(s.reason)}</li>`).join("")}</ul></details>`
     : "";
-  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere. Needs attention is counted as of that day: a doc still researching or decided with no change for ${n(lib.staleDays)} days, pending records in a doc marked decided, built or shipped, an open conflict, or a doc verified until a day that has passed.</p>`;
+  const foot = `<p class="lib-foot">Built ${esc(day(lib.built))} by ${NAME} from files on one machine. Nothing on this page is fetched or sent anywhere.</p>`;
+  const attnDef = `<p class="lib-def" id="lib-def" hidden>Needs attention, as of ${esc(day(lib.built))}: a doc still researching or decided with no change for ${n(lib.staleDays)} days, records to review in a doc marked decided, built or shipped, an open conflict, or a review day that has passed.</p>\n`;
   const tail = `${skipped}\n${foot}\n</main>\n`;
   if (entries.length === 0) {
     return `${head}<div class="lib-empty" id="lib-empty"><h2>No docs here yet</h2><p>This folder holds no ${NAME} doc: a markdown file with the frontmatter and <code>:::</code> records ${CMD} writes.</p><p>Make the first one: <code>${CMD} new plan.md --title "Your feature"</code>, then build the library again.</p></div>
@@ -513,21 +554,23 @@ ${tail}<script type="module">${script}</script>
   const tagChips = tagList.map((t, i) => `<button type="button" class="fchip tchip" data-tag="${i}"${i >= TAGS_OPEN ? ' data-more="1"' : ""} aria-pressed="false"><span class="tn">${esc(t)}</span> <span class="fn">${n(tagCount.get(t) as number)}</span></button>`).join("");
   const tagRow = tagList.length ? `<div class="lib-ctl lib-tags" data-for="docs"><div class="chips" id="lib-tags" role="group" aria-label="Tags"><span class="k">Tags</span>${tagChips}${tagList.length > TAGS_OPEN ? `<button type="button" class="fchip tmore" id="lib-tags-more" aria-expanded="false" hidden></button>` : ""}</div></div>\n` : "";
   const stateChips = DECISION_STATES.filter((s) => byState.has(s)).map((s) => chip("state", s, cap(s), byState.get(s) as number)).join("");
-  // Cards are written newest change first: the order the page opens in, and the order it has with the script off.
-  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : shownTitle(a.e.title).toLowerCase() > shownTitle(b.e.title).toLowerCase() ? 1 : a.i - b.i));
+  // Cards are written in the order the page opens in, and the order it has with the script off: docs that need attention
+  // first (the most pressing reason first), then newest change first.
+  const first = entries.map((e, i) => ({ e, i })).sort((a, b) => attnRank(a.e) - attnRank(b.e) || ((a.e.updated ?? "") > (b.e.updated ?? "") ? -1 : (a.e.updated ?? "") < (b.e.updated ?? "") ? 1 : shownTitle(a.e.title).toLowerCase() < shownTitle(b.e.title).toLowerCase() ? -1 : shownTitle(a.e.title).toLowerCase() > shownTitle(b.e.title).toLowerCase() ? 1 : a.i - b.i));
   const failed = entries.filter((e) => e.error).length;
   const notes =
     (lib.unreached ? `<p class="lib-cap lib-partial" role="note">Partial library: ${n(lib.unreached)} of ${plural(entries.length, "doc")} were not built because the build ran out of time. They are listed below as Not built. Build a subfolder, or allow longer with ${ENV_PREFIX}_BUDGET_MS.</p>\n` : "") +
     (lib.capped ? `<p class="lib-cap" role="note">This library shows the first ${n(entries.length)} docs it found. The folder holds more: ${CMD} library stops at ${n(entries.length)}. Build a subfolder to see the rest.</p>\n` : "") +
     (index.cut ? `<p class="lib-part" role="note">Search reads the title, decisions and first ${n(index.perDoc)} characters of each doc here: ${plural(index.cut, "doc is", "docs are")} longer than that, and a word further in is only found by opening the doc.</p>\n` : "");
-  return `${head}<div class="lib-top"><p class="lib-sum">${plural(entries.length, "doc")}${failed ? `, ${n(failed)} not built` : ""} · ${plural(rows.length, "decision")}</p>` +
+  return `${head}<div class="lib-top">${failed ? `<p class="lib-sum">${n(failed)} not built</p>` : ""}` +
     `<div class="seg" role="group" aria-label="View"><button type="button" data-view="docs" aria-pressed="true">Docs <span class="fn">${n(entries.length)}</span></button><button type="button" data-view="decisions" aria-pressed="false">Decisions <span class="fn">${n(rows.length)}</span></button></div></div>
 ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search the library</label><input id="lib-q" type="search" placeholder="Search titles, decisions and text" autocomplete="off" spellcheck="false" aria-controls="lib-docs lib-decs"><kbd aria-hidden="true">/</kbd></div>
-<div class="lib-ctl" data-for="docs"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
+<div class="lib-ctl lib-filt" data-for="docs" role="group" aria-label="Filter and sort"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
     (attn ? `<button type="button" class="fchip fchip-attn" id="lib-attn" aria-pressed="false">Needs attention <span class="fn">${n(attn)}</span></button>` : "") +
-    `<label class="lib-sort">Sort <select id="lib-sort"><option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
+    `<label class="lib-sort">Sort <select id="lib-sort">${attn ? `<option value="need">Needs attention first</option>` : ""}<option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
 ${tagRow}<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
-<p class="lib-live" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
+<p class="lib-live vh" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
+${attn ? attnDef : ""}
 <ol class="cards" id="lib-docs">
 ${first.map((x) => cardHtml(x.e, x.i, tagAt)).join("\n")}
 </ol>
