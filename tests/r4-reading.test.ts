@@ -65,3 +65,14 @@ describe("Sequence step lists fold to Steps · N like flows and mocks", () => {
   });
 });
 
+describe("Tracking leftovers (DESIGN.md: no tracking on labels and controls)", () => {
+  it(".btn, .lib-back and .tl-date carry no letter-spacing; the date keeps tabular figures", async () => {
+    const src = readFileSync("src/render.ts", "utf8") + readFileSync("src/timeline-view.ts", "utf8");
+    for (const sel of [".btn", ".lib-back", ".tl-date"]) {
+      const rules = [...src.matchAll(new RegExp(`(?:^|[\\n\`}])${sel.replace(".", "\\.")}\\{([^}]*)\\}`, "g"))].map((m) => m[1]);
+      expect(rules.length, sel).toBeGreaterThan(0);
+      for (const r of rules) expect(r, sel).not.toMatch(/letter-spacing:\.0\d/);
+    }
+    expect(src).toMatch(/\.tl-date\{[^}]*font-variant-numeric:tabular-nums/);
+  });
+});

@@ -725,7 +725,7 @@ button,input{font:inherit;color:inherit}
 @media (max-width:699px){.crumb .cr-t{display:none}.crumb{color:var(--ink)}}
 .mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font-family:"Darumadrop One",var(--serif);font-size:26px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--brand);color:var(--paper)}
 .tools{display:flex;gap:8px;align-items:center;flex:none}
 .jump{position:relative}
@@ -1392,7 +1392,7 @@ export function tidyScript(js: string): string {
 /** The way back to the library, in a library build only. The address is fixed by the build, never taken from a doc. */
 /** Also how a library build knows a page as its own. */
 export const LIBRARY_LINK = `<a class="lib-back" href="index.html">Library</a>`;
-const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-height:44px;margin-left:6px;padding:0 4px;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;color:var(--blue)}
+const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-height:44px;margin-left:6px;padding:0 4px;font:700 var(--t2)/1 var(--sans);color:var(--blue)}
 @media print{.lib-back{display:none}}
 `;
 

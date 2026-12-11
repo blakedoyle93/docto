@@ -14,6 +14,8 @@ const ITEMS = {
   play: { sel: ".flowrec>.pb-list", click: ".flowrec>.pb-list .pb-play" },
   // Sequence step list folded.
   seq: { sel: '.seqrec>.pb-list', click: '.seqrec>.pb-list .pb-fold>summary' },
+  // Tracking leftovers: the timeline date.
+  tl: { sel: '.tl-date' },
   // Reader selection row.
   select: { sel: ".rec.type-claim .body p", select: true },
 };

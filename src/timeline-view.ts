@@ -54,7 +54,7 @@ export const TIMELINE_CSS = `
 .tl-row::before{content:"";position:absolute;left:-25px;top:4px;width:12px;height:12px;box-sizing:border-box;background:var(--paper);border:2.5px solid var(--k-diagram);border-radius:50%}
 .tl-row[data-when="now"]::before{background:var(--k-diagram)}
 .tl-dc{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
-.tl-date{font:600 var(--t1)/1.4 var(--sans);letter-spacing:.04em;color:var(--graphite);font-variant-numeric:tabular-nums}
+.tl-date{font:600 var(--t1)/1.4 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
 .tl-st{font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .tl-row[data-when="now"] .tl-st{color:var(--ink);font-weight:600}
 .tl-label{font:600 var(--t2)/1.4 var(--sans);color:var(--ink)}
