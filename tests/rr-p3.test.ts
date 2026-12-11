@@ -293,8 +293,9 @@ describe("item 4: a reader's recording through the runner, with a stubbed agent"
     ];
     writeFileSync(join(wd, "events.jsonl"), evs.map((e) => JSON.stringify(e)).join("\n") + "\n");
     writeFileSync(join(wd, "transcript.vtt"), "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nTen minutes feels short to me.\n\n00:00:06.000 --> 00:00:11.000\nCan you explain this jump?\n");
-    const m = { id: W, doc: "one.md", created: "2026-12-11T11:00:00.000Z", durationMs: 12_000, mime: "audio/webm", media: "media.webm", bytes: 4, hasVideo: false, hasAudio: true, surface: "none", events: "events.jsonl", eventCount: evs.length };
-    writeFileSync(join(wd, "manifest.json"), JSON.stringify({ ...m, sig: signWalkthrough(loadKey(true)!, m as never), role: "reader", reader: "Mara" }));
+    const m = { id: W, doc: "one.md", created: "2026-12-11T11:00:00.000Z", durationMs: 12_000, mime: "audio/webm", media: "media.webm", bytes: 4, hasVideo: false, hasAudio: true, surface: "none", events: "events.jsonl", eventCount: evs.length, role: "reader", reader: "Mara" };
+    // The role and the name are under the signature (listen-key v3, rr-p4).
+    writeFileSync(join(wd, "manifest.json"), JSON.stringify({ ...m, sig: signWalkthrough(loadKey(true)!, m as never) }));
     return { dir, file: join(dir, "one.md"), wd };
   }
   /** A stand-in for claude: records its argv, cwd and prompt, then answers with these lines as its result. */
@@ -352,8 +353,9 @@ process.stdin.on("end", () => {
   it("an author's recording (no reader role) still takes the author path", async () => {
     const { dir, wd } = readerRecording();
     const m = JSON.parse(readFileSync(join(wd, "manifest.json"), "utf8"));
-    delete m.role; delete m.reader;
-    writeFileSync(join(wd, "manifest.json"), JSON.stringify(m));
+    delete m.role; delete m.reader; delete m.sig;
+    // Signed again as the author's (v2): a role merely stripped from a reader's manifest no longer verifies (rr-p4).
+    writeFileSync(join(wd, "manifest.json"), JSON.stringify({ ...m, sig: signWalkthrough(loadKey(true)!, m as never) }));
     writeFileSync(join(wd, "events.jsonl"), '{"t":0,"kind":"start"}\n');
     const dump = join(mkdtempSync(join(tmpdir(), "rr-p3-dump-")), "call.json");
     const r = startRunner(dir, { claude: stub("Mainly: fine.\nGo ahead with these?", dump), pollMs: 100 });

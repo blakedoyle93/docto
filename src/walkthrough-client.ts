@@ -3,10 +3,10 @@
 // media the page keeps a pointer log: where the mouse is (about 10 a second) and which record is under it, what text is
 // selected, how far the page is scrolled, all with milliseconds from the start of the recording. If the screen picker
 // is cancelled, the voice and the log are still recorded. On every page, author or reader: with the author token it posts
-// to the author's routes, without one to the reader upload path (no token header). The Record row is the author's only
-// for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
-import { AUTHOR_HEADER } from "./brand.js";
-import { WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
+// to the author's routes, without one to the reader upload path (no token header); a reader's page with no server saves
+// one .docto-rec file instead (record import). The Record row is the author's only for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
+import { AUTHOR_HEADER, META_DOC, META_DOC_TITLE, STORAGE_PREFIX } from "./brand.js";
+import { REC_EXT, REC_MAGIC, WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_MAX_MS, WT_READER_UPLOAD, WT_TOTAL_MAX } from "./walkthrough.js";
 import { MAX_ELEMENT_KEY } from "./elements.js";
 
 export const WALK_CSS = `
@@ -32,6 +32,19 @@ export function walkScript(): string {
 // The author's token, read when used (the author script that holds it runs after this one), or "" on a reader's page.
 function wkTok(){return typeof AU_TOKEN==="string"&&AU_TOKEN?AU_TOKEN:"";}
 function wkUp(){return wkTok()?"/author/walkthrough/":"${WT_READER_UPLOAD}";}
+// A reader's page with no server to post to (opened from a file, or a built copy hosted anywhere) saves the recording as one
+// ${REC_EXT} file for record import. Decided at the start, by the page's own rule (render.ts fileOnly rewrites this test to
+// true in a built page, whose CSP refuses every request anyway), so no chunk is lost waiting for a 404 to say so.
+function wkNoServer(){return !wkTok()&&location.protocol!=="http:";}
+// The reader's name, as the comment form keeps it.
+function wkReader(){try{return String(localStorage.getItem("${STORAGE_PREFIX}-name")||"").trim().slice(0,64);}catch(e){return "";}}
+function wkMeta(n){const m=typeof document!=="undefined"?document.querySelector('meta[name="'+n+'"]'):null;return m?m.getAttribute("content")||"":"";}
+// The saved file: the magic line, one JSON header line, the media as recorded. JSON.stringify writes no raw newline, so the header is one line.
+function wkPack(parts,h){let n=0;for(const p of parts)n+=p.size;return new Blob([${JSON.stringify(REC_MAGIC)},JSON.stringify(Object.assign({v:1},h,{mediaBytes:n}))+"\\n"].concat(parts));}
+function wkFileName(doc,id){const b=String(doc||"").replace(/\\.md$/i,"").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^[.-]+/,"").slice(0,60)||"recording";return b+"-"+id+"${REC_EXT}";}
+function wkDownload(blob,name){const u=URL.createObjectURL(blob),a=wkEl("a",{href:u,download:name});a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);}
+// What the finishing call sends. A reader's carries the name: the reader route requires it.
+function wkDoneBody(ms,thr){return Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{},wkTok()?{}:{reader:wkReader()});}
 function wkEl(tag,attrs){
   if(typeof auEl==="function")return auEl(tag,attrs);
   const e=document.createElement(tag);
@@ -50,7 +63,7 @@ const WK_MAX=${WT_MAX_EVENTS};
 function wkRoleCap(){return wkTok()?${WT_MAX_MS}:${WT_READER_MAX_MS};}
 function wkCapMs(){const c=wkRoleCap();return (typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<c)?window.__wkMaxMs:c;}
 function wkCapWords(){return Math.round(wkRoleCap()/60000)+" minute";}
-const wk={view:null,later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
+const wk={save:false,parts:[],bytes:0,view:null,later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
 const wkHdr=(h)=>Object.assign(wkTok()?{"${AUTHOR_HEADER}":wkTok()}:{},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
 async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
@@ -132,6 +145,11 @@ function wkNoMic(){
   wkSay("Doctopus could not hear you. Allow the microphone for this page in the address bar.",20000,[{label:"Record again",fn:()=>{wkStart();}}]);
 }
 function wkSend(blob){
+  if(wk.save){
+    wk.seq++;wk.bytes+=blob.size;
+    if(wk.bytes>${WT_TOTAL_MAX}){wkFail("it reached the "+${Math.round(WT_TOTAL_MAX / 1024 / 1024)}+" MB limit");return;}
+    wk.parts.push(blob);return;
+  }
   const seq=wk.seq++,id=wk.id;
   wk.q=wk.q.then(()=>wkPostChunk(id,seq,blob));
 }
@@ -247,7 +265,7 @@ async function wkStart(){
   let rec;
   try{rec=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:64000},video?{videoBitsPerSecond:1000000}:{},mime?{mimeType:mime}:{}));}
   catch(e){stopAll();wk.busy=false;wkSay("This browser cannot record.");return;}
-  wk.id=wkId();wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;wk.capped=false;wk.audio=!!mic;
+  wk.id=wkId();wk.save=wkNoServer();wk.parts=[];wk.bytes=0;wk.seq=0;wk.q=Promise.resolve();wk.fail=false;wk.failWhy="";wk.log=[];wk.stopping=false;wk.fin=false;wk.capped=false;wk.audio=!!mic;
   wk.rec=rec;wk.disp=disp;wk.mic=mic;
   const st=disp?disp.getVideoTracks()[0].getSettings().displaySurface:"";
   wk.surface=disp?(st==="browser"||st==="window"||st==="monitor"?st:"window"):"none";
@@ -306,11 +324,21 @@ async function wkFinish(){
   // The recording and the conversation it continues (Record more), kept before anything awaited: a new recording may start while this one saves.
   const rid=wk.id,thr=wk.thread;
   await wk.q;
-  let ok=false,signed=true;
-  // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
-  if(wk.seq>0){
+  let ok=false,signed=true,saved="";
+  if(wk.save){
+    // No server: the reader downloads the recording and sends it to the author, who brings it in with record import.
+    if(wk.seq>0){
+      try{
+        const doc=wkMeta("${META_DOC}");saved=wkFileName(doc,rid);
+        wkDownload(wkPack(wk.parts,{id:rid,doc:doc,title:wkMeta("${META_DOC_TITLE}")||document.title,reader:wkReader(),mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log}),saved);
+        ok=true;
+      }catch(e){saved="";}
+    }
+    wk.parts=[];wk.bytes=0;
+  }else if(wk.seq>0){
+    // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
     try{
-      const r=await fetch(wkUp()+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{}))});
+      const r=await fetch(wkUp()+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(wkDoneBody(ms,thr))});
       ok=r.ok;
       if(ok){try{signed=(await r.clone().json()).signed!==false;}catch(e){}}
       if(!ok&&!wk.failWhy)wk.failWhy=await wkWhy(r);
@@ -325,6 +353,7 @@ async function wkFinish(){
   if(!ok){wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),12000,[{label:"Record again",fn:()=>{wkStart();}}]);return;}
   // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
   const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the "+wkCapWords()+" limit.":"";
+  if(saved){wkSay((cut?cut+" ":"")+"Downloaded as "+saved+". Send that file to the author.",12000);return;}
   const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
   if(signed&&typeof agMine==="function")agMine(true,rid,thr,ms);
   if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);

@@ -12,7 +12,8 @@ import { approver, pendingHint } from "./approval.js";
 import { figuresOf, nothingLine, planBase, planApprove, previewApprove } from "./approve-many.js";
 import { LIMITS } from "./limits.js";
 import { claimConfidence } from "./reader.js";
-import { CMD } from "./brand.js";
+import { CMD, STORAGE_PREFIX } from "./brand.js";
+import { REC_EXT } from "./walkthrough.js";
 import { docIdOf, loadReviews } from "./reviews.js";
 import { applyUndo, discardedPath, listUndo, planUndo, writeWithUndo } from "./undo.js";
 import { listVersions } from "./versions.js";
@@ -50,6 +51,7 @@ import { citeCheckCmd } from "./cite-cli.js";
 import { mockTokensCmd } from "./mock-tokens.js";
 import { importDoc } from "./import-fs.js";
 import { ADD_FLAGS, ADD_REQUIRED, COMMANDS, commandHelp, overview } from "./help.js";
+import { importRecording, recordingDocName } from "./record-import.js";
 /** The full reference. --help prints the grouped overview (help.ts) and then this; one command's own help is <command> --help. */
 const HELP = `Reference, every command and flag:
   ${CMD} check <file.md> [--strict]   Validate (git conflict markers, inside a code fence too, are an error with their line numbers: run git mergetool; an id used twice names both lines and prints the rename-id command that fixes it), count pending and approved records (a warning when a doc marked decided, built or shipped still has pending ones), lint (claims without evidence, bare refs, comments whose chart bar, flow box or other anchored element is gone), list open comments and research jobs. --strict fails on warnings
@@ -1644,6 +1646,41 @@ function newestDoc(folder: string): string | undefined {
 }
 
 /** docto start [folder] [--port N] [--no-open]: serve --author on the newest doc, runner on, browser opened. */
+/** `record import`: a recording a static page saved (a .docto-rec file) into walkthroughs/ beside the doc, as a reader's. */
+async function recordCmd(args: string[]): Promise<number> {
+  const usage = `usage: ${CMD} record import [<doc.md>] <file${REC_EXT}> [--reader NAME] [--force]\n`;
+  if (args[0] !== "import") { process.stderr.write(usage); return 1; }
+  const pos: string[] = [];
+  let reader: string | undefined;
+  let force = false;
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--reader") {
+      const v = args[++i];
+      if (v === undefined) { process.stderr.write(`--reader needs a name\n${usage}`); return 1; }
+      reader = v;
+    } else if (a === "--force") force = true;
+    else if (a.startsWith("-")) { process.stderr.write(`${CMD} record import: unknown flag ${a.replace(/[^\x21-\x7e]/g, "?").slice(0, 40)}\n${usage}`); return 1; }
+    else pos.push(a);
+  }
+  if (pos.length < 1 || pos.length > 2) { process.stderr.write(usage); return 1; }
+  let doc: string;
+  const rec = pos[pos.length - 1] as string;
+  if (pos.length === 2) doc = resolve(pos[0] as string);
+  else {
+    const named = await recordingDocName(rec);
+    if (!named.ok) { process.stderr.write(`${named.error}\n`); return 1; }
+    doc = resolve(named.doc);
+    if (!existsSync(doc)) { process.stderr.write(`the recording was made on ${named.doc}, which is not in this folder: run this beside it, or give the doc as record import <doc.md> <file>\n`); return 1; }
+  }
+  const r = await importRecording(doc, rec, { ...(reader !== undefined ? { reader } : {}), force });
+  if (!r.ok) { process.stderr.write(`${r.error}\n`); return 1; }
+  const where = `${basename(dirname(r.dir))}/${r.id}`;
+  process.stderr.write(`Imported ${String(r.manifest.reader)}'s recording into ${where}${r.manifest.sig ? "" : ` (unsigned: the listen key in ~/.${STORAGE_PREFIX} is missing or not safe, so ${CMD} listen will not report it)`}\n`);
+  process.stdout.write(`${where}\n`);
+  return 0;
+}
+
 async function startCmd(args: string[]): Promise<number> {
   let folder: string | undefined;
   let port: string | undefined;
@@ -1813,6 +1850,10 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = listenCmd(process.argv.slice(3));
 } else if (arg === "say") {
   process.exitCode = sayCmd(process.argv.slice(3));
+} else if (arg === "record") {
+  recordCmd(process.argv.slice(3)).then((code) => {
+    if (code !== 0) process.exitCode = code;
+  });
 } else if (arg === "start") {
   startCmd(process.argv.slice(3)).then((code) => {
     if (code !== 0) process.exitCode = code;

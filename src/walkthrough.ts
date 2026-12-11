@@ -6,6 +6,7 @@ import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, real
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { loadDocConfig } from "./doc-config.js";
+import { CMD } from "./brand.js";
 import { readRegular } from "./watch.js";
 import { plainMsg } from "./records.js";
 import { signWalkthrough } from "./listen-key.js";
@@ -28,6 +29,13 @@ export const WT_READER_MAX_MS = 20 * 60 * 1000;
 export const WT_MAX_EVENTS = 100_000;
 /** Where a reader's page (no author token) sends its recording. The route itself is Reader Record P4. */
 export const WT_READER_UPLOAD = "/reader/walkthrough/";
+/**
+ * A recording a static page saves for `docto record import` (Reader Record P4): this magic line, one JSON header line
+ * ({v:1, id, doc, title, reader, mime, surface, hasAudio, durationMs, log, mediaBytes}), then the raw media bytes. A header line
+ * plus raw media needs no base64 (+33%), no zip or CRC code in the page, and the import can copy the media straight across.
+ */
+export const REC_MAGIC = `${CMD.toUpperCase()}-REC 1\n`;
+export const REC_EXT = `.${CMD}-rec`;
 /** A recording that sent nothing for this long is over (a closed tab): the next one may start. */
 export const WT_IDLE_MS = 60_000;
 
@@ -245,12 +253,40 @@ export function sweepOldMedia(root: string, days: number, now: number, log?: (li
   return removed;
 }
 
+/** Who made a recording that is not the author's: a reader, by name (the review rule's name, already checked). */
+export interface WtReader { reader: string }
+
+/**
+ * Writes events.jsonl and manifest.json into a recording folder whose media is already in place. The one writer for both the
+ * routes and `docto record import`. A reader's recording is marked role "reader" with the reader's name, both under the signature
+ * (listen-key v3), and its start event says reader whatever was sent.
+ */
+export function writeRecording(dir: string, r: { id: string; doc: string; done: WtDone; bytes: number; media: string; key: Buffer | null; who?: WtReader; created?: string }): Record<string, unknown> {
+  const evs = r.who ? r.done.events.map((e) => (e.kind === "start" ? { ...e, role: "reader" } : e)) : r.done.events;
+  writeFileSync(join(dir, "events.jsonl"), evs.map((e) => JSON.stringify(e)).join("\n") + (evs.length ? "\n" : ""), { flag: "wx", mode: 0o600 });
+  const d = r.done;
+  const manifest: Record<string, unknown> = { id: r.id, doc: r.doc, created: r.created ?? new Date().toISOString(), durationMs: d.durationMs, mime: d.mime, media: r.media, bytes: r.bytes, hasVideo: d.hasVideo, hasAudio: d.hasAudio, surface: d.surface, events: "events.jsonl", eventCount: evs.length };
+  // A reader's role and name are under the signature (v3): a manifest with them stripped no longer verifies, so it never passes as the author's.
+  if (r.who) { manifest.role = "reader"; manifest.reader = r.who.reader; }
+  if (r.key) manifest.sig = signWalkthrough(r.key, manifest as never);
+  // After the signature, which does not cover it: the thread only names a saved session to resume, it widens nothing.
+  if (!r.who && d.thread && d.thread !== r.id) manifest.thread = d.thread;
+  const tmp = join(dir, `manifest.json.${process.pid}.tmp`);
+  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+  try { writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`); } finally { closeSync(fd); }
+  renameSync(tmp, join(dir, "manifest.json"));
+  return manifest;
+}
+
 interface Session { next: number; bytes: number; doc: string; dir: string; started: number; last: number; chain: Promise<void>; failed: boolean }
 
 /** Which recordings are under way, and the files they write. One at a time. */
 export class WalkthroughStore {
   private live = new Map<string, Session>();
-  constructor(private opts: { maxChunk?: number; maxTotal?: number; maxAll?: number; idleMs?: number; now?: () => number; log?: (line: string) => void } = {}) {}
+  /** maxMs: the longest a recording may run (WT_MAX_MS, or WT_READER_MAX_MS for the reader route's store). */
+  constructor(private opts: { maxChunk?: number; maxTotal?: number; maxAll?: number; maxMs?: number; idleMs?: number; now?: () => number; log?: (line: string) => void } = {}) {}
+  /** The longest this store's recordings may run. */
+  get maxMs(): number { return this.opts.maxMs ?? WT_MAX_MS; }
   private now = () => (this.opts.now ?? Date.now)();
 
   private dirOf(docFile: string, id: string): { root: string; dir: string } {
@@ -324,7 +360,7 @@ export class WalkthroughStore {
     if (!s) throw new WtError(404, "no such recording is running: start again");
     if (s.failed) throw new WtError(500, "the recording could not be written");
     if (seq !== s.next) throw new WtError(409, `expected chunk ${s.next}, got ${seq}`);
-    if (this.now() - s.started > WT_MAX_MS + 60_000) throw new WtError(413, `a recording is limited to ${WT_MAX_MS / 60_000} minutes: stop and start a new one`, true);
+    if (this.now() - s.started > this.maxMs + 60_000) throw new WtError(413, `a recording is limited to ${this.maxMs / 60_000} minutes: stop and start a new one`, true);
     if (s.bytes + data.length > maxTotal) throw new WtError(413, `a recording is limited to ${Math.round(maxTotal / 1024 / 1024)} MB: stop and start a new one`, true);
     // Reserved before the first await, so two chunks arriving together cannot both take the same place.
     s.next++;
@@ -341,8 +377,17 @@ export class WalkthroughStore {
     return { bytes: s.bytes };
   }
 
-  /** Closes recording `id`: media named by its type, the log, and the signed manifest. Returns what was written. */
-  async finish(docFile: string, id: string, done: WtDone, key: Buffer | null): Promise<{ dir: string; media: string; signed: boolean; manifest: Record<string, unknown> }> {
+  /** Ends recording `id` without keeping it: its place is freed and its folder removed. For a recording refused at the end (over the limit, no name). */
+  async abort(id: string): Promise<void> {
+    const s = this.live.get(id);
+    if (!s) return;
+    this.live.delete(id);
+    await s.chain.catch(() => undefined);
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+
+  /** Closes recording `id`: media named by its type, the log, and the signed manifest. Returns what was written. who: a reader's recording (the reader route). */
+  async finish(docFile: string, id: string, done: WtDone, key: Buffer | null, who?: WtReader): Promise<{ dir: string; media: string; signed: boolean; manifest: Record<string, unknown> }> {
     if (!WT_ID.test(id)) throw new WtError(400, "invalid walkthrough id");
     const s = this.live.get(id);
     if (!s || s.next === 0) throw new WtError(404, "no such recording is running");
@@ -351,16 +396,7 @@ export class WalkthroughStore {
     this.live.delete(id);
     const media = `media.${done.ext}`;
     renameSync(join(s.dir, "media.part"), join(s.dir, media));
-    const events = join(s.dir, "events.jsonl");
-    writeFileSync(events, done.events.map((e) => JSON.stringify(e)).join("\n") + (done.events.length ? "\n" : ""), { flag: "wx", mode: 0o600 });
-    const manifest: Record<string, unknown> = { id, doc: s.doc, created: new Date().toISOString(), durationMs: done.durationMs, mime: done.mime, media, bytes: s.bytes, hasVideo: done.hasVideo, hasAudio: done.hasAudio, surface: done.surface, events: "events.jsonl", eventCount: done.events.length };
-    if (key) manifest.sig = signWalkthrough(key, manifest as never);
-    // After the signature, which does not cover it: the thread only names a saved session to resume, it widens nothing.
-    if (done.thread && done.thread !== id) manifest.thread = done.thread;
-    const tmp = join(s.dir, `manifest.json.${process.pid}.tmp`);
-    const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-    try { writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`); } finally { closeSync(fd); }
-    renameSync(tmp, join(s.dir, "manifest.json"));
+    const manifest = writeRecording(s.dir, { id, doc: s.doc, done, bytes: s.bytes, media, key, ...(who ? { who } : {}) });
     return { dir: s.dir, media, signed: !!key, manifest };
   }
 }
