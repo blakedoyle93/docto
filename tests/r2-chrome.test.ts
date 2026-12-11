@@ -210,4 +210,16 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
   }, 60000);
 });
 
+describe("item 10: a source's controls are named for its source", () => {
+  const WHY = renderDoc(parseDoc(readFileSync(join(__dirname, "..", "examples", "why-doctopus.md"), "utf8"), "w.md").doc, undefined, { standalone: true });
+  it("two sources with one name get numbered labels; a lone source its name; no record has two 'Comment on this evidence'", () => {
+    const rec = (id: string) => { const i = WHY.indexOf(`data-record-id="${id}"`); return WHY.slice(i, WHY.indexOf("</details>", i)); };
+    expect(rec("e-stale-1")).toContain('aria-label="Comment on Hacker News 1"');
+    expect(rec("e-stale-2")).toContain('aria-label="Comment on Hacker News 2"');
+    expect(rec("e-stale-2")).toContain('data-of="Hacker News 2" aria-label="Show all of Hacker News 2"');
+    expect(rec("e-plan-1")).toContain('aria-label="Comment on runner.ts"');
+    expect(WHY).not.toContain('aria-label="Comment on this evidence"');
+  });
+});
+
 export { AUTHOR };

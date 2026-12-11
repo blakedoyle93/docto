@@ -53,9 +53,19 @@ const NOTE_TONE_WORDS = { info: "Info", warn: "Caution", tip: "Tip" } as const;
 
 /** The record icon's name: a drawing, image or table is commented on as a whole; a text record as itself. */
 const WHOLE_WORDS: Partial<Record<RecordType, string>> = { flow: "flow", sequence: "sequence", timeline: "timeline", schema: "schema", chart: "chart", mock: "mock", diagram: "diagram", figure: "image", options: "table" };
-function recCommentLabel(t: RecordType): string {
+function recCommentLabel(t: RecordType, source?: string): string {
   const w = WHOLE_WORDS[t];
+  // A source is named for its source (scan, P26): a record with two sources had two "Comment on this evidence" buttons.
+  if (t === "evidence" && source) return `Comment on ${source}`;
   return w ? `Comment on the whole ${w}` : `Comment on this ${t}`;
+}
+/** What a source's own controls call it: its source name, with a number when two sources under one record share that name ("Hacker News 2"). Empty when it names none. */
+function ownSourceName(r: DocRecord, par: DocRecord | undefined, ctx: DrawCtx): string {
+  if (r.type !== "evidence") return "";
+  const name = sourceName(r);
+  if (!name || !par) return name;
+  const same = (ctx.byParent.get(par.id) ?? []).filter((x) => x.type === "evidence" && sourceName(x) === name);
+  return same.length > 1 ? `${name} ${same.indexOf(r) + 1}` : name;
 }
 
 const TYPE_LABELS: Record<RecordType, string> = {
@@ -358,7 +368,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${bodyHtml()}</div>` : `<div class="body">${bodyHtml()}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
     // The same button for a section's lead, which Summary cuts to a few lines. It shows only where text is cut.
-    if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
+    // A source's own opener is named for its source (data-of; reader.ts capSync keeps the name in step with Show all and Show less), so a claim and its
+    // source no longer carry two controls both called "Show all".
+    const of = par ? ownSourceName(r, par, ctx) : "";
+    if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false"${of ? ` data-of="${escapeHtml(of)}" aria-label="Show all of ${escapeHtml(of)}"` : ""} hidden>Show all</button>`;
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r, ctx.doc.repoUrls) + (ctx.excerpts?.has(r.id) ? excerptHtml(ctx.excerpts.get(r.id) as Excerpt) : "");
   }
@@ -448,7 +461,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // (docApprovalLine). The author page keeps the stamp's node, hidden, for the one quiet line in the record's "..." menu; a reader finds it on the id's hover title.
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr" hidden>${escapeHtml(appr)}</span>` : ""}` +
-    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
+    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type, ownSourceName(r, par, ctx)))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
   // The rail is one quiet row (relations, code changed) and comments. Sources and pending evidence sit under the text; a nested record draws no rail.

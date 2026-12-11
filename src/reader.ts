@@ -628,6 +628,8 @@ function capSync(root){
   for(const c of cut){
     setHid(c.b,!c.open&&!c.over);
     setAttr(c.b,"aria-expanded",String(c.open));setText(c.b,c.open?"Show less":"Show all");
+    // A source's opener carries its source's name (render.ts data-of).
+    {const of=c.b.getAttribute&&c.b.getAttribute("data-of");if(of)setAttr(c.b,"aria-label",(c.open?"Show less of ":"Show all of ")+of);}
   }
 }
 // One pass a frame for the whole page, however many sections asked. With no frame clock (tests) it runs at once.
