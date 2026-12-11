@@ -538,7 +538,9 @@ export function renderSection(doc: Doc, section: string, assets?: RenderAssets):
  * The row of a closed fold: "Details · 3 more" (": risks" when every record inside is one kind), and "· 1 to review" when the run holds one (a run with a pending record
  * is drawn open). "More", not "notes": note is a record type, and the Menu's "Write a note" means that one (R3-E F15).
  */
-export function foldRowLabel(n: number, pending: number, kinds: readonly RecordType[] = []): string {
+export function foldRowLabel(n: number, pending: number, kinds: readonly RecordType[] = [], first?: string): string {
+  // R5-4: a fold of one record is named by that record's opening words ("Details · A cached call costs..."), clamped to one line in CSS (.fold-l).
+  if (n === 1 && !pending && first) return `Details · ${first}`;
   // R4-13: one kind inside, so the row names it ("Details · 1 more: evidence"); a mixed run keeps the plain row.
   const one = kinds.length && kinds.every((k) => k === kinds[0]) ? kinds[0]! : undefined;
   const word = one ? TYPE_LABELS[one].toLowerCase() : "";
@@ -550,7 +552,7 @@ export function foldRowLabel(n: number, pending: number, kinds: readonly RecordT
 function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
   const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
-  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${escapeHtml(foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type), item.shown[0] ? title(item.shown[0].r) : undefined))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
@@ -749,8 +751,6 @@ button,input{font:inherit;color:inherit}
 @media (max-width:699px){.doc-head{padding-top:var(--s5)}.doc-head h1{font-size:var(--t5);line-height:1.15}}
 
 main{margin:0;padding:0 var(--edge) 96px}
-/* A reader on a phone: the floating mark sits in the right gutter, so the text stops short of it (44px more on the right). The author's page is unchanged. */
-@media (max-width:699px){html:not([data-author]) main{padding-right:calc(var(--edge) + 44px)}}
 
 /* Sections: no rule and no decoration. A small ordinal in the left margin at 1440 and up (graphite, ink on the current one), nothing at narrower widths. Pink is for decided or proposed only. */
 body{counter-reset:sec}
@@ -769,6 +769,9 @@ body{counter-reset:sec}
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
+/* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text measure (58ch of the 17px body, said in this row's 14px). */
+.fold>summary{max-width:calc(var(--measure) * 17 / 14)}
+.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}
@@ -805,7 +808,7 @@ body{counter-reset:sec}
 .gd-prev-body .rec>summary>.rtitle::after,.tiles>.rec>summary>.rtitle::after{display:none}
 .slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);min-width:0}
 .chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap}
-.chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
+/* R5-6: the 14px 600 word is the label, with no bullet: a dot on the trail, the timeline and the header stage is a state mark (filled holds now, hollow not yet), never a plain bullet. */
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="action"]{--k:var(--k-action)}[data-type="assumption"]{--k:var(--k-assumption)}[data-type="requirement"]{--k:var(--k-requirement)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
 [data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="schema"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}
@@ -1432,7 +1435,7 @@ ${SKIP_HTML}
     `<div class="tools"></div></div></header>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${docMetaHtml(doc, model, "", "", statusLineHtml(doc, approvedLine, doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, "", "", statusLineHtml(doc, approvedLine, doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined))}
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

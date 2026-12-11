@@ -54,8 +54,10 @@ export const updatedFromText = (e: { updatedFrom?: UpdatedFrom; dated?: unknown;
 /** The library's one review vocabulary, the doc page's: "approved", and "to review" for what is not (a draft says so). */
 export const LIB_REVIEW = { pending: "To review", draft: "Draft" } as const;
 
-function decisionChip(d: LibDecision): string {
-  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${d.pending ? ` <span class="pend">${esc(LIB_REVIEW[d.draft ? "draft" : "pending"])}</span>` : ""}`;
+/** `counted`: the card's own line already says records are to review, so the decision does not say it again (R5-8); a draft still says Draft. */
+function decisionChip(d: LibDecision, counted = false): string {
+  const word = d.pending && !(counted && !d.draft) ? ` <span class="pend">${esc(LIB_REVIEW[d.draft ? "draft" : "pending"])}</span>` : "";
+  return `<span class="ds ds-${d.state}">${cap(d.state)}</span>${word}`;
 }
 
 function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = new Map()): string {
@@ -72,7 +74,7 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   const upTip = `${updatedFromText(e)}${e.created ? `. Created ${day(e.created)}` : ""}`;
   if (e.updated) meta.push(`<span class="card-up" title="${esc(upTip)}">Updated ${esc(day(e.updated))}</span>`);
   if (e.shared) meta.push(`<span>${esc(`Shared ${day(e.shared)}`)}</span>`);
-  if (e.verified) meta.push(`<span>${esc(`Review by ${day(e.verified.until)}`)}</span>`);
+  if (e.verified) meta.push(`<span>${esc(`Next check ${day(e.verified.until)}`)}</span>`);
   // Records and the count to review on one line; the to-review count is neutral, amber is kept for what Needs attention
   // counts (the reasons block under the title, which also says any open conflict, so no conflict pill here).
   const flags = e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : "";
@@ -80,9 +82,9 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-ar="${attnRank(e)}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}"${l ? ` data-ld="r=${esc(encodeURIComponent(l.id))}"` : ""}>` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
     (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
-    `<p class="card-m">${e.status ? `<span class="stg stg-${status}"><i aria-hidden="true"></i>${cap(e.status)}</span>` : ""}<span class="card-dt">${meta.join(" · ")}</span></p>` +
+    `<p class="card-m">${e.status ? `<span class="stg stg-${status}"><i aria-hidden="true"></i>${cap(e.status)}</span>` : ""}<span class="card-dt">${meta.join(" ")}</span></p>` +
     `<p class="card-n"><span>${plural(e.records, "record")}</span>${flags}</p>` +
-    (l ? `<p class="card-d">${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
+    (l ? `<p class="card-d">${decisionChip(l, e.pending > 0)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
     (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
     `<p class="card-s" hidden></p></li>`;
 }
@@ -118,7 +120,7 @@ bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;left:8px;top:-80px;z-index:20;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--blue);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:none}
 .skip:focus{top:8px}
-.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:3px solid var(--brand-pink)}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--hair)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;align-items:center;gap:8px 24px}
 .brand{display:flex;align-items:center;gap:8px;flex:none}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}
@@ -175,7 +177,9 @@ a.card-t::after{content:"";position:absolute;inset:0;border-radius:var(--r)}
 .stg-decided{--c:var(--accent)}
 .stg-archived{color:var(--graphite)}.stg-archived i{background:transparent;border:1.5px solid var(--graphite)}
 /* The stage leads the Updated line and the line wraps as text, so the word never sits alone on a line of its own. */
-.card-m{display:block}.card-dt>span{white-space:nowrap}.card-m>.stg{margin-right:2px}.card-m>.stg+.card-dt::before{content:"\\00b7" / "";margin:0 8px 0 6px}
+/* The meta line is the doc header's pattern (R5-8): each item on one line, its dot drawn in the gap before it, so a dot never ends a line; a dot that would start one falls outside the clip. */
+.card-m{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin:0 -4px;padding:0 4px;overflow:clip}.card-dt{display:contents}.card-dt>span{position:relative;white-space:nowrap}
+.card-dt>span+span::before,.card-m>.stg~.card-dt>span:first-child::before{content:"\\00b7" / "";position:absolute;left:-10px}
 .ds-made{background:var(--ink);color:var(--paper)}
 .ds-proposed{border-style:dashed}
 .ds-superseded{border-color:var(--graphite);color:var(--graphite);text-decoration:line-through}

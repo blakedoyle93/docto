@@ -92,6 +92,10 @@ function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
   return `<${tag} class="tr-t">${title}${to}</${tag}>`;
 }
 
+/** A superseded trail row is the section's one-liner (R5-7): the struck title (the link to the record), "Superseded 6 Dec" and an arrow to the replacement's row. */
+const trailSupLine = (m: DecisionModel, t: TrailItem) =>
+  `<p class="tr-t tr-sup"><a class="tr-t-a${t.r.label ? "" : " tr-auto"}" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}"><s>${esc(decisionTitle(t.r))}</s></a>${supersededLineHtml(m, t.r)}</p>`;
+
 /** "Replaces X" once the decision has taken effect; until then (a proposal, or one still pending review) it only would. */
 const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
   t.replaces ? `<p class="tr-was${t.replacing ? "" : " tr-would"}">${t.replacing ? "Replaces" : t.r.status !== "approved" && t.state !== "proposed" && t.state !== "rejected" ? "Would replace, once approved:" : "Would replace"} ${decLink(t.replaces, esc(decisionTitle(t.replaces)), prefix)}</p>` : "";
@@ -145,10 +149,12 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
     // One line per row: the title (the link to the record), then who, where, and a state word only where it differs from decided.
     const chg = changes.has(t.r.id);
     const src = kindAll && !t.r.decision?.url ? "" : sourceChip(t.r);
-    const meta = `${byAll ? "" : who(t)}${src}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
+    // R5-7 (P2, P25): every state word sits under the title, in this meta line ("Proposed", "Rejected"); a superseded row says
+    // its state once, on its one line (trailSupLine), and a replacing row leaves "Replaces ..." to its record and to that line.
+    const meta = `${byAll ? "" : who(t)}${src}${t.state === "proposed" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
     rows.push(
       `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}${chg ? " data-changes" : ""}>` +
-        `${cell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
+        `${cell(date)}<div class="tr-b">${t.state === "superseded" ? trailSupLine(m, t) : titleLine(t, "trail")}${t.replacing ? "" : replacesLine(t, "trail")}` +
         `${meta ? `<p class="tr-meta">${meta}</p>` : ""}</div></li>`,
     );
   }
@@ -297,7 +303,7 @@ export function decisionPartners(m: DecisionModel, r: DocRecord): DocRecord[] {
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
 .doc-meta{margin:0;padding:var(--s4) calc(var(--edge) + var(--comp) - var(--measure)) var(--s5) var(--edge)}
-/* The check stamp in the status slot: it may wrap (its days hold together); past the review day the words say so, the warn colour only repeats it. */
+/* The check stamp in the status slot: one item that drops to its own line whole (R5-5); only when it alone is wider than the line (320) does it wrap inside, its days holding together. Past the check day the words say so, the warn colour only repeats it. */
 .sl-p.doc-ver{white-space:normal;overflow-wrap:anywhere}
 .doc-ver-due{color:var(--warn)}
 .doc-ask{margin:0 0 var(--s3);font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}
@@ -358,6 +364,13 @@ main.has-trail{padding-bottom:40px}
 .tr-b>.tr-meta>*{position:relative}
 .tr-base .tr-b>.tr-meta{margin-top:-9px}
 .tr-b>.tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
+/* R5-7: a superseded row is one line, as in its section: struck title (cut first), "Superseded 6 Dec", arrow and replacement (cut with an ellipsis). Two lines on a phone. */
+.tr-t.tr-sup{flex-wrap:nowrap;gap:2px 10px}
+.tr-sup>.tr-t-a{flex:0 0 auto;min-width:0;max-width:45%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tr-sup>.sup-w,.tr-sup>.sup-to{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+/* The rail's hollow dot already marks a proposal: its meta word has no second dot (R4-8, R5-6). */
+.tr .tr-meta .dstate-proposed::before{content:none}
+@media (max-width:699px){.tr-t.tr-sup{flex-wrap:wrap}.tr-sup>.tr-t-a{max-width:100%}.tr-sup>.sup-to{flex:1 0 100%}.tr-sup>.sup-to>a{display:inline-block;padding:4px 0;min-height:44px;box-sizing:border-box}}
 .tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
 .tr-arr{flex:none;color:var(--ink);font:700 var(--t3)/1 var(--sans)}
 .tr-was{margin:0 0 2px;color:var(--ink);font:600 var(--t2)/1.4 var(--sans)}
@@ -407,7 +420,9 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .dec-meta .tr-meta>time{font-weight:500}
 .dec-rel{min-width:0;overflow-wrap:anywhere}
 .dec-rel a{color:inherit}
-.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
+.rec[data-dstate="superseded"]>summary .rtitle{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
+/* R5-10 (P1, P11): a reader who opens it chose to read the old statement: graphite, not struck. The struck title already says it no longer holds. */
+.rec[data-dstate="superseded"]>.rbody>.body{color:var(--graphite)}
 /* R4-3: the superseded decision's one line. Title, "Superseded 6 Dec" and the arrow to its replacement on one row, each cut
    with an ellipsis rather than wrapped; the shared disclosure chevron (reader.ts) at its start; the old body folds under it. */
 .rec[data-dstate="superseded"]>summary{flex-wrap:nowrap;gap:0 var(--s3);min-height:44px;max-width:var(--measure);padding-right:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
@@ -436,11 +451,11 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .why-i .body>:first-child{margin-top:0}
 .why-i .body p{margin:.6em 0 0}
 .why-i[data-state="superseded"] .body,.why-i[data-state="rejected"] .body{color:var(--graphite)}
-.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}
+.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}.why-i[data-state="superseded"] .body{color:var(--graphite)}
 .why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
 .why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t2);font-weight:600}
 .why-ev-k{font-weight:700}
-body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #dstrip{display:none}
+body.view-why #doc,body.view-why #trail,body.view-why #dstrip{display:none}
 @media (max-width:699px){
 .why-btn{margin-left:0}
 .tr{grid-template-columns:44px minmax(0,1fr);gap:10px}

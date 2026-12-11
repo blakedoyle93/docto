@@ -382,7 +382,7 @@ export function attentionOf(f: DocFacts, now: Date, staleDays: number): Attentio
     if (days >= staleDays) out.push({ kind: "stale", text: `No change for ${n(days)} days, still ${f.status}` });
   }
   // Verified until a day that has passed: whatever its status, the person who stood by it said to read it again by then.
-  if (f.verified && f.verified.until < today(now)) out.push({ kind: "review", text: `Review was due ${shortDate(f.verified.until, true)}${f.verified.by ? `, verified by ${f.verified.by}` : ""}` });
+  if (f.verified && f.verified.until < today(now)) out.push({ kind: "review", text: `Check was due ${shortDate(f.verified.until, true)}${f.verified.by ? `, checked by ${f.verified.by}` : ""}` });
   return out;
 }
 

@@ -496,8 +496,8 @@ export const READER_CSS = `
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
 .ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
 .ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
-/* A reader on a phone: main stops 44px short on the right for the floating mark (render.ts). A drawn record's frame takes that gutter back, so it is as wide as on the author's page (r3-polish 5); its text and notes keep the inset. A stacked mock does not scroll on its own, so the side panel's fade mask (render.ts), which would clip it to the record's box, is off. */
-@media (max-width:699px){html:not([data-author]) .rec>.rbody>figure{margin-right:-44px}html:not([data-author]) .doc-section>.rec[data-type="mock"]{-webkit-mask-image:none;mask-image:none}}
+/* A reader on a phone: prose and drawn records use the author's right edge (R5-1: the launcher tucks under 700px, so no gutter is held for it). A stacked mock does not scroll on its own, so the side panel's fade mask (render.ts), which would clip it to the record's box, is off. */
+@media (max-width:699px){html:not([data-author]) .doc-section>.rec[data-type="mock"]{-webkit-mask-image:none;mask-image:none}}
 /* One disclosure glyph (P4): a small graphite chevron drawn with two borders, right when shut and down when open, on every fold row (source chips, folds, a chart's data table, a drawn record's or mock's Steps · N). */
 :is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary,.tl-d>summary)::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
 :is(.ev-chip[aria-expanded="true"],.fold[open]>summary,.rec .ch-data[open]>summary,.pb-fold[open]>summary,.tl-d[open]>summary)::before{transform:rotate(45deg)}
@@ -523,8 +523,6 @@ export const READER_CSS = `
 /* Show all / Show less sits at the end of the words it opens or closes, on the text's left edge, as wide as its words. */
 .ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 /* The read line is not drawn: it is a live region for a screen reader. */
-.rl-short{display:none}
-@media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}
 @media print{.tz{display:none!important}.rec[data-tzc="1"]>.rbody>.body{display:block}}
 `;
 
@@ -547,9 +545,6 @@ function readCount(items){
   }
   const secs=words/${WORDS_PER_MINUTE}*60+visuals*${LOOK_SECONDS};
   return {shown:shown,total:items.length,words:words,visuals:visuals,minutes:shown?Math.max(1,Math.ceil(secs/60)):0};
-}
-function readLine(c,short){
-  return short?c.shown+" of "+c.total+" blocks, ~"+c.minutes+" min":"Showing "+c.shown+" of "+c.total+" blocks, about "+c.minutes+" min";
 }
 `;
 
@@ -725,23 +720,13 @@ function readItems(){
   return [...main.querySelectorAll(".rec")].map(el=>({shown:onScreen(el,seen),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",lead:el.getAttribute("data-lead")==="1"&&el.getAttribute("data-uncap")!=="1",type:el.getAttribute("data-type"),
     w:Number(el.getAttribute("data-w"))||0,tw:Number(el.getAttribute("data-tw"))||0,zw:Number(el.getAttribute("data-zw"))||0}));
 }
-const readEl=document.getElementById("readline");
-// The line is announced only once the reader has done something: the first fill at load is not news.
-if(readEl){
-  const live=()=>{readEl.setAttribute("aria-live","polite");};
-  document.addEventListener("pointerdown",live);document.addEventListener("keydown",live);
-}
 // Many things change the count in one turn (a depth click redraws every section, a lens opens dozens of records):
 // they all ask, and the line is worked out once, on the next frame.
 let readQ=false;
 function readSync(){if(readQ)return;readQ=true;frame(()=>{readQ=false;readNow();});}
 function readNow(){
-  if(!readEl)return;
   const c=readCount(readItems());
-  const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
-  // Both lengths are in the page and the stylesheet picks one, so the line never wraps at 390.
-  // "Showing N of N blocks" is the author's: a reader gets the reading time in the meta line and nothing else.
-  if(document.documentElement.hasAttribute("data-author"))readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
+  // R5-12: no hidden "Showing N of M blocks" line: the status slot says the record count and the meta line the reading time, once each.
   // Reading time for what is open on the page, the last-but-one item of the meta line (it stays hidden without script).
   const minEl=document.getElementById("meta-min");
   if(minEl){const t=c.minutes+" min";if(minEl.textContent!==t)minEl.textContent=t;if(minEl.hidden)minEl.hidden=false;}

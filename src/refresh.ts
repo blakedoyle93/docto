@@ -56,9 +56,9 @@ export function stillWords(f: Pick<FigureData, "captured" | "url">, age?: { days
 /** True when the review day has passed on `today`. */
 export const reviewDue = (v: Verified | undefined, today?: string): boolean => !!v && !!today && isDate(today) && v.until < today;
 
-/** The doc-level check stamp in the header's status slot: "Checked by Dana 9 Dec 2026, review by 9 Mar 2027". Past it: "review was due 9 Mar 2027". Never worded as record approval (R4-1). */
+/** The doc-level check stamp in the header's status slot: "Checked by Dana 9 Dec 2026, next check 9 Mar 2027". Past it: "check was due 9 Mar 2027". Never worded as record approval (R4-1), and never "review", which is the records' word (R5-5). */
 export function verifiedLine(v: Verified, today?: string): string {
   // A day never breaks across lines ("1 / Dec 2026"): its spaces are no-break spaces.
   const day = (d: string) => shortDate(d, true).replace(/ /g, "\u00a0");
-  return `Checked${v.by ? ` by ${v.by}` : ""} ${day(v.on)}, ${reviewDue(v, today) ? "review was due" : "review by"} ${day(v.until)}`;
+  return `Checked${v.by ? ` by ${v.by}` : ""} ${day(v.on)}, ${reviewDue(v, today) ? "check was due" : "next check"} ${day(v.until)}`;
 }
