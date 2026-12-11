@@ -4,7 +4,7 @@
 // selected, how far the page is scrolled, all with milliseconds from the start of the recording. If the screen picker
 // is cancelled, the voice and the log are still recorded. On every page, author or reader: with the author token it posts
 // to the author's routes, without one to the reader upload path (no token header); a reader's page with no server saves
-// one .docto-rec file instead (record import). The Record row is the author's only for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
+// one .docto-rec file instead (record import). The Record row is on every page; a reader gives a name before it records. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
 import { AUTHOR_HEADER, META_DOC, META_DOC_TITLE, STORAGE_PREFIX } from "./brand.js";
 import { REC_EXT, REC_MAGIC, WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_MAX_MS, WT_READER_UPLOAD, WT_TOTAL_MAX } from "./walkthrough.js";
 import { MAX_ELEMENT_KEY } from "./elements.js";
@@ -36,8 +36,10 @@ function wkUp(){return wkTok()?"/author/walkthrough/":"${WT_READER_UPLOAD}";}
 // ${REC_EXT} file for record import. Decided at the start, by the page's own rule (render.ts fileOnly rewrites this test to
 // true in a built page, whose CSP refuses every request anyway), so no chunk is lost waiting for a 404 to say so.
 function wkNoServer(){return !wkTok()&&location.protocol!=="http:";}
-// The reader's name, as the comment form keeps it.
-function wkReader(){try{return String(localStorage.getItem("${STORAGE_PREFIX}-name")||"").trim().slice(0,64);}catch(e){return "";}}
+// The reader's name, as the comment form keeps it (its own copy first: storage can be refused, and the form still knows the name).
+function wkReader(){if(typeof me==="function"){const n=me();if(n)return n;}try{return String(localStorage.getItem("${STORAGE_PREFIX}-name")||"").trim().slice(0,64);}catch(e){return "";}}
+// A reader's recording carries their name: the reader route refuses one without it, and a saved file needs one for record import.
+function wkNeedsName(){return !wkTok()&&!wkReader();}
 function wkMeta(n){const m=typeof document!=="undefined"?document.querySelector('meta[name="'+n+'"]'):null;return m?m.getAttribute("content")||"":"";}
 // The saved file: the magic line, one JSON header line, the media as recorded. JSON.stringify writes no raw newline, so the header is one line.
 function wkPack(parts,h){let n=0;for(const p of parts)n+=p.size;return new Blob([${JSON.stringify(REC_MAGIC)},JSON.stringify(Object.assign({v:1},h,{mediaBytes:n}))+"\\n"].concat(parts));}
@@ -354,10 +356,20 @@ async function wkFinish(){
   // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
   const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the "+wkCapWords()+" limit.":"";
   if(saved){wkSay((cut?cut+" ":"")+"Downloaded as "+saved+". Send that file to the author.",12000);return;}
+  // A reader's tab on this computer: it is with the author now.
+  if(!wkTok()){wkSay((cut?cut+" ":"")+"Sent to the author.",8000);return;}
   const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
   if(signed&&typeof agMine==="function")agMine(true,rid,thr,ms);
   if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);
   else wkPillOff();
+}
+// The Menu's Record row. A recording from the Menu starts a new conversation; Record more (the result card) names the one it continues.
+// A reader with no name gives it first, in the comment form's own name step (over the Menu button); its Continue is the click that opens the screen picker.
+function wkGo(){
+  if(wk.on||wk.busy)return;
+  wk.thread="";
+  if(wkNeedsName()&&typeof askWho==="function"){askWho(document.getElementById("more-btn"),()=>{if(!wk.on&&!wk.busy&&!wkNeedsName())wkStart();});return;}
+  wkStart();
 }
 function walkWire(){
   const b=document.getElementById("mi-record");
@@ -368,8 +380,7 @@ function walkWire(){
     const n=document.getElementById("mi-note");if(n)n.classList.add("hm-solid");
     return;
   }
-  // A recording from the Menu starts a new conversation; Record more (the result card) names the one it continues.
-  b.addEventListener("click",()=>{if(!wk.on&&!wk.busy){wk.thread="";wkStart();}});
+  b.addEventListener("click",wkGo);
   // The octopus that started the recording stops it: no menu during a recording, a save or while the share and microphone prompts are open.
   const host=document.getElementById("more"),btn=document.getElementById("more-btn");
   if(host&&btn){
@@ -383,7 +394,7 @@ function walkWire(){
     },true);
   }
 }
-// The author script wires its own Menu row; a reader's page wires here (no row yet, so nothing until one is drawn).
+// The author script wires its own Menu row; a reader's page wires here.
 if(typeof document!=="undefined"&&!document.documentElement.hasAttribute("data-author"))walkWire();
 `;
 }

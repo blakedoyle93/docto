@@ -853,6 +853,7 @@ function hide(){
 }
 // Closed from the keyboard or by sending: focus goes back to the part of the drawing the composer was opened on.
 function hideBack(){
+  if(cur&&cur.menu){const b=cur.back;hide();if(b&&typeof b.focus==="function")b.focus({preventScroll:true});return;}
   let back=cur&&cur.back;
   // Opened on a selection with no opener to go back to: the record's own heading row, so focus is not dropped on the page.
   if(!(back&&main.contains(back))&&cur&&pop.contains(document.activeElement)){const r=findRec(cur.recordId);back=r?r.querySelector("summary"):null;}
@@ -875,7 +876,8 @@ function position(){
   if(pop.hidden||!cur)return;
   const r=cur.rect(),m=8,bar=document.querySelector(".bar").getBoundingClientRect().bottom;
   if((r.bottom<bar||r.top>innerHeight)&&popState==="idle"){hide();return;}
-  if(coarse.matches){sheetClear(r,bar+m);return;}
+  // The Menu's name step is about nothing on the page: the sheet docks at the foot and the page stays where it is.
+  if(coarse.matches){sheetClear(cur.menu?{top:bar+m,bottom:bar+m}:r,bar+m);return;}
   // Never on top of what it is about. From a record's Ask button it opens below the button, clear of the record;
   // on a selection or a part of a drawing it opens above, and either flips when there is no room.
   const box=pop.getBoundingClientRect();
@@ -1194,6 +1196,15 @@ function showWho(then){
   whoForm.hidden=false;
   position();
   whoName.focus();
+}
+// The Menu's Record row on a reader's page (walkthrough-client.ts): the same name step, over the Menu button, before anything records.
+// then runs from the Continue press, so the screen picker it opens has the click it needs.
+function askWho(from,then){
+  hide();
+  const at=()=>from&&from.isConnected?from.getBoundingClientRect():{left:innerWidth-8,right:innerWidth-8,top:innerHeight-8,bottom:innerHeight-8,width:0,height:0};
+  cur={recordId:"",recordHash:"",quote:"",prefix:"",suffix:"",scope:"name",menu:true,back:from,rect:at};
+  pop.hidden=false;
+  showWho(()=>{hide();then();});
 }
 function inDomain(rec,node){
   if(node.nodeType===3)return domainNodes(rec).includes(node);

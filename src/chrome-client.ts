@@ -62,6 +62,14 @@ function recordFirstHtml(): string {
   );
 }
 
+/**
+ * A reader's Record row (Reader Record P5): the author's row, same id and look. What the reader says becomes comments for the author to keep;
+ * the doc is not edited. walkthrough-client.ts wires it (it asks the reader's name first, then records).
+ */
+function readerRecordHtml(): string {
+  return `<button type="button" class="hm-i hm-rec" id="mi-record"><span class="hm-rec-t">Record feedback</span><span class="hm-rec-s">Talk it through. The author gets your points as comments.</span></button>`;
+}
+
 /** The one Menu. Every page has it; what is in it depends on the page. Items keep the ids they had before they moved in here. */
 export function menuHtml(p: MenuParts): string {
   return (
@@ -70,7 +78,7 @@ export function menuHtml(p: MenuParts): string {
     // Three groups, a hairline between the ones that have a row to show (the page script hides an empty one): what comes back from readers, the doc, the view.
     // The comments row is put in the first group by the ask script, before the approved row.
     `<div class="hm-g" id="mg-feedback" data-g="feedback">` +
-    (p.author ? recordFirstHtml() + signoffHtml(p.unsigned ?? [], p.signed ?? 0) : "") +
+    (p.author ? recordFirstHtml() + signoffHtml(p.unsigned ?? [], p.signed ?? 0) : readerRecordHtml()) +
     `</div><div class="hm-g" id="mg-doc" data-g="doc">` +
     p.share +
     `<div class="jump" id="jump"><button type="button" class="hm-i keep jump-b" id="jump-b" aria-expanded="false" aria-controls="jump-pop">Jump to</button>` +
