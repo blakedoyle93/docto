@@ -71,6 +71,22 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       expect(await desk.page.evaluate(() => getComputedStyle(document.getElementById("more")!).translate), "1440 never tucks").toBe("none");
     } finally { await desk.ctx.close(); }
   }, 90000);
+  it("F2: after a #r= jump the rail and the crumb name the target's own section, until the reader scrolls", async () => {
+    for (const w of [1440, 390]) {
+      const { ctx, page } = await open(READER, w, { hash: "#r=c-cost-personal" });
+      try {
+        await page.waitForTimeout(600);
+        const cur = () => page.evaluate(() => ({ sec: document.querySelector("[data-section=costs]")!.hasAttribute("data-cur"), rail: (document.querySelector("#outline-list a[aria-current]") || { textContent: "" }).textContent, crumb: document.querySelector(".bar .crumb")!.textContent }));
+        const at = await cur();
+        expect(at.sec, `${w}: the record's section is current`).toBe(true);
+        expect(at.crumb, `${w}: the crumb names it`).toMatch(/Costs$/);
+        if (w === 1440) expect(at.rail).toMatch(/Costs/);
+        // The next scroll the reader makes hands the mark back to the spy.
+        await page.mouse.wheel(0, -600); await page.waitForTimeout(500);
+        expect((await cur()).sec, `${w}: a scroll up hands it back`).toBe(false);
+      } finally { await ctx.close(); }
+    }
+  }, 90000);
 });
 
 export { AUTHOR };

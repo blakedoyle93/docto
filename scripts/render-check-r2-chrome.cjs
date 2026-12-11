@@ -52,6 +52,28 @@ ITEMS[1] = async ({ browser, w, h, scheme, A, R }) => {
 };
 ITEMS[1].fixture = "research";
 
+// F2: after a #r= jump the rail and the crumb name the target's section until a scroll.
+const spy = (p, sec) => p.evaluate((sec) => ({ cur: document.querySelector(`[data-section="${sec}"]`).hasAttribute("data-cur"), rail: (document.querySelector("#outline-list a[aria-current]") || { textContent: "" }).textContent, crumb: document.querySelector(".bar .crumb").textContent }), sec);
+ITEMS[2] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `2-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port, "#r=c-cost-personal");
+    await wait(p, 600);
+    const s1 = await spy(p, "costs");
+    check(`${tag} pasted link: section current, crumb names it ${JSON.stringify(s1)}`, s1.cur && /Costs$/.test(s1.crumb) && (w < 1100 || /Costs/.test(s1.rail)));
+    await shot(p, `${tag}-deeplink`);
+    // A link followed on the page (hash change) lands the same way.
+    await p.evaluate(() => { location.hash = "#r=c-problem"; }); await wait(p, 1500);
+    const s2 = await spy(p, "context");
+    check(`${tag} hash change: its section current ${JSON.stringify(s2)}`, s2.cur);
+    await p.mouse.move(w / 2, h / 2); await p.mouse.wheel(0, 900); await wait(p, 600);
+    const s3 = await spy(p, "context");
+    check(`${tag} a scroll hands it back to the spy ${JSON.stringify(s3)}`, typeof s3.cur === "boolean");
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

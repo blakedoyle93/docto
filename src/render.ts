@@ -1089,6 +1089,23 @@ function wirePage(){
 export const OUTLINE_JS = `
 const outline=document.querySelector("nav.outline"),outlineList=document.getElementById("outline-list"),crumb=document.querySelector(".bar .crumb");
 let spyCur=null,spyQueued=false;
+// After a #r= jump the rail and the crumb name the record's own section (F2): a record landed in the middle of the screen may sit near the top of its
+// section, where the line the spy reads still falls in the section before. The hold lasts until the reader scrolls: the jump's own scroll is let
+// through until it has been quiet for 250ms; after that any scroll, wheel, touch or scroll key gives the mark back to the spy.
+let spyHold=null,spyHoldArmed=false,spyHoldT=0;
+function spyHoldOn(sec){
+  spyHold=sec||null;spyHoldArmed=false;clearTimeout(spyHoldT);
+  if(spyHold)spyHoldT=setTimeout(()=>{spyHoldArmed=true;},250);
+  spyCur=null;spyRun();
+}
+function spyHoldOff(){if(!spyHold)return;spyHold=null;clearTimeout(spyHoldT);spyQueue();}
+function spyHoldScroll(){
+  if(!spyHold)return;
+  if(spyHoldArmed){spyHoldOff();return;}
+  clearTimeout(spyHoldT);spyHoldT=setTimeout(()=>{spyHoldArmed=true;},250);
+}
+addEventListener("wheel",spyHoldOff,{passive:true});addEventListener("touchmove",spyHoldOff,{passive:true});
+addEventListener("keydown",(e)=>{if(/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key))spyHoldOff();});
 function outlineBuild(){
   if(!outline||!outlineList)return;
   outlineList.replaceChildren();
@@ -1164,6 +1181,7 @@ function spyRun(){
   let cur=null;
   for(const s of secs){if(s.getBoundingClientRect().top<=limit)cur=s;}
   if(secs.length&&scrollY+innerHeight>=document.documentElement.scrollHeight-2)cur=secs[secs.length-1];
+  if(spyHold&&secs.includes(spyHold))cur=spyHold;
   const id=cur?cur.id:null;
   if(id!==spyCur){
     spyCur=id;
@@ -1190,7 +1208,7 @@ function spyRun(){
   }
 }
 function spyQueue(){if(spyQueued)return;spyQueued=true;requestAnimationFrame(spyRun);}
-addEventListener("scroll",spyQueue,{passive:true});addEventListener("resize",spyQueue);
+addEventListener("scroll",()=>{spyHoldScroll();spyQueue();},{passive:true});addEventListener("resize",spyQueue);
 `;
 const SCRIPT = `
 const main=document.getElementById("doc");

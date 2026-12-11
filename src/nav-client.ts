@@ -96,6 +96,8 @@ function navShow(id,instant){
   rec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"center"});
   const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){s.classList.add("jf");s.addEventListener("blur",()=>s.classList.remove("jf"),{once:true});s.focus({preventScroll:true});}
   flashOnly(rec);
+  // The rail and the crumb name the record's own section until the reader scrolls (render.ts spyHoldOn).
+  if(typeof spyHoldOn==="function")spyHoldOn(rec.closest(".doc-section,#trail"));
   return rec;
 }
 function navSecEl(id){return [...main.querySelectorAll(".doc-section")].find(s=>s.getAttribute("data-section")===id)||null;}
