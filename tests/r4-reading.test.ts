@@ -23,7 +23,7 @@ describe("R4-11: a labelled record's label row is the toggle, with the shared ch
       expect(s).toContain(".rec>summary::after{order:2;margin:0 2px}");
       expect(s).toContain(".rec[open]>summary::after,.rec[open]>summary:not(:has(>.slug))>.rtitle::after{transform:rotate(45deg)}");
       // The open labelled row is a 44px target without moving the text.
-      expect(s).toContain('.rec:not(.q):not([data-dstate="superseded"])[open]>summary{min-height:44px;margin:-12px 0 calc(var(--s1) - 12px)}');
+      expect(s).toContain('.rec:not(.q):not([data-dstate="superseded"])[open]>summary{padding-top:20px;padding-bottom:var(--s1);margin-top:-20px;margin-bottom:0}');
       // At 1440 it is not drawn at rest (P7).
       expect(s).toContain("@media (min-width:1000px) and (hover:hover){.rec:not(:hover):not(:focus-within)>summary::after,.rec:not(:hover):not(:focus-within)>summary>.rtitle::after{visibility:hidden}}");
     });
@@ -64,3 +64,4 @@ describe("Sequence step lists fold to Steps · N like flows and mocks", () => {
     expect(PLAYBACK_CSS).toContain("@media print,(scripting:none){.pb-fold::details-content{content-visibility:visible!important;display:block!important;height:auto!important}");
   });
 });
+
