@@ -111,3 +111,25 @@ describe("R6-1: two related records show both links, no control; 'and N more' fr
     expect(css(html)).toMatch(/\.rail>\.rel\.rel-2\{height:auto/);
   });
 });
+
+describe.skipIf(!canRun)("R6-9: at 390 the tucked launcher stays clear of the text column, with a 44px hit area (P18)", () => {
+  it("tucked: the mark starts right of the 20px page margin; the button keeps 44px on screen", async () => {
+    const f = pageFile("doctopus-research");
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`file://${f}`);
+      await page.waitForTimeout(800);
+      const m = await page.evaluate(() => {
+        const h = document.getElementById("more")!;
+        const b = h.querySelector(".launcher-btn")!.getBoundingClientRect(), i = h.querySelector(".lc-i")!.getBoundingClientRect();
+        const text = document.querySelector("main .rec .body, main .rec p")!.getBoundingClientRect();
+        return { tuck: h.hasAttribute("data-tuck"), icon: i.left, textRight: text.right, hitW: Math.min(innerWidth, b.right) - b.left, hitH: b.height };
+      });
+      expect(m.tuck).toBe(true);
+      expect(m.icon, "mark clear of the text column").toBeGreaterThanOrEqual(m.textRight);
+      expect(m.hitW).toBeGreaterThanOrEqual(44);
+      expect(m.hitH).toBeGreaterThanOrEqual(44);
+    } finally { await ctx.close(); }
+  }, 30000);
+});
