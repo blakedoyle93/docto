@@ -345,7 +345,8 @@ main.has-trail{padding-bottom:40px}
 .tr-b::after{content:"";position:absolute;left:5.5px;top:20px;bottom:-30px;border-left:2px solid var(--hair)}
 .tr:last-child .tr-b::after{display:none}
 .tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
-.tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
+/* One hollow stroke (R6-4): proposed is told by its word, not a thinner ring. */
+.tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite)}
 .tr-base .tr-b::before{border-radius:var(--r);border-color:var(--graphite);background:var(--graphite)}
 .tr-base .tr-t{font:600 var(--t2)/1.5 var(--sans);color:var(--graphite)}
 .tr-base .tr-meta{margin-top:0}

@@ -137,10 +137,13 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .launcher-btn[aria-expanded="true"]::before,.launcher-btn[aria-expanded="true"]::after{animation:none;opacity:0}
 @media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}
 .launcher-btn .lc-i{width:36px;height:36px}
-/* Phone tuck (P18, review-IK F1): at rest the mark sits 55% off the right edge at 70%, so it is never on the line being read. It comes out on scroll up
-   (the chrome script clears data-tuck; scrolling down sets it again), while it has focus, while the Menu is open and while a pill sits beside it (data-pill). */
+/* Phone tuck (P18, review-IK F1): at rest the mark sits mostly off the right edge at 70%, its visible part inside the page margin, so it is never on
+   the line being read (R6-9: reader prose runs to the margin since R5-1). The button grows 16px to its left while tucked, so 44px of it stays on
+   screen to tap (the mark does not move inside it). It comes out on scroll up (the chrome script clears data-tuck; scrolling down sets it again),
+   while it has focus, while the Menu is open and while a pill sits beside it (data-pill). */
 .launcher{transition:translate 180ms var(--ease),opacity 180ms var(--ease)}
-.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"])){translate:55% 0;opacity:.7}}
+.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"])){translate:44px 0;opacity:.7}
+.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"]))>.launcher-btn{width:calc(var(--launch) + 16px);justify-content:flex-end;padding-right:10px}}
 @media (prefers-reduced-motion:reduce){
 .launcher-btn .lc-i{animation:none;transition:none}
 .launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{transform:none}
@@ -156,8 +159,11 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
-.jump-b::after,.hm-share-btn::after,.so-b::after{content:"+";margin-left:auto;color:var(--graphite)}
-.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after,.so-b[aria-expanded="true"]::after{content:"\\2212"}
+/* A Menu row that folds out in place ends in the page's one disclosure chevron (reader.ts), right when shut, down when open: never a "+",
+   which a screen reader also read as part of the row's name ("Share +"; R6-3, P2). Generated content is empty, so the name is the words. */
+.jump-b::after,.hm-share-btn::after,.so-b::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 2px 0 auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after,.so-b[aria-expanded="true"]::after{transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){.jump-b::after,.hm-share-btn::after,.so-b::after{transition:none}}
 /* Record feedback: the one solid row, two lines. Menu rows are 44px; this one is as tall as its words. */
 .hm-more-pop .hm-solid{width:calc(100% - 16px);margin:2px 8px 6px;border-radius:var(--r);background:var(--ink);color:var(--paper);font-weight:700}
 .hm-more-pop .hm-solid:hover,.hm-more-pop .hm-solid:focus-visible{background:var(--brand);color:var(--paper)}

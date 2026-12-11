@@ -549,10 +549,10 @@ export function foldRowLabel(n: number, pending: number, kinds: readonly RecordT
 }
 
 /** A run of folded records behind one closed row. */
-function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
+function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string, plain = false): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
   const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
-  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${escapeHtml(foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type), item.shown[0] ? title(item.shown[0].r) : undefined))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${escapeHtml(foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type), item.shown[0] && !plain ? title(item.shown[0].r) : undefined))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
@@ -593,9 +593,13 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
     let drawn = "";
     let run: DocRecord[] = [];
     const flush = () => { if (run.length) drawn += tileRows(run, render); run = []; };
+    let prev: DocRecord | undefined;
     for (const it of plan.items) {
-      if (it.kind === "rec") run.push(it.shown.r);
-      else { flush(); drawn += foldHtml(it, render); }
+      if (it.kind === "rec") { run.push(it.shown.r); prev = it.shown.r; continue; }
+      // A fold right under a chart that holds only that chart's source keeps the plain row: the chart's caption already
+      // says the source's opening words, 300px up (R6-2, P25).
+      const src = prev?.type === "chart" && it.shown.length === 1 && prev.chart?.source === it.shown[0]!.r.id;
+      flush(); drawn += foldHtml(it, render, src); prev = undefined;
     }
     flush();
     // Says what it means and goes to the (first) conflict record, which says how far the disagreement is settled.
@@ -674,7 +678,8 @@ function themeFollow(fn){
 export const D6_CSS = `
 a:not(.btn){text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
 .ref{text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
-.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{padding-left:12px;box-shadow:inset 3px 0 0 var(--accent)}
+/* The rule hangs in the gutter and the statement keeps the one text edge, as the title and meta line do (R6-5; the 12px indent came with the 2026-12-08 walkthrough fixes, not a ruling). */
+.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{margin-left:-15px;padding-left:12px;border-left:3px solid var(--accent)}
 html[data-author] .rec[data-status="pending"][data-type="claim"][data-draft]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark.inked{text-decoration:underline solid var(--hair) 1px;text-underline-offset:.22em}
@@ -767,11 +772,14 @@ body{counter-reset:sec}
 .view-lede{padding-bottom:0;margin-top:var(--s6)}
 /* A fold: the run of records the author put behind one row, right under the drawing it explains. A plain row, a chevron, 44px to hit; no hint text. Open, the records keep the section's own rhythm. */
 .fold{margin:0 0 var(--s5)}
-.fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
+.fold>summary{display:flex;align-items:center;gap:var(--s1);min-height:44px;color:var(--graphite);font:400 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
-/* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text measure (58ch of the 17px body, said in this row's 14px). */
-.fold>summary{max-width:calc(var(--measure) * 17 / 14)}
-.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text column. The column is 58ch of the body's 17px at
+   weight 400 (main resolves --comp there), so the row itself is set that way for its max-width to be the same 58ch, and only the words take the
+   row's 14px 500 (R6-2: 17/14 of 58ch at 14px 500 ran about 22px past the prose; Newsreader's ch grows with weight and optical size). */
+.fold>summary{max-width:var(--measure);font-size:var(--t3);font-weight:400}
+/* One fold-row text style (R6-6): 14px graphite, regular, as the source chip and a chart's Data table. */
+.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--t2);font-weight:400}
 /* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}
@@ -988,6 +996,8 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rail>.query,.tiles-rail{width:min(100%,var(--rail));margin-left:auto}
 .rail>.rel{height:27px;min-height:0;position:relative;max-width:880px}
 .rail>.rel .rel-more>summary{min-height:27px}
+.rail>.rel.rel-2{height:auto}
+.rail>.rel-2>.rel-r{height:27px;min-height:0}
 .rel-more{display:block;position:static}
 .rel-more>.rel-list{display:none}
 .rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}

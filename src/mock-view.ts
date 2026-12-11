@@ -171,6 +171,8 @@ export const MOCK_CSS = FLOW_CSS + `
 .mock-badge{color:var(--graphite)}
 .mock-tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
 .mock-seg{display:inline-flex}
+/* A phone has no Desktop: the script shows Phone under 700px (R6-8). */
+@media (max-width:699px){.mock .mock-seg{display:none}}
 .mock-dev,.mock-present{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--graphite);margin-left:-1px;background:transparent;color:var(--ink);font:600 var(--t2)/1 var(--sans);cursor:pointer}
 .mock-dev:first-child{margin-left:0}
 .mock-present{margin-left:0}
@@ -230,7 +232,7 @@ ${SIDE}>.rec:not([data-type="mock"]) .codeblock{width:auto!important;min-width:0
 
 /** Parent-side wiring, spliced into the viewer script after the ask script (uses its flashRecord). Doc text only ever goes in through textContent. */
 export const MOCK_SCRIPT = FLOW_SCRIPT + `
-const mockFrames=new Map();
+const mockFrames=new Map(),mockNarrow=matchMedia("(max-width:699px)");
 function mockTheme(){mockFrames.forEach((f,w)=>{try{w.postMessage({k:"theme",dark:isDark()},"*");}catch(e){}});}
 function mockOpenClick(a,e){
   if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey)return;
@@ -327,10 +329,14 @@ function wireMocks(){
     const known=new Set([...fig.querySelectorAll("template[data-trace]")].map(t=>t.dataset.trace));
     const diagrams=new Set((fig.dataset.diagrams||"").split(" ").filter(Boolean));
     const send=(m)=>frame.contentWindow&&frame.contentWindow.postMessage(m,"*");
-    let cur=Math.max(0,ids.indexOf(fig.dataset.start)),contentH=320,device=fig.dataset.device==="desktop"?"desktop":"phone",on=false;
+    let cur=Math.max(0,ids.indexOf(fig.dataset.start)),contentH=320,chosen=fig.dataset.device==="desktop"?"desktop":"phone",device=chosen,on=false;
     // Sizes. Phone: the frame is as wide as the panel (never past 390). Desktop: a 1024 screen scaled to the panel. Beside the text the
     // screen has the height the panel gives it and scrolls inside; stacked it is as tall as the screen's own content.
+    // Under 700px a desktop screen cannot be shown at size: the switch is hidden (CSS) and the mock shows Phone; a wider
+    // window gets the chosen size back (R6-8).
     const layout=()=>{
+      const d=mockNarrow.matches?"phone":chosen;
+      if(d!==device){device=d;fig.dataset.device=d;fig.querySelectorAll(".mock-dev").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.d===d)));}
       const k=device==="desktop"?Math.min(1,wrap.clientWidth/1024):1;
       frame.style.width=device==="desktop"?"1024px":"100%";
       frame.style.transform=k<1?"scale("+k+")":"";
@@ -360,8 +366,7 @@ function wireMocks(){
     };
     steps.forEach((b,k)=>b.addEventListener("click",()=>setStep(k,{})));
     fig.querySelectorAll(".mock-dev").forEach(b=>b.addEventListener("click",()=>{
-      device=b.dataset.d==="desktop"?"desktop":"phone";fig.dataset.device=device;
-      fig.querySelectorAll(".mock-dev").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+      chosen=b.dataset.d==="desktop"?"desktop":"phone";
       layout();
     }));
     if(present){
@@ -371,7 +376,10 @@ function wireMocks(){
       sync();fig._presentSync=sync;
       present.addEventListener("click",()=>{on=!on;present.setAttribute("aria-pressed",String(on));mockPresentSync();say(on?"Present on: the mock follows the text":"Present off");});
     }
-    frame.addEventListener("load",()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});send({k:"show",screen:ids[cur]});layout();});
+    // Said now and again on load: a srcdoc frame often loads before this script runs, and then its load event has gone by
+    // (it kept the light theme on a dark page, R6-8). A message sent before the frame's own page is up is dropped; load resends it.
+    const hello=()=>{mockFrames.set(frame.contentWindow,frame);send({k:"theme",dark:isDark()});send({k:"show",screen:ids[cur]});layout();};
+    frame.addEventListener("load",hello);hello();
     const close=()=>{if(panel.hidden)return;hideTrace();send({k:"refocus"});};
     fig.querySelector(".mock-trace-close").addEventListener("click",close);
     panel.addEventListener("keydown",e=>{if(e.key==="Escape")close();});

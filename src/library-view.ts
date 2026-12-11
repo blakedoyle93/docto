@@ -224,11 +224,12 @@ mark{background:var(--blue-tint);color:inherit;font-weight:700;padding:0 1px;bor
 /* One line each: a phone broke "Library" and "Dark" mid-word. */
 .bar h1{padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar-in .btn{white-space:nowrap}
-/* One row that scrolls sideways inside itself, so the first card starts in the top 40% of a phone (review-J J9). */
-.lib-filt{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;margin:0 calc(-1 * var(--pad)) 8px;padding:0 var(--pad) 6px;scroll-padding:0 var(--pad)}
-.lib-filt .chips{flex-wrap:nowrap}
-.lib-filt .fchip,.lib-sort{flex:none;white-space:nowrap}
-.lib-sort{margin-left:0}
+/* The chips wrap and Sort has its own line, right aligned: no sideways strip with Sort and Needs attention off screen (R6-7, P18). */
+.lib-filt{gap:8px}
+/* The status chips flow on with Needs attention instead of starting a line of their own. */
+.lib-filt>.chips{display:contents}
+.lib-filt .fchip{white-space:nowrap}
+.lib-sort{flex:1 0 100%;margin-left:0;justify-content:flex-end;white-space:nowrap}
 .lib-find kbd{display:none}
 .lib-find input{padding-right:16px}
 .dec{grid-template-columns:minmax(0,1fr);gap:6px}
@@ -574,9 +575,10 @@ ${tail}<script type="module">${script}</script>
   return `${head}<div class="lib-top">${failed ? `<p class="lib-sum">${n(failed)} not built</p>` : ""}` +
     `<div class="seg" role="group" aria-label="View"><button type="button" data-view="docs" aria-pressed="true">Docs <span class="fn">${n(entries.length)}</span></button><button type="button" data-view="decisions" aria-pressed="false">Decisions <span class="fn">${n(rows.length)}</span></button></div></div>
 ${notes}<div class="lib-find" role="search"><label class="vh" for="lib-q">Search the library</label><input id="lib-q" type="search" placeholder="Search titles, decisions and text" autocomplete="off" spellcheck="false" aria-controls="lib-docs lib-decs"><kbd aria-hidden="true">/</kbd></div>
-<div class="lib-ctl lib-filt" data-for="docs" role="group" aria-label="Filter and sort"><div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div>` +
+<div class="lib-ctl lib-filt" data-for="docs" role="group" aria-label="Filter and sort">` +
+    // Needs attention first: the one amber filter, and the default sort's own word (R6-7).
     (attn ? `<button type="button" class="fchip fchip-attn" id="lib-attn" aria-pressed="false">Needs attention <span class="fn">${n(attn)}</span></button>` : "") +
-    `<label class="lib-sort">Sort <select id="lib-sort">${attn ? `<option value="need">Needs attention first</option>` : ""}<option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
+    `<div class="chips" id="lib-status" role="group" aria-label="Status">${statusChips}</div><label class="lib-sort">Sort <select id="lib-sort">${attn ? `<option value="need">Needs attention first</option>` : ""}<option value="updated">Last changed</option><option value="title">Title</option><option value="status">Status</option></select></label></div>
 ${tagRow}<div class="lib-ctl" data-for="decisions" hidden><div class="chips" id="lib-states" role="group" aria-label="Decision state">${stateChips}</div></div>
 <p class="lib-live vh" id="lib-live" role="status" aria-live="polite">${plural(entries.length, "doc")}</p>
 ${attn ? attnDef : ""}
