@@ -1461,7 +1461,8 @@ export function createLdocServer(opts: ServeOptions): Server {
       try {
         if (action === "drop") out = dropHeld(cur.file, id);
         else {
-          if (loadReviewsCached(cur.file).mine.length >= maxReviews) throw new HttpError(507, `this doc already has ${maxReviews} reviews; resolve and clear some out of reviews/ before keeping more`);
+          // Kept, it counts against the page's room like any comment.
+          checkRoom();
           out = updateReview(cur.file, id, (c) => { const r = { ...c }; delete r.held; return { ok: true, review: r }; }, "author", undefined, { held: true });
         }
       } catch (e) {

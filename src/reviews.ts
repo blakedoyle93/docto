@@ -266,21 +266,26 @@ export function loadReviewsCached(file: string): ReviewSet {
   return set;
 }
 
-/** How much the reviews folder holds: files that are reviews, and bytes of everything directly in it. */
-export function reviewsFolderSize(file: string): { files: number; bytes: number } {
+/**
+ * How much the reviews folder holds: files that are reviews, and bytes of everything directly in it. This doc's held comments (from a
+ * reader's recording, not yet kept) are counted apart in `held`, and not in files or bytes: they have their own cap (reader-record.ts HELD_MAX).
+ */
+export function reviewsFolderSize(file: string): { files: number; bytes: number; held: { files: number; bytes: number } } {
   const dir = reviewsDirOf(file);
-  let files = 0, bytes = 0;
+  const heldNames = new Set(loadReviewsCached(file).held.map((r) => `${r.id}.json`));
+  let files = 0, bytes = 0, hf = 0, hb = 0;
   for (const n of namesIn(dir)) {
     try {
       const s = statSync(join(dir, n));
       if (!s.isFile()) continue;
+      if (heldNames.has(n)) { hf++; hb += s.size; continue; }
       bytes += s.size;
       if (n.endsWith(".json")) files++;
     } catch {
       // Gone while we looked.
     }
   }
-  return { files, bytes };
+  return { files, bytes, held: { files: hf, bytes: hb } };
 }
 
 export function loadReviews(file: string): ReviewSet {

@@ -208,3 +208,52 @@ describe("item 4: the reader's prompt", () => {
     expect(prompt).toMatch(/"that part is really clear"[^\n]*without ask|without ask[^\n]*"that part is really clear"/i);
   });
 });
+
+// ---- Item 6: the critic's four (P3 and P4).
+import { chmodSync, readFileSync, readdirSync } from "node:fs";
+import { prepare } from "../src/transcribe.js";
+import { READER_DENIED, HELD_MAX } from "../src/reader-record.js";
+import { reviewsFolderSize } from "../src/reviews.js";
+import { cleanDone } from "../src/walkthrough.js";
+
+describe("item 6: critic fixes", () => {
+  it("every ffmpeg run reads no more than the recording's own length and a minute", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr5t-")));
+    const bin = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr5b-")));
+    const log = join(bin, "argv.log");
+    writeFileSync(join(dir, "media.webm"), "x");
+    writeFileSync(join(bin, "ffmpeg"), `#!/bin/sh\necho "$*" >> ${log}\nfor a; do last="$a"; done\necho x > "$last"\n`);
+    writeFileSync(join(bin, "whisper"), `#!/bin/sh\nwhile [ "$1" ]; do if [ "$1" = "-of" ]; then shift; printf 'WEBVTT\\n\\n00:00:01.000 --> 00:00:03.000\\nHello there.\\n' > "$1.vtt"; fi; shift; done\n`);
+    chmodSync(join(bin, "ffmpeg"), 0o755);
+    chmodSync(join(bin, "whisper"), 0o755);
+    const out = await prepare({ dir, media: join(dir, "media.webm"), durationMs: 90_500, hasAudio: true, hasVideo: true }, { ffmpeg: join(bin, "ffmpeg"), whisper: join(bin, "whisper"), model: join(bin, "m.bin") }, new AbortController().signal);
+    expect(out.ok, JSON.stringify(out)).toBe(true);
+    const runs = readFileSync(log, "utf8").trim().split("\n");
+    expect(runs.length).toBeGreaterThan(1);
+    for (const r of runs) expect(r).toMatch(/ -t 151 /);
+  });
+
+  it("a reader's turn denies every MCP tool by name too", () => {
+    expect(READER_DENIED).toContain("mcp__*");
+  });
+
+  it("held comments have their own cap and stay out of the page's folder limit", () => {
+    const file = heldDoc();
+    const size = reviewsFolderSize(file);
+    expect(size.files).toBe(0);
+    expect(size.bytes).toBe(0);
+    expect(size.held.files).toBe(2);
+    expect(HELD_MAX).toBe(200);
+    const many = Array.from({ length: HELD_MAX + 5 }, (_, i) => ({ kind: "comment", reader: "Mara", text: `Point ${i}`, anchor, from: { walkthrough: "wt-20261211T120000-abc123", t: i } }));
+    const w = writeHeld(file, many as any);
+    expect(w.written).toBe(HELD_MAX - 2);
+    expect(w.skipped).toBe(7);
+    expect(loadReviews(file).held).toHaveLength(HELD_MAX);
+  });
+
+  it("cleanDone keeps only the first start event", () => {
+    const start = { t: 0, kind: "start", v: 2, viewport: { w: 1440, h: 900, dpr: 2 }, hashes: { c1: "abcd1234" } };
+    const c = cleanDone({ mime: "audio/webm", durationMs: 3000, log: [start, { ...start, t: 1 }, { t: 2, kind: "stop" }, { ...start, t: 3 }] });
+    expect(c.ok && c.value.events.map((e) => e.kind)).toEqual(["start", "stop"]);
+  });
+});
