@@ -790,8 +790,18 @@ body{counter-reset:sec}
 .rec.q[open]>summary:focus-visible:not(.jf):not(.jd){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
 .rec.q[open]>summary:focus-visible:not(.jf):not(.jd)>.rtitle{display:block}
 .rec>summary::-webkit-details-marker{display:none}
-.rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
-.rec[open]>summary::after{content:"\\2212"}
+/* R4-11: the label row is the record's toggle. Its one cue is the shared disclosure chevron (reader.ts): right when shut, down when open; never a bare plus or minus glyph.
+   It ends the label line ("Risk" then the chevron); a row with no visible label puts it after the title's last word. An open labelled row is a 44px target on the phone without moving the text.
+   From 1000px on a hover device it shows only on hover or focus (P7). */
+.rec>summary::after,.rec:not([data-dstate="superseded"])>summary:not(:has(>.slug))>.rtitle::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.rec>summary::after{order:2;margin:0 2px}
+.rec>summary:not(:has(>.slug))::after{content:none}
+.rec:not([data-dstate="superseded"])>summary:not(:has(>.slug))>.rtitle::after{margin:0 2px 0 var(--s2);vertical-align:.2em}
+.rec[open]>summary::after,.rec[open]>summary:not(:has(>.slug))>.rtitle::after{transform:rotate(45deg)}
+.rec:not(.q):not([data-dstate="superseded"])[open]>summary{min-height:44px;margin:-12px 0 calc(var(--s1) - 12px)}
+@media (prefers-reduced-motion:reduce){.rec>summary::after,.rec>summary>.rtitle::after{transition:none}}
+@media print{.rec>summary>.rtitle::after{display:none}}
+.gd-prev-body .rec>summary>.rtitle::after,.tiles>.rec>summary>.rtitle::after{display:none}
 .slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);min-width:0}
 .chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
@@ -954,8 +964,8 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 
 @media (min-width:1000px){
 :root{--pad:40px}
-.rec>summary::after{display:none}
 }
+@media (min-width:1000px) and (hover:hover){.rec:not(:hover):not(:focus-within)>summary::after,.rec:not(:hover):not(:focus-within)>summary>.rtitle::after{visibility:hidden}}
 /* The id is a hover hint in the corner of the record, never a column that moves the text. */
 .rec>summary>.rid{background:var(--paper)}
 /* The author handle (44px, in the same corner) never sits on the id: it steps in by its width. */
