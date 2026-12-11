@@ -301,3 +301,68 @@ describe("item 2: docto record import", () => {
     expect(bad.stderr).toMatch(/usage/);
   });
 });
+
+// ---- item 3: a page with no server saves one .docto-rec file instead of posting. The recorder's own functions, run with stubs.
+import { walkScript } from "../src/walkthrough-client.js";
+import { renderDoc } from "../src/render.js";
+import { parseDoc } from "../src/parse.js";
+
+function recorder(o: { protocol: string; token?: string; name?: string }) {
+  const posts: string[] = [];
+  const fetch = async (url: string) => { posts.push(url); return { ok: true, status: 200, json: async () => ({}) }; };
+  const store: Record<string, string> = o.name === undefined ? {} : { "docto-name": o.name };
+  const localStorage = { getItem: (k: string) => store[k] ?? null };
+  const pre = o.token ? `const AU_TOKEN=${JSON.stringify(o.token)};` : "";
+  const run = new Function("fetch", "window", "location", "localStorage", `${pre}${walkScript()}\nreturn {wk,wkSend,wkPack,wkDoneBody,wkFileName,wkNoServer};`);
+  return { api: run(fetch, {}, { protocol: o.protocol }, localStorage), posts };
+}
+
+describe("item 3: Save recording on a page with no server", () => {
+  it("a built page always saves (its script is told it has no server); a served page posts", () => {
+    const d = parseDoc(DOC, "d.md").doc;
+    expect(renderDoc(d, undefined, { standalone: true, docId: "d.md" })).toContain("function wkNoServer(){return !wkTok()&&true;}");
+    expect(renderDoc(d)).toContain('function wkNoServer(){return !wkTok()&&location.protocol!=="http:";}');
+    expect(recorder({ protocol: "file:" }).api.wkNoServer()).toBe(true);
+    expect(recorder({ protocol: "http:" }).api.wkNoServer()).toBe(false);
+    expect(recorder({ protocol: "file:", token: "t" }).api.wkNoServer()).toBe(false);
+  });
+
+  it("in save mode the chunks stay in the page: nothing is posted", async () => {
+    const { api, posts } = recorder({ protocol: "file:" });
+    api.wk.save = true; api.wk.parts = []; api.wk.bytes = 0; api.wk.id = HEADER.id;
+    api.wkSend(new Blob([WEBM.subarray(0, 100)]));
+    api.wkSend(new Blob([WEBM.subarray(100)]));
+    await api.wk.q;
+    expect(posts).toEqual([]);
+    expect(api.wk.parts).toHaveLength(2);
+    expect(api.wk.seq).toBe(2);
+  });
+
+  it("the file the page builds round-trips through record import to the route's shape", async () => {
+    const { api } = recorder({ protocol: "file:" });
+    const blob: Blob = api.wkPack([new Blob([WEBM.subarray(0, 5000)]), new Blob([WEBM.subarray(5000)])], { id: HEADER.id, doc: "d.md", title: "Walk", reader: "Mara", mime: HEADER.mime, surface: "browser", hasAudio: true, durationMs: 2000, log: LOG });
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr4s-")));
+    writeFileSync(join(dir, "d.md"), DOC);
+    const name = api.wkFileName("d.md", HEADER.id);
+    expect(name).toBe(`d-${HEADER.id}${REC_EXT}`);
+    writeFileSync(join(dir, name), Buffer.from(await blob.arrayBuffer()));
+    const r = await importRecording(join(dir, "d.md"), join(dir, name), {});
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (!r.ok) return;
+    expect(r.manifest).toMatchObject({ id: HEADER.id, doc: "d.md", role: "reader", reader: "Mara", bytes: WEBM.length, mime: "video/webm" });
+    expect(readFileSync(join(dir, "walkthroughs", HEADER.id, "media.webm")).equals(WEBM)).toBe(true);
+  });
+
+  it("a file name is safe whatever the doc is called", () => {
+    const { api } = recorder({ protocol: "file:" });
+    expect(api.wkFileName("../We ird/<x>.md", HEADER.id)).toMatch(new RegExp(`^[A-Za-z0-9._-]+-${HEADER.id}\\${REC_EXT}$`));
+    expect(api.wkFileName("", HEADER.id)).toBe(`recording-${HEADER.id}${REC_EXT}`);
+  });
+
+  it("a reader's done body carries the name the page keeps; the author's does not", () => {
+    const r = recorder({ protocol: "http:", name: "  Mara " }).api;
+    expect(r.wkDoneBody(1000, "")).toMatchObject({ reader: "Mara", durationMs: 1000 });
+    const a = recorder({ protocol: "http:", token: "t", name: "Mara" }).api;
+    expect(a.wkDoneBody(1000, "")).not.toHaveProperty("reader");
+  });
+});
