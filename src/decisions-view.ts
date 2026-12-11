@@ -97,7 +97,14 @@ const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
 // Review state is the author's: a reader sees no "Not reviewed yet" chip (U2b).
 const pendingChip = (t: TrailItem, author: boolean) => (!author || t.r.status === "approved" ? "" : `<span class="dstate dstate-pending">${REVIEW_LABELS[t.r.status]}</span>`);
 
-const dateCell = (iso: string) => `<time datetime="${esc(iso)}"><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
+/** The one value every entry shares, else undefined (an entry without one counts as different). */
+function sharedOf<T>(xs: (T | undefined)[]): T | undefined {
+  return xs.length && xs[0] !== undefined && xs.every((x) => x === xs[0]) ? xs[0] : undefined;
+}
+/** A source kind as a word inside a sentence: names keep their capital ("Slack"), the rest are lower case ("verbal"). */
+const kindWord = (k: SourceKind) => (k === "slack" || k === "notion" || k === "github" ? SOURCE_LABELS[k] : SOURCE_LABELS[k].toLowerCase());
+
+const dateCell = (iso: string, same = false) => `<time datetime="${esc(iso)}"${same ? ` class="tr-same"` : ""}><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
 
 function evidenceOf(doc: Doc, id: string): DocRecord[] {
   return doc.records.filter((r) => r.type === "evidence" && r.for === id && r.visibility !== "hidden");
@@ -121,16 +128,24 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   const baseNote = !below ? "Nothing is dated after this yet." : proposedBelow ? `Everything below is dated after this: ${below - proposedBelow} decided, ${proposedBelow} still proposed.` : "Everything below was decided after this.";
   // The decisions that change what the doc says: the `by` of each Changed chip. Their row says so in words, and its dot is filled.
   const changes = new Set([...m.changed.values()].map((c) => c.by));
-  const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
+  // R4-4 (P25): a decider (and source kind) every row shares is said once under the heading, and only differing rows print theirs.
+  const byAll = sharedOf(m.dated.map((t) => t.r.decision?.by));
+  const kindAll = byAll ? sharedOf(m.dated.map((t) => t.r.decision?.source)) : undefined;
+  const allLine = byAll ? `<p class="tr-all">All decided by ${esc(byAll)}${kindAll ? `, ${kindWord(kindAll)}` : ""}</p>` : "";
+  // A day is printed once per run of same-day rows: the later rows keep the date for screen readers, the rail runs on.
+  let prevDate = "";
+  const cell = (iso: string) => { const same = iso === prevDate; prevDate = iso; return dateCell(iso, same); };
+  const baseRow = () => `<li class="tr tr-base">${cell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
   for (const t of m.dated) {
     const date = t.r.decision?.date as string;
     if (!baseDone && m.after(date)) { rows.push(baseRow()); baseDone = true; }
     // One line per row: the title (the link to the record), then who, where, and a state word only where it differs from decided.
     const chg = changes.has(t.r.id);
-    const meta = `${who(t)}${sourceChip(t.r)}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
+    const src = kindAll && !t.r.decision?.url ? "" : sourceChip(t.r);
+    const meta = `${byAll ? "" : who(t)}${src}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
     rows.push(
       `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}${chg ? " data-changes" : ""}>` +
-        `${dateCell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
+        `${cell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
         `${meta ? `<p class="tr-meta">${meta}</p>` : ""}</div></li>`,
     );
   }
@@ -147,7 +162,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   return (
     `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
     // The count is said once, on the Doc shared row; no intro paragraph (P24).
-    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2></div>` +
+    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2></div>${allLine}` +
     `${list}${undated}</section>`
   );
 }
@@ -310,6 +325,8 @@ main.has-trail{padding-bottom:40px}
 .tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:60px}
 .tr>time{font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:tabular-nums lining-nums;color:var(--graphite);text-align:right;padding-top:2px;white-space:nowrap}
 .tr-y{display:block;font-weight:500;font-size:var(--t1)}
+.tr>time.tr-same>*{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tr-all{margin:6px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .tr-b{position:relative;padding-left:28px;min-width:0}
 .tr-b::before{content:"";position:absolute;left:0;top:5px;width:13px;height:13px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);z-index:1}
 .tr-b::after{content:"";position:absolute;left:5.5px;top:20px;bottom:-30px;border-left:2px solid var(--hair)}

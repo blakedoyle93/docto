@@ -78,3 +78,37 @@ describe("R4-3: a superseded decision rests as one line", () => {
     });
   }
 });
+
+describe("R4-4: the trail says a shared decider and source once, and a day once per run", () => {
+  for (const mode of ["reader", "author"] as const) {
+    it(`one line under the heading, no per-row Blake · Verbal, one date per same-day run (${mode})`, () => {
+      const root = parseHtml(mode === "author" ? renderDoc(example("doctopus-research"), AUTHOR) : renderDoc(example("doctopus-research")));
+      const trail = root.querySelector("#trail")!;
+      expect(flat(trail.querySelector(".tr-all"))).toBe("All decided by Blake, verbal");
+      expect(trail.querySelectorAll(".tr-who").length).toBe(0);
+      expect(trail.querySelectorAll("span.src-chip").length).toBe(0);
+      const times = trail.querySelectorAll(".tr time");
+      let prev = "";
+      let shown = 0;
+      for (const t of times) {
+        const d = t.getAttribute("datetime")!;
+        expect(t.classList.contains("tr-same")).toBe(d === prev);
+        if (d !== prev) shown++;
+        prev = d;
+      }
+      expect(shown).toBeLessThan(times.length);
+      // The record meta in section 7 is the record's own provenance and stays.
+      expect(flat(root.querySelector("#rec-dec-viewer .dec-meta, #rec-dec-viewer .rmeta"))).toContain("Blake");
+    });
+  }
+  it("rows that differ keep their decider and source", () => {
+    const doc = parse(
+      ":::decision{id=d-a section=s status=approved date=2026-12-02 decided_by=Ana source=verbal}\nA.\n:::\n\n:::decision{id=d-b section=s status=approved date=2026-12-03 decided_by=Sam source=slack}\nB.\n:::",
+      "created: 2026-12-01\nsections:\n  - id: s\n    title: S\n",
+    );
+    const trail = parseHtml(renderDoc(doc)).querySelector("#trail")!;
+    expect(trail.querySelector(".tr-all")).toBeNull();
+    expect(trail.querySelectorAll(".tr-who").length).toBe(2);
+    expect(trail.querySelectorAll(".src-k").length).toBe(2);
+  });
+});
