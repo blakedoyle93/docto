@@ -5,7 +5,7 @@ import { REVIEW_LABELS, plainInline, recordTitle as title, type Doc, type DocRec
 import type { DocRefLoad } from "./cite-doc.js";
 import { decisionModel, shortDate, type DecisionModel } from "./decisions.js";
 import { capturedAge, checkedWords, refsAge, reviewDue, verifiedLine } from "./refresh.js";
-import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, linkWords, trailHtml, whyHtml } from "./decisions-view.js";
+import { TRAIL_CSS, TRAIL_SCRIPT, changedChip, decisionMetaHtml, decisionPartners, docMetaHtml, linkWords, supersededLineHtml, trailHtml, whyHtml } from "./decisions-view.js";
 import { CHROME_CSS, CHROME_SCRIPT, menuHtml, shareHtml, guideLeft } from "./chrome-client.js";
 import { fontCss } from "./fonts.js";
 import { createHash } from "node:crypto";
@@ -332,7 +332,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "sequence" && r.sequence) {
     body = sequenceRecordHtml(r.sequence, r.caption ?? "", r.id, els);
   } else if (r.type === "timeline" && r.timeline) {
-    body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr);
+    body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr, ctx.today);
   } else if (r.type === "schema" && r.schema) {
     body = schemaRecordHtml(r.schema, { id: r.id, caption: r.caption ?? "", elements: els, ...(r.extra.migration ? { migration: r.extra.migration } : {}), ...(ctx.doc.repoUrls ? { urls: ctx.doc.repoUrls } : {}) });
   } else if (r.type === "chart" && r.chart) {
@@ -446,16 +446,16 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const noSource = r.type === "claim" && children.length === 0 && !r.refs?.length;
   // A top-level record's code-changed note is a margin note (in the rail); a nested one keeps its place in its own row.
   const drift = driftChip(r);
-  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
+  const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" || dstate === "superseded" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
   const marks = marks0;
   const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
-  const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle;
+  const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle && dstate !== "superseded";
   const head =
-    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) ? " open" : ""}>` +
+    `<details class="rec record type-${r.type}${quiet ? " q" : ""}" id="rec-${escapeHtml(r.id)}" data-record-id="${escapeHtml(r.id)}" data-type="${r.type}"${r.tone ? ` data-tone="${r.tone}"` : ""} data-depth="${r.depth}" data-status="${r.status}"${r.type === "conflict" ? ` data-cstate="${r.conflict?.state ?? "open"}"` : ""} data-audience="${r.audience.join(",")}"${isTeaserVisual(r) ? ' data-vis="1"' : ""}${teased ? ' data-tz="1"' : ""}${par ? ` data-par="${escapeHtml(par.id)}"` : ""}${readAttrs(r, title(r), teased)}${cf !== undefined ? ` data-cf="${cf}"` : ""} data-mv="${par ? 1 : (ctx.groups.get(r.id) ?? 1)}" data-hash="${hash}"${r.type === "evidence" && sourceName(r) ? ` data-sn="${escapeHtml(sourceName(r))}"` : ""}${r.type === "claim" && r.status === "pending" && pendingIsMinority(ctx.doc) ? ' data-draft="1"' : ""}${dstate ? ` data-dstate="${dstate}"` : ""}${r.type === "decision" && r.decision?.date ? ` data-ddate="${escapeHtml(r.decision.date)}"` : ""}${isOpen(r) && dstate !== "superseded" ? " open" : ""}>` +
     `<summary${r.type === "impact" ? ' tabindex="-1"' : ""}${r.status === "pending" && ctx.author ? ` title="${NOT_REVIEWED}"` : ""}>${label ? "" : `<span class="vh">${r.type === "note" && r.tone ? NOTE_TONE_WORDS[r.tone] : TYPE_LABELS[r.type]}: </span>`}${pendMark}${label || marks ? `<span class="slug">${label ? `<span class="chip chip-${r.type}${dstate === "proposed" ? " chip-proposed" : ""}">${label}</span>` : ""}${marks}</span>` : ""}` +
     `<span class="rid"${appr && !ctx.simple ? ` title="${escapeHtml(appr)}"` : ""}>${escapeHtml(r.id)}</span>${r.type === "claim" ? "" : conf}` +
-    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span></summary>` +
+    `<span class="rtitle${autoTitle ? " auto" : ""}">${escapeHtml(title(r))}</span>${dstate === "superseded" ? supersededLineHtml(ctx.decisions, r) : ""}</summary>` +
     `<div class="rbody">${body}${docRefsHtml(r, ctx)}${inline ? refsHtml(r, ctx) : ""}`;
   // The footer: Ask (not in the calm view). No approval stamp on the record (P25, LEDGER R2-E): the header says who approved once
   // (docApprovalLine). The author page keeps the stamp's node, hidden, for the one quiet line in the record's "..." menu; a reader finds it on the id's hover title.
@@ -534,18 +534,22 @@ export function renderSection(doc: Doc, section: string, assets?: RenderAssets):
 }
 
 /**
- * The row of a closed fold: "Details · 3 more", and "· 1 to review" when the run holds one (a run with a pending record
+ * The row of a closed fold: "Details · 3 more" (": risks" when every record inside is one kind), and "· 1 to review" when the run holds one (a run with a pending record
  * is drawn open). "More", not "notes": note is a record type, and the Menu's "Write a note" means that one (R3-E F15).
  */
-export function foldRowLabel(n: number, pending: number): string {
-  return `Details · ${n} more${pending ? ` · ${pending} to review` : ""}`;
+export function foldRowLabel(n: number, pending: number, kinds: readonly RecordType[] = []): string {
+  // R4-13: one kind inside, so the row names it ("Details · 1 more: evidence"); a mixed run keeps the plain row.
+  const one = kinds.length && kinds.every((k) => k === kinds[0]) ? kinds[0]! : undefined;
+  const word = one ? TYPE_LABELS[one].toLowerCase() : "";
+  const kind = one ? `: ${n > 1 && !/(evidence|options|s)$/.test(word) ? `${word}s` : word}` : "";
+  return `Details · ${n} more${kind}${pending ? ` · ${pending} to review` : ""}`;
 }
 
 /** A run of folded records behind one closed row. */
 function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
   const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
-  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending)}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
@@ -1390,7 +1394,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; undo
   doc = imageChangedView(doc, assets?.figures);
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
-  // "Approved by NAME, DAY" in the meta line, said once: the status line then drops its "All records approved" (P25).
+  // "Approved by NAME, DAY", said once: folded into the status slot's all-clear (R4-1, P25).
   const approvedLine = needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true));
   const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript() : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
@@ -1416,7 +1420,7 @@ ${SKIP_HTML}
     `<div class="tools"></div></div></header>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, true, !!approvedLine)}${docMetaHtml(doc, model, "", approvedLine, doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined)}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, "", "", statusLineHtml(doc, approvedLine, doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

@@ -80,11 +80,14 @@ function decLink(target: DocRecord, text: string, prefix: "trail" | "why"): stri
 
 /** Title line: a superseded decision is struck through with an arrow to its replacement. On the trail the title is the link to the record. */
 function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
-  const words = t.state === "superseded" ? `<s>${esc(decisionTitle(t.r))}</s>` : esc(decisionTitle(t.r));
-  const title = prefix === "trail" ? `<a class="tr-t-a" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${words}</a>` : words;
+  const plain = t.state === "superseded" ? `<s>${esc(decisionTitle(t.r))}</s>` : esc(decisionTitle(t.r));
+  // The clamp sits on an inner span, so the link keeps its phone tap padding (a11y.ts) without showing a cut third line.
+  const words = t.r.label ? plain : `<span class="tr-cl">${plain}</span>`;
+  // R4-5 (P3): a title made from the first sentence is not a real title: regular weight, clamped to a line (two on a phone).
+  const title = prefix === "trail" ? `<a class="tr-t-a${t.r.label ? "" : " tr-auto"}" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${words}</a>` : words;
   if (t.state !== "superseded") return `<${tag} class="tr-t">${title}</${tag}>`;
   const to = t.replacedBy
-    ? `<span class="tr-to"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), prefix)}</span>`
+    ? `<span class="tr-to${t.replacedBy.label ? "" : " tr-auto"}"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, t.replacedBy.label ? esc(t.replacedBy.label) : `<span class="tr-cl">${esc(decisionTitle(t.replacedBy))}</span>`, prefix)}</span>`
     : "";
   return `<${tag} class="tr-t">${title}${to}</${tag}>`;
 }
@@ -97,7 +100,14 @@ const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
 // Review state is the author's: a reader sees no "Not reviewed yet" chip (U2b).
 const pendingChip = (t: TrailItem, author: boolean) => (!author || t.r.status === "approved" ? "" : `<span class="dstate dstate-pending">${REVIEW_LABELS[t.r.status]}</span>`);
 
-const dateCell = (iso: string) => `<time datetime="${esc(iso)}"><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
+/** The one value every entry shares, else undefined (an entry without one counts as different). */
+function sharedOf<T>(xs: (T | undefined)[]): T | undefined {
+  return xs.length && xs[0] !== undefined && xs.every((x) => x === xs[0]) ? xs[0] : undefined;
+}
+/** A source kind as a word inside a sentence: names keep their capital ("Slack"), the rest are lower case ("verbal"). */
+const kindWord = (k: SourceKind) => (k === "slack" || k === "notion" || k === "github" ? SOURCE_LABELS[k] : SOURCE_LABELS[k].toLowerCase());
+
+const dateCell = (iso: string, same = false) => `<time datetime="${esc(iso)}"${same ? ` class="tr-same"` : ""}><span class="tr-d">${shortDate(iso)}</span><span class="tr-y">${iso.slice(0, 4)}</span></time>`;
 
 function evidenceOf(doc: Doc, id: string): DocRecord[] {
   return doc.records.filter((r) => r.type === "evidence" && r.for === id && r.visibility !== "hidden");
@@ -121,16 +131,24 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   const baseNote = !below ? "Nothing is dated after this yet." : proposedBelow ? `Everything below is dated after this: ${below - proposedBelow} decided, ${proposedBelow} still proposed.` : "Everything below was decided after this.";
   // The decisions that change what the doc says: the `by` of each Changed chip. Their row says so in words, and its dot is filled.
   const changes = new Set([...m.changed.values()].map((c) => c.by));
-  const baseRow = () => `<li class="tr tr-base">${dateCell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
+  // R4-4 (P25): a decider (and source kind) every row shares is said once under the heading, and only differing rows print theirs.
+  const byAll = sharedOf(m.dated.map((t) => t.r.decision?.by));
+  const kindAll = byAll ? sharedOf(m.dated.map((t) => t.r.decision?.source)) : undefined;
+  const allLine = byAll ? `<p class="tr-all">All decided by ${esc(byAll)}${kindAll ? `, ${kindWord(kindAll)}` : ""}</p>` : "";
+  // A day is printed once per run of same-day rows: the later rows keep the date for screen readers, the rail runs on.
+  let prevDate = "";
+  const cell = (iso: string) => { const same = iso === prevDate; prevDate = iso; return dateCell(iso, same); };
+  const baseRow = () => `<li class="tr tr-base">${cell(m.baseline as string)}<div class="tr-b"><p class="tr-t">${base}</p><p class="tr-meta">${baseNote}</p></div></li>`;
   for (const t of m.dated) {
     const date = t.r.decision?.date as string;
     if (!baseDone && m.after(date)) { rows.push(baseRow()); baseDone = true; }
     // One line per row: the title (the link to the record), then who, where, and a state word only where it differs from decided.
     const chg = changes.has(t.r.id);
-    const meta = `${who(t)}${sourceChip(t.r)}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
+    const src = kindAll && !t.r.decision?.url ? "" : sourceChip(t.r);
+    const meta = `${byAll ? "" : who(t)}${src}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
     rows.push(
       `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}${chg ? " data-changes" : ""}>` +
-        `${dateCell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
+        `${cell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
         `${meta ? `<p class="tr-meta">${meta}</p>` : ""}</div></li>`,
     );
   }
@@ -147,7 +165,7 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
   return (
     `<section class="trail-sec" id="trail" aria-labelledby="trail-h"${author ? ` data-decisions="${esc(opts)}"` : ""}>` +
     // The count is said once, on the Doc shared row; no intro paragraph (P24).
-    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2></div>` +
+    `<div class="sec-head"><h2 id="trail-h">${n ? "Decisions since this doc" : "Decision trail"}</h2></div>${allLine}` +
     `${list}${undated}</section>`
   );
 }
@@ -198,10 +216,10 @@ export function sinceText(since: number, changing: number): string {
 /**
  * Under the title: the one meta line. Items in this order: `pend` (empty since wave 2: Review N in the top bar is the
  * one pending readout, reader.ts reviewButtonHtml), the lifecycle word, the date, "Approved by NAME, DAY"
- * (`approval`, the doc header rule: only when every visible record is approved), the reading time (filled in by the page
+ * (`approval`; the page now folds it into the status slot instead), the reading time (filled in by the page
  * script) and the link to the decisions made since. "Decided" is not said while any record is still pending.
  */
-export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 (Review N is in the bar); kept so callers need not change. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = "", /** "Verified by NAME, DAY. Review by DAY." (refresh.ts verifiedLine), and whether the review day has passed. */ verified?: { text: string; due: boolean }): string {
+export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 (Review N is in the bar); kept so callers need not change. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = "", /** The header's status slot (po-kit-view.ts statusLineHtml): drawn right under the meta row (R4-1). */ slot = ""): string {
   const row: string[] = [];
   if (pend) row.push(pend);
   const pending = reviewCounts(doc).unapproved;
@@ -212,9 +230,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 
   const n = m.since.length;
   // `ask:` is one quiet line above the meta row, for every reader, hidden when the doc has none.
   const ask = doc.ask ? `<p class="doc-ask">${esc(doc.ask)}</p>` : "";
-  // One quiet line under the meta row; past the review day the words say so ("Review was due"), the warn colour only repeats it.
-  const ver = verified ? `<p class="doc-ver${verified.due ? " doc-ver-due" : ""}">${esc(verified.text)}</p>` : "";
-  if (!row.length && !n && !ask && !ver) return "";
+  if (!row.length && !n && !ask && !slot) return "";
   row.push(`<span class="meta-min" id="meta-min" hidden></span>`);
   if (n) {
     const latest = m.since[n - 1]?.r.decision?.date as string;
@@ -224,7 +240,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 
     const pr = props ? ` ${props} more ${props === 1 ? "is" : "are"} still proposed.` : "";
     row.push(`<a class="dstrip" id="dstrip" href="#trail" data-goto="trail" title="${n} decision${n === 1 ? "" : "s"} since this doc. Latest ${shortDate(latest)}.${ch}${pr} See the trail.">${`<span class="ds-t">${sinceText(n, m.changing)}</span>`}</a>`);
   }
-  return `<div class="doc-meta">${ask}<div class="meta">${row.join("")}</div>${ver}</div>\n`;
+  return `<div class="doc-meta">${ask}<div class="meta">${row.join("")}</div>${slot}</div>\n`;
 }
 
 /** Chip for a record that a later decision superseded or pointed at. */
@@ -244,17 +260,32 @@ function relItem(t: TrailItem): string {
   return `${was}${by}`;
 }
 
+/**
+ * A superseded decision rests as one line (R4-3; P4, P5): the struck title (the record's own .rtitle), then "Superseded 6 Dec"
+ * and an arrow to the replacement, in its summary row; the old statement and its meta line fold under it.
+ */
+export function supersededLineHtml(m: DecisionModel, r: DocRecord): string {
+  const t = m.items.find((x) => x.r === r);
+  if (!t || t.state !== "superseded") return "";
+  const day = t.replacedBy?.decision?.date ?? m.changed.get(r.id)?.date;
+  const to = t.replacedBy ? `<span class="sup-to"><span class="tr-arr" aria-hidden="true">\u2192</span><span class="vh">replaced by </span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), "trail")}</span>` : "";
+  return `<span class="sup-w">Superseded${day ? ` ${shortDate(day)}` : ""}</span>${to}`;
+}
+
 /** The meta line under a decision record's statement (P2, P4): date, who, source, state, and what it replaces or what replaced it. One line of words, a dot between items. */
 export function decisionMetaHtml(m: DecisionModel, r: DocRecord): string {
   const t = m.items.find((x) => x.r === r);
   if (!t) return "";
   const d = r.decision;
   const date = d?.date ? `<time datetime="${esc(d.date)}">${shortDate(d.date, true)}</time>` : "";
-  // A proposed decision's record already carries its "Proposed" chip: the state is drawn there, once.
-  const state = t.state === "proposed" ? "" : stateChip(t.state);
-  if (!date && !d?.by && !d?.source && !state && !t.replaces && !t.replacedBy) return "";
-  if (!date && !d?.by && !d?.source && t.state === "made" && !t.replaces && !t.replacedBy) return "";
-  return `<div class="dec-meta"><p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}${relItem(t)}</p></div>`;
+  // A proposed decision's record already carries its "Proposed" chip, and a superseded one's summary line says "Superseded" and
+  // links its replacement (supersededLineHtml): the state and the replacement are drawn there, once.
+  const sup = t.state === "superseded";
+  const state = t.state === "proposed" || sup ? "" : stateChip(t.state);
+  const rel = sup ? relItem({ ...t, replacedBy: undefined } as TrailItem) : relItem(t);
+  if (!date && !d?.by && !d?.source && !state && !rel) return "";
+  if (!date && !d?.by && !d?.source && t.state === "made" && !rel) return "";
+  return `<div class="dec-meta"><p class="tr-meta">${date}${who(t)}${sourceChip(r)}${state}${rel}</p></div>`;
 }
 
 /** The decisions a record's own meta line already names (what it replaces, what replaced it): the rail does not say them again. */
@@ -266,7 +297,8 @@ export function decisionPartners(m: DecisionModel, r: DocRecord): DocRecord[] {
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
 .doc-meta{margin:0;padding:var(--s4) calc(var(--edge) + var(--comp) - var(--measure)) var(--s5) var(--edge)}
-.doc-ver{margin:4px 0 0;font:500 var(--t2)/1.5 var(--sans);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}
+/* The check stamp in the status slot: it may wrap (its days hold together); past the review day the words say so, the warn colour only repeats it. */
+.sl-p.doc-ver{white-space:normal;overflow-wrap:anywhere}
 .doc-ver-due{color:var(--warn)}
 .doc-ask{margin:0 0 var(--s3);font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-12px -4px;padding:12px 4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
@@ -296,13 +328,16 @@ main.has-trail{padding-bottom:40px}
 .tr{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding-bottom:24px;scroll-margin-top:60px}
 .tr>time{font:700 var(--t2)/1.3 var(--sans);font-variant-numeric:tabular-nums lining-nums;color:var(--graphite);text-align:right;padding-top:2px;white-space:nowrap}
 .tr-y{display:block;font-weight:500;font-size:var(--t1)}
+.tr>time.tr-same>*{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tr-all{margin:6px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .tr-b{position:relative;padding-left:28px;min-width:0}
-.tr-b::before{content:"";position:absolute;left:0;top:5px;width:13px;height:13px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);z-index:1}
+/* R4-8 (P3): one dot code, shared with the timeline. Filled = holds now (a made decision); hollow = no longer holds or not
+   yet (superseded, rejected, proposed), and each of those rows says its word. No fill by position or by what a row changes. */
+.tr-b::before{content:"";position:absolute;left:0;top:5px;width:13px;height:13px;border-radius:50%;background:var(--ink);border:2px solid var(--ink);z-index:1}
+.tr:is([data-state="superseded"],[data-state="rejected"],[data-state="proposed"]) .tr-b::before{background:var(--paper)}
+.tr[data-state="superseded"] .tr-b::before{border-color:var(--graphite)}
 .tr-b::after{content:"";position:absolute;left:5.5px;top:20px;bottom:-30px;border-left:2px solid var(--hair)}
 .tr:last-child .tr-b::after{display:none}
-.tr-before .tr-b::before{background:var(--ink)}
-.tr[data-replaces] .tr-b::before{border-color:var(--ink);background:var(--ink)}
-.tr[data-state="superseded"] .tr-b::before{border-color:var(--graphite);background:var(--paper)}
 .tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
 .tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
 .tr-base .tr-b::before{border-radius:var(--r);border-color:var(--graphite);background:var(--graphite)}
@@ -314,7 +349,8 @@ main.has-trail{padding-bottom:40px}
 .tr-t-a{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
 .tr-t-a:hover{text-decoration-color:var(--ink)}
 .tr-t-a s{text-decoration-color:var(--graphite)}
-.tr[data-changes] .tr-b::before{background:var(--ink)}
+.tr-to.tr-auto a,.tr-t-a.tr-auto{font-weight:400}
+.tr-auto .tr-cl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
 .tr-chg{color:var(--ink);font-weight:600}
 /* A trail row's meta is one line of words: a dot between items, drawn before each, never at a line's end. */
 /* Same trick as the meta line under the title: each item draws its dot in the gap before it, and the row clips on its left, so a dot never starts or ends a line. */
@@ -372,6 +408,22 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .dec-rel{min-width:0;overflow-wrap:anywhere}
 .dec-rel a{color:inherit}
 .rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
+/* R4-3: the superseded decision's one line. Title, "Superseded 6 Dec" and the arrow to its replacement on one row, each cut
+   with an ellipsis rather than wrapped; the shared disclosure chevron (reader.ts) at its start; the old body folds under it. */
+.rec[data-dstate="superseded"]>summary{flex-wrap:nowrap;gap:0 var(--s3);min-height:44px;max-width:var(--measure);padding-right:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+.rec[data-dstate="superseded"]>summary::after{content:none}
+.rec[data-dstate="superseded"]>summary::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 2px 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.rec[data-dstate="superseded"][open]>summary::before{transform:rotate(45deg)}
+.rec[data-dstate="superseded"]>summary>.slug{display:none}
+.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]:not([open])>summary .rtitle{display:block;flex:0 0 auto;max-width:45%;order:0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:600 var(--t2)/1.4 var(--sans);-webkit-line-clamp:unset}
+.rec[data-dstate="superseded"][open]>summary .rtitle.auto{display:block}
+.sup-w{flex:none;white-space:nowrap}
+.sup-to{display:flex;align-items:baseline;gap:6px;flex:0 1 auto;min-width:0}
+.sup-to>a{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite)}
+.sup-to>a:hover{color:var(--ink)}
+/* On a phone the replacement gets its own line under the title, so it is not cut to one letter. */
+@media (max-width:699px){.rec[data-dstate="superseded"]>summary{flex-wrap:wrap;row-gap:0}.sup-to{flex:1 0 100%;padding-left:calc(11px + var(--s3))}}
+@media (prefers-reduced-motion:reduce){.rec[data-dstate="superseded"]>summary::before{transition:none}}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
 .why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .why-i{min-width:0;overflow-wrap:anywhere;padding:16px 0 18px;border-top:1px solid var(--hair);scroll-margin-top:60px}
@@ -393,8 +445,10 @@ body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #d
 .why-btn{margin-left:0}
 .tr{grid-template-columns:44px minmax(0,1fr);gap:10px}
 .tr-b{padding-left:24px}
+.tr-auto .tr-cl{-webkit-line-clamp:2;line-clamp:2}
 .trail-sec>.sec-head,.why-sec>.sec-head{flex-direction:column;align-items:flex-start;gap:4px}
 }
+@media print{.tr-auto .tr-cl{display:inline;-webkit-line-clamp:none;line-clamp:none;overflow:visible}}
 @media print{.why-btn,.dstrip .go,.tr-open{display:none}.why-sec[hidden]{display:none!important}}
 /* A decision row says its state, who and where in plain words: no outlined pill, no avatar. A pink dot marks decided or proposed (its meaning); a pending decision keeps its dashed amber tag (the approval wall). */
 .tr-meta .dstate,.why-top .dstate{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif)}

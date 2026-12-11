@@ -90,18 +90,26 @@ export function importParts(doc: Doc): string[] {
 /** "1 blocked action, 3 pending, 2 open actions, 1 unchecked assumption, 4 requirements open", as plain text. */
 export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
 
-/** The line under the title, the same in every lens (it sits outside the lens content). Each part holds together, so a wrap falls between parts, never inside "2 requirements open". The wrapper carries the padding and the text sits one element in: --edge is in ch, which a 14px line would resolve smaller than the title's. */
-export function statusLineHtml(doc: Doc, noPending = false, /** The meta line already says "Approved by NAME, DAY": the all-clear is not said twice (P25). */ approvedSaid = false): string {
-  // The page says pending once, in its review count beside the title; this line then leaves it out (and is left out when that was all it said).
-  const parts = statusParts(doc).filter((p) => (!noPending || !/^\d+ pending$/.test(p)) && !(approvedSaid && p === ALL_APPROVED));
-  // An imported doc says once where it came from and how many statements still have no source (P25), ahead of the counts, parts set apart by a middle dot.
+/**
+ * The header's one status slot, under the meta row on every doc and on both pages (R4-1; P9, P12, P25): what is left to
+ * review ("38 to review") or the all-clear ("All 38 approved", with the one approver and day folded in when there is one),
+ * then blocked, broken and open counts, where an imported doc came from, and the doc-level check stamp ("Checked by Sam
+ * 9 Dec 2026, review by 9 Mar 2027"), which is never worded as record approval. Each part holds together, so a wrap falls
+ * between parts. Empty when there is nothing to say.
+ */
+export function statusLineHtml(doc: Doc, /** "Approved by NAME, DAY" (approval.ts docApprovalLine): folded into the all-clear. */ approval = "", /** The check stamp (refresh.ts verifiedLine) and whether its review day has passed. */ verified?: { text: string; due: boolean }): string {
+  const c = statusCounts(doc);
+  const all = `All ${c.records} approved${approval ? approval.replace(/^Approved by /, " by ").replace(/^Approved /, ", ") : ""}`;
+  const counts = statusParts(doc).map((p) => p === ALL_APPROVED ? all : p.replace(/^(\d+) pending$/, "$1 to review"));
+  // The approver line only exists when every visible record is approved and nothing is blocked or broken: say it even when open work hides the all-clear.
+  if (approval && !counts.includes(all)) counts.unshift(all);
   const lead = importParts(doc);
-  if (!parts.length && !lead.length) return "";
-  const text = [
-    ...lead.map((p, i) => `<span class="sl-p">${esc(p)}${i < lead.length - 1 || parts.length ? " ·" : ""}</span>`),
-    ...parts.map((p, i) => `<span class="sl-p">${esc(p)}${i < parts.length - 1 ? "," : ""}</span>`),
-  ].join(" ");
-  return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${text}</p></div>\n`;
+  const groups: string[] = [];
+  if (counts.length) groups.push(counts.map((p, i) => `<span class="sl-p">${esc(p)}${i < counts.length - 1 ? "," : ""}</span>`).join(" "));
+  if (lead.length) groups.push(lead.map((p, i) => `<span class="sl-p">${esc(p)}${i < lead.length - 1 ? "," : ""}</span>`).join(" "));
+  if (verified) groups.push(`<span class="sl-p doc-ver${verified.due ? " doc-ver-due" : ""}">${esc(verified.text)}</span>`);
+  if (!groups.length) return "";
+  return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${groups.join(" <span aria-hidden=\"true\">\u00b7</span> ")}</p></div>`;
 }
 
 export const KIT_CSS = `
@@ -117,7 +125,7 @@ export const KIT_CSS = `
 .kit-v{color:var(--ink);font-weight:500}
 .kit-p-must .kit-v{font-weight:700}
 .kit-p-could .kit-v{color:var(--graphite)}
-.doc-sl{margin:0;padding:var(--s3) var(--edge) 0}
+.doc-sl{margin:4px 0 0;max-width:var(--measure)}
 .sl-t{margin:0;color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);font-variant-numeric:lining-nums}
 .sl-p{white-space:nowrap}
 @media (max-width:699px){.kit-o{white-space:normal}}
