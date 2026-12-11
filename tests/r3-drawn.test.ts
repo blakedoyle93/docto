@@ -89,3 +89,14 @@ describe("3. a flow record is never fitted below its natural size", () => {
     expect(flowView.flowScrollW(1000, 880, flowView.FLOW_READ_SCALE, true)).toBe(1000);
   });
 });
+
+import { MOCK_CSS } from "../src/mock-view.js";
+
+describe("4. no side panel with two mocks in a section", () => {
+  it("the side-panel section rule refuses a section holding a second mock, and the second-mock stacking rules are gone", () => {
+    const side = MOCK_CSS.slice(MOCK_CSS.indexOf("@media (min-width:1200px){"));
+    const grid = side.split("\n").find((l) => l.includes("{display:grid;grid-template-columns:minmax(0,var(--measure))"))!;
+    expect(grid).toContain(`:not(:has(>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]:not([hidden])))`);
+    expect(side).not.toContain(`.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]{grid-column:1`);
+  });
+});

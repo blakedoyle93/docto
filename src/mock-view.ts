@@ -147,9 +147,10 @@ const DRAWN = `:is([data-type="flow"],[data-type="sequence"],[data-type="diagram
 /**
  * A section whose live mock goes beside the text: no other drawn record is in it. With a flow, a sequence, a diagram, a
  * chart or a schema in the section the side panel would hold those to the measure and cut them, so the mock stacks inline
- * where the author put it and they keep their width (review-CD-critic #3). A second mock still stacks in the prose column.
+ * where the author put it and they keep their width (review-CD-critic #3). Nor does a section with a second mock: both
+ * stack in the prose column, so two phones never share a viewport, one stuck beside the other (R3-E, 2026-12-11).
  */
-const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock):not(:has(>.rec${DRAWN}:not([hidden])))`;
+const SIDE = `.doc-section:has(>.rec[data-type="mock"]:not([hidden]) .mock):not(:has(>.rec${DRAWN}:not([hidden]))):not(:has(>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]:not([hidden])))`;
 
 export const MOCK_CSS = FLOW_CSS + `
 .hops-alt{margin:10px 0 0}.hops-alt summary{cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.6 var(--sans)}.hops-alt .hops{margin-top:8px}
@@ -220,10 +221,6 @@ ${SIDE}>.rec[data-type="mock"]{grid-column:3;grid-row:2/span 80;position:sticky;
 ${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px)}
 ${SIDE}>.rec[data-type="mock"] .mock-screen{height:var(--mock-h)}
 ${SIDE}>.rec[data-type="mock"] .mock-trace{max-height:none;overflow:visible}
-/* Only the first live mock of a section goes beside the text; a later one stacks in the prose column, as it does on a phone. */
-${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]{grid-column:1;grid-row:auto;position:static;height:auto;max-height:none;overflow:visible;margin-bottom:var(--s5)}
-${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-screen{height:auto}
-${SIDE}>.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"] .mock-trace{max-height:min(70dvh,560px);overflow:auto}
 /* Connections sit under the text here: the right gutter is the mock's. */
 ${SIDE}>.rec:not([data-type="mock"])>.rbody{display:block!important;max-width:var(--measure)}
 /* A code block here stops at the measure and scrolls inside itself (it never runs under the mock); its edge fades are the page script's (data-ml / data-mr). */
