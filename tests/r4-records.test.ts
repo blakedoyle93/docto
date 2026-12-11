@@ -175,7 +175,7 @@ describe("R4-9: a timeline row is its own fold, no boxed Details button", () => 
     }
     expect(flat(rows[0]!.querySelector("summary"))).toBe("Research and plan drafted");
     // Same quiet chevron as every other fold row.
-    expect(html.replace(/\s+/g, "")).toMatch(/\.tl-d>summary::before\{content:"";[^}]*border-width:01\.5px1\.5px0/);
+    expect(html.replace(/\s+/g, "")).toMatch(/:is\([^)]*\.tl-d>summary\)::before\{content:"";[^}]*border-width:01\.5px1\.5px0/);
   });
 });
 
