@@ -148,6 +148,24 @@ ITEMS[5] = async ({ browser, w, h, scheme }) => {
 };
 ITEMS[5].fixture = "library";
 
+// R4-15: the library's theme switch is a quiet 14px word, no border, a 44px target; it still switches.
+ITEMS[6] = async ({ browser, w, h, scheme }) => {
+  const tag = `6-${w}-${scheme}-library`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, libraryBuilt());
+  const t = await p.evaluate(() => { const b = document.getElementById("theme"), c = getComputedStyle(b), r = b.getBoundingClientRect(); return { text: b.textContent, border: c.borderTopStyle, size: c.fontSize, h: Math.round(r.height), right: Math.round(innerWidth - r.right) }; });
+  check(`${tag} ${JSON.stringify(t)}`, t.border === "none" && t.size === "14px" && t.h >= 44 && t.text === (scheme === "dark" ? "Light" : "Dark"));
+  await p.screenshot({ path: out + tag + "-bar.png", clip: { x: 0, y: 0, width: w, height: 120 } });
+  await p.click("#theme"); await wait(p, 300);
+  const after = await p.evaluate(() => document.getElementById("theme").textContent);
+  check(`${tag} switches to ${after}`, after === (scheme === "dark" ? "Dark" : "Light"));
+  await p.hover("#theme"); await wait(p, 200);
+  await p.screenshot({ path: out + tag + "-switched-hover.png", clip: { x: 0, y: 0, width: w, height: 120 } });
+  check(tag + " no sideways scroll", await noScroll(p));
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+ITEMS[6].fixture = "library";
+
 (async () => {
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

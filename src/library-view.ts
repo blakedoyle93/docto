@@ -126,6 +126,9 @@ bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .bar h1{font-size:var(--t4);font-weight:600;line-height:1.2;margin-right:auto;min-width:0;padding-left:24px;border-left:1px solid var(--hair)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .btn:hover{background:var(--brand);color:var(--paper)}
+/* The theme switch is chrome, so it is the quietest thing in the bar (R4-15, P6, P14): a 14px word in graphite, no border, a 44px target. */
+.lib-theme{flex:none;min-height:44px;min-width:44px;margin:0 -8px 0 auto;padding:0 8px;border:0;background:none;color:var(--graphite);font:500 14px/1 var(--sans);white-space:nowrap;cursor:pointer}
+.lib-theme:hover{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 main{max-width:1180px;margin:0 auto;padding:20px var(--pad) 64px}
 .k{font:600 14px/1.2 var(--sans);color:var(--graphite);margin-right:6px}
 .lib-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:16px}
@@ -521,7 +524,7 @@ ${LIBRARY_CSS}${LOGO_DARK_CSS}</style>
 </head>
 <body>
 <a class="skip" href="#lib">Skip to the docs</a>
-<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>Library</h1><button class="btn" id="theme" type="button">Dark</button></div></header>
+<header class="bar"><div class="bar-in"><span class="brand"><span class="mark" aria-hidden="true">${logoSvg()}</span><span class="wm">${WORDMARK}</span></span><h1>Library</h1><button class="lib-theme" id="theme" type="button">Dark</button></div></header>
 <main id="lib">
 `;
   const skipped = lib.skipped.length

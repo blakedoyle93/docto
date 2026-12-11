@@ -157,4 +157,19 @@ describe.skipIf(!canRun)("r4-drawn in Chrome", () => {
       } finally { await ctx.close(); }
     }
   });
+
+  it("R4-15: the library's theme switch is a quiet 14px text control with no border, still a 44px target", async () => {
+    const html = renderLibrary(library());
+    for (const w of [390, 1440]) {
+      const { ctx, page } = await open(html, w);
+      try {
+        const t = await page.evaluate(() => { const b = document.getElementById("theme")!, c = getComputedStyle(b), r = b.getBoundingClientRect(); return { border: c.borderTopStyle, size: c.fontSize, weight: c.fontWeight, bg: c.backgroundColor, h: Math.round(r.height), w: Math.round(r.width) }; });
+        expect(t.border, `${w}`).toBe("none");
+        expect(t.size).toBe("14px");
+        expect(t.bg).toBe("rgba(0, 0, 0, 0)");
+        expect(t.h).toBeGreaterThanOrEqual(44);
+        expect(t.w).toBeGreaterThanOrEqual(44);
+      } finally { await ctx.close(); }
+    }
+  });
 });
