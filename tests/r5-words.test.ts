@@ -38,6 +38,8 @@ describe("R5-4: a fold holding one record is named by its opening words (P4, P25
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.filter((r) => /^Details · 1 more/.test(r))).toEqual([]);
     expect(css(html)).toMatch(/\.fold-l\{[^}]*white-space:nowrap;[^}]*text-overflow:ellipsis/);
+    // Cut at the text measure, not the wide row (1440).
+    expect(css(html)).toContain(".fold>summary{max-width:calc(var(--measure) * 17 / 14)}");
   });
 });
 

@@ -768,6 +768,8 @@ body{counter-reset:sec}
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
+/* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text measure (58ch of the 17px body, said in this row's 14px). */
+.fold>summary{max-width:calc(var(--measure) * 17 / 14)}
 .fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
