@@ -4,6 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameTimes, walkPrompt, windows, type Frame, type Segment } from "../src/transcribe.js";
+import { partStep, partText, walkParts } from "../src/runner.js";
+import { agentScript } from "../src/agent-client.js";
 
 /** Continuous speech: one segment every `every` seconds for `durS` seconds. */
 const speech = (durS: number, every: number): Segment[] => {
@@ -129,5 +131,50 @@ describe("walkPrompt marks the windows", () => {
     const segs = speech(900, 7);
     const p = walkPrompt({ doc: "d.md", id: "wt-1", durationMs: 900_000, dir, segments: segs, frames: [{ sec: 10, path: "/x/f-10.jpg" }], canReadFrames: false });
     expect(p).not.toMatch(/f-10\.jpg/);
+  });
+});
+
+describe("progress: Listening, then Reading part k of n", () => {
+  const segs = speech(900, 7);
+  const fr = frameTimes(segs, 900_000).map((s) => ({ sec: s, path: `/x/frames/f-${s}.jpg` }));
+  const parts = windows(segs, fr, 900_000);
+
+  it("a frame Read moves the part on, never back; other Reads leave it", () => {
+    const p = walkParts(parts);
+    expect(p).not.toBeNull();
+    expect(partText(p!)).toBe("part 1 of 5");
+    const inPart = (k: number): Frame => parts[k - 1]!.frames[0]!;
+    expect(partStep(p!, "Read", { file_path: inPart(3).path })).toBe(true);
+    expect(partText(p!)).toBe("part 3 of 5");
+    expect(partStep(p!, "Read", { file_path: inPart(2).path })).toBe(false);
+    expect(partStep(p!, "Read", { file_path: "/x/notes.md" })).toBe(false);
+    expect(partStep(p!, "Grep", { file_path: inPart(5).path })).toBe(false);
+    expect(partText(p!)).toBe("part 3 of 5");
+  });
+
+  it("one part, or no frames to read, gives no part words", () => {
+    expect(walkParts(windows(speech(60, 6), fr.slice(0, 3), 60_000))).toBeNull();
+    expect(walkParts(windows(segs, [], 900_000))).toBeNull();
+  });
+
+  /** The page's pill, run from agentScript with the few globals it touches at load stubbed. */
+  const pill = (lines: { stage: string; text: string }[]): string => {
+    const stub: Record<string, unknown> = new Proxy({}, { get: () => () => null });
+    const run = new Function("document", "window", "localStorage", "lsGet", "location", `${agentScript()}\nreturn {ag, agView};`);
+    const { ag, agView } = run(stub, stub, stub, () => null, stub) as { ag: Record<string, unknown> & { lines: Map<string, unknown[]> }; agView: () => { text: string } | null };
+    const now = Date.now();
+    ag.lines.set("wt-20261211-abc", lines.map((l) => ({ ...l, at: new Date(now).toISOString(), arr: now, failed: false })));
+    Object.assign(ag, { to: "wt-20261211-abc", stage: lines[lines.length - 1]!.stage, at: now, seen: now });
+    return agView()?.text ?? "";
+  };
+
+  it("the pill says Listening while transcribing, then Reading part 2 of 4", () => {
+    expect(pill([{ stage: "transcribing", text: "words" }])).toMatch(/^Listening/);
+    expect(pill([{ stage: "transcribing", text: "words" }, { stage: "reading", text: "part 2 of 4" }])).toMatch(/^Reading part 2 of 4/);
+  });
+
+  it("a one-part recording's pill is unchanged", () => {
+    expect(pill([{ stage: "transcribing", text: "words" }, { stage: "reading", text: "" }])).toMatch(/^Writing up what I noticed/);
+    expect(pill([{ stage: "transcribing", text: "words" }, { stage: "reading", text: "the video" }])).toMatch(/^Writing up what I noticed/);
   });
 });

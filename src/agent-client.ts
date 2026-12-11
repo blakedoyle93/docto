@@ -188,7 +188,8 @@ function agView(){
     text=fr?"Looking at what you pointed at"+fr+step(2):"Listening to what you said"+step(1);
   }else if(stage==="reading"||(stage==="editing"&&walk)){
     // A recording's own turn reads and writes back: it changes nothing, so nothing here says it is changing the doc.
-    text=walk?"Writing up what I noticed"+step(3):"Reading"+(last.text?" "+last.text:"");
+    // A long recording is read in parts: the runner says "part 2 of 4" as the agent reaches each one.
+    text=walk?(/^part \\d+ of \\d+$/.test(last.text)?"Reading "+last.text:"Writing up what I noticed"+step(3)):"Reading"+(last.text?" "+last.text:"");
   }else if(stage==="editing"){
     // Only after Go ahead (or on a plain note). The distinct things named since this run began: "N so far".
     let from=0;
