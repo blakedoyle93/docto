@@ -8,7 +8,7 @@ import { READER_CSS } from "../src/reader.js";
 import { verifiedLine } from "../src/refresh.js";
 import { collectLibrary } from "../src/library.js";
 import { renderLibrary } from "../src/library-view.js";
-import { NOW, claim, docSource, put, tempDir } from "./library-fixtures.js";
+import { NOW, claim, decision, docSource, put, tempDir } from "./library-fixtures.js";
 
 const example = (name: string) => {
   const res = parseDoc(readFileSync(`examples/${name}.md`, "utf8"), `${name}.md`);
@@ -103,5 +103,33 @@ describe("R5-7: trail state words sit under the title; one replacement said once
     expect(rep).toBeTruthy();
     expect(rep.querySelector(".tr-was")).toBeNull();
     expect(flat(rep)).not.toMatch(/Replaces/);
+  });
+});
+
+describe("R5-8: library card says To review once; meta dots never end a line (P25, P9, P2)", () => {
+  const lib = () => {
+    const root = tempDir("r5-card");
+    put(root, "a.md", docSource({ title: "Alpha", status: "researching", front: "shared: 2026-12-02\nverified_by: Ada\nverified_on: 2026-12-01\nreview_by: 2027-03-09\n",
+      body: claim("c1", "Unreviewed.", "status=pending") + decision("d1", "Build it.", "status=pending date=2026-12-03 source=verbal state=made") }), "2026-12-05");
+    return renderLibrary(collectLibrary(root, { now: NOW }));
+  };
+  it("a card whose count says records are to review has no decision To review word", () => {
+    const card = parseHtml(lib()).querySelector(".card")!;
+    expect(flat(card.querySelector(".card-n"))).toMatch(/to review/);
+    expect(card.querySelector(".card-d .pend")).toBeNull();
+    expect(flat(card.querySelector(".card-d"))).not.toMatch(/To review/);
+  });
+  it("the Decisions view keeps To review (no count there)", () => {
+    expect(parseHtml(lib()).querySelector(".dec .pend")).not.toBeNull();
+  });
+  it("card meta items are the header's pattern: nowrap items, the dot drawn in the gap before each", () => {
+    const html = lib();
+    const dt = parseHtml(html).querySelector(".card-dt")!;
+    expect(dt.textContent).not.toContain("\u00b7");
+    const s = css(html);
+    expect(s).toMatch(/\.card-m\{display:flex;flex-wrap:wrap;[^}]*overflow:clip/);
+    expect(s).toContain(".card-dt{display:contents}");
+    expect(s).toMatch(/\.card-dt>span\{position:relative;white-space:nowrap\}/);
+    expect(s).toMatch(/\.card-dt>span\+span::before[^{]*\{content:"\\00b7" \/ "";position:absolute;left:-10px/);
   });
 });
