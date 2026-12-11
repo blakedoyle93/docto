@@ -1,6 +1,12 @@
 // Review R6 (docs/research/2026-12-11-iterative-review/review-R6.md), lane r6-polish: one test per item.
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { describe, it, expect, afterAll } from "vitest";
+import { readFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { renderDoc } from "../src/render.js";
 import { parseHtml, type El } from "./fake-dom.js";
 import { parseDoc } from "../src/parse.js";
@@ -13,8 +19,23 @@ const example = (name: string) => {
   if (res.errors.length) throw new Error(res.errors.map((e) => e.message).join("; "));
   return res.doc;
 };
-const flat = (e: El | null | undefined) => (e?.textContent ?? "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
+const flat = (e: El | null | undefined) => (e?.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 const css = (html: string) => [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
+function loadPlaywright(): any {
+  const req = createRequire(import.meta.url);
+  try { return req("playwright"); } catch { /* fall through */ }
+  try { return req(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "playwright")); } catch { return null; }
+}
+const pw = loadPlaywright();
+const chrome = process.env.DOCTO_CHROME || "";
+const canRun = !!pw && (!chrome || existsSync(chrome));
+afterAll(async () => { if (canRun) await closeChrome(); });
+const pageFile = (name: string, opts: Record<string, unknown> = {}) => {
+  const f = join(mkdtempSync(join(tmpdir(), "docto-r6p-")), "p.html");
+  writeFileSync(f, renderDoc(example(name), undefined, { standalone: true, ...opts }));
+  return f;
+};
+
 /** The body of the first `@media (max-width:699px){...}` block, braces balanced. */
 const phoneBlock = (s: string) => {
   const at = s.indexOf("@media (max-width:699px){");
@@ -45,4 +66,31 @@ describe("R6-7: library at 390 wraps its filters, Sort on its own line, Needs at
     expect(phone).not.toContain(".lib-filt .chips{flex-wrap:nowrap}");
     expect(phone).toMatch(/\.lib-sort\{[^}]*flex:1 0 100%;[^}]*justify-content:flex-end/);
   });
+});
+
+describe.skipIf(!canRun)("R6-8: the mock frame follows the dark theme; a phone is not offered Desktop (P20)", () => {
+  it("dark at 390: the frame's own page is dark, the size switch is hidden and the mock shows Phone", async () => {
+    // The page is sent in two parts with a pause before its script, so the mock's frame has loaded before the script
+    // wires it (the author page, being heavier, did this about half the time: the frame missed the theme).
+    const html = renderDoc(example("why-doctopus"), undefined, { standalone: true });
+    const cut = html.lastIndexOf("<script");
+    const srv = createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html; charset=utf-8" }); r.write(html.slice(0, cut)); setTimeout(() => r.end(html.slice(cut)), 700); });
+    await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+    const port = (srv.address() as { port: number }).port;
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.waitForTimeout(1200);
+      const frame = page.frames().find((x: any) => x !== page.mainFrame());
+      expect(frame, "a mock frame").toBeTruthy();
+      expect(await frame.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("dark");
+      const out = await page.evaluate(() => {
+        const fig = document.querySelector("figure.mock") as HTMLElement;
+        const seg = fig.querySelector(".mock-seg") as HTMLElement;
+        return { seg: getComputedStyle(seg).display, device: fig.dataset.device };
+      });
+      expect(out).toEqual({ seg: "none", device: "phone" });
+    } finally { await ctx.close(); srv.close(); }
+  }, 30000);
 });
