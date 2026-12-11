@@ -120,7 +120,7 @@ bdi,.card-t,.dec-t,.tag,.card-s{unicode-bidi:isolate}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;left:8px;top:-80px;z-index:20;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--blue);border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 var(--t2)/1 var(--sans);text-decoration:none}
 .skip:focus{top:8px}
-.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:3px solid var(--brand-pink)}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--hair)}
 .bar-in{max-width:1180px;margin:0 auto;padding:10px var(--pad);display:flex;align-items:center;gap:8px 24px}
 .brand{display:flex;align-items:center;gap:8px;flex:none}
 .mark{display:block;width:32px;height:32px;flex:none}.mark svg{display:block;width:100%;height:100%}

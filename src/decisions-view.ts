@@ -455,7 +455,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
 .why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t2);font-weight:600}
 .why-ev-k{font-weight:700}
-body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #dstrip{display:none}
+body.view-why #doc,body.view-why #trail,body.view-why #dstrip{display:none}
 @media (max-width:699px){
 .why-btn{margin-left:0}
 .tr{grid-template-columns:44px minmax(0,1fr);gap:10px}

@@ -182,3 +182,26 @@ describe("R5-10: an opened superseded decision's body is graphite, not struck; t
     expect(s).toMatch(/\.rec\[data-dstate="superseded"\]>\.rbody>\.body\{color:var\(--graphite\)\}/);
   });
 });
+
+describe("R5-12 rest: small drift items", () => {
+  it("no hidden 'Showing N of M blocks' line after the header (the status slot and meta row already say it)", async () => {
+    const { READ_JS } = await import("../src/reader.js");
+    for (const html of [renderDoc(example("doctopus-research")), renderDoc(example("doctopus-research"), AUTHOR)]) {
+      expect(html).not.toContain('id="readline"');
+      expect(html).not.toContain('id="slugline"');
+    }
+    expect(READ_JS).not.toContain("Showing \"+c.shown");
+  });
+  it("library header rule is a hairline, not brand pink (pink means Decided on the card below)", () => {
+    const root = tempDir("r5-bar");
+    put(root, "a.md", docSource({ title: "Alpha", body: claim("c1", "Fine.") }), "2026-12-05");
+    const s = css(renderLibrary(collectLibrary(root, { now: NOW })));
+    expect(s).not.toMatch(/\.bar\{[^}]*border-bottom:3px solid var\(--brand-pink\)/);
+    expect(s).toMatch(/\.bar\{[^}]*border-bottom:1px solid var\(--hair\)/);
+  });
+  it("DESIGN.md lets the superseded one-liner take two lines on a phone", () => {
+    const d = readFileSync("DESIGN.md", "utf8");
+    expect(d).not.toContain("(each cut with an ellipsis, never wrapped)");
+    expect(d).toMatch(/Superseded decision[^\n]*under 700px[^\n]*two lines/);
+  });
+});

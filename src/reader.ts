@@ -523,8 +523,6 @@ export const READER_CSS = `
 /* Show all / Show less sits at the end of the words it opens or closes, on the text's left edge, as wide as its words. */
 .ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 /* The read line is not drawn: it is a live region for a screen reader. */
-.rl-short{display:none}
-@media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}
 @media print{.tz{display:none!important}.rec[data-tzc="1"]>.rbody>.body{display:block}}
 `;
 
@@ -547,9 +545,6 @@ function readCount(items){
   }
   const secs=words/${WORDS_PER_MINUTE}*60+visuals*${LOOK_SECONDS};
   return {shown:shown,total:items.length,words:words,visuals:visuals,minutes:shown?Math.max(1,Math.ceil(secs/60)):0};
-}
-function readLine(c,short){
-  return short?c.shown+" of "+c.total+" blocks, ~"+c.minutes+" min":"Showing "+c.shown+" of "+c.total+" blocks, about "+c.minutes+" min";
 }
 `;
 
@@ -725,23 +720,13 @@ function readItems(){
   return [...main.querySelectorAll(".rec")].map(el=>({shown:onScreen(el,seen),open:!!el.open,teased:el.getAttribute("data-tzc")==="1",lead:el.getAttribute("data-lead")==="1"&&el.getAttribute("data-uncap")!=="1",type:el.getAttribute("data-type"),
     w:Number(el.getAttribute("data-w"))||0,tw:Number(el.getAttribute("data-tw"))||0,zw:Number(el.getAttribute("data-zw"))||0}));
 }
-const readEl=document.getElementById("readline");
-// The line is announced only once the reader has done something: the first fill at load is not news.
-if(readEl){
-  const live=()=>{readEl.setAttribute("aria-live","polite");};
-  document.addEventListener("pointerdown",live);document.addEventListener("keydown",live);
-}
 // Many things change the count in one turn (a depth click redraws every section, a lens opens dozens of records):
 // they all ask, and the line is worked out once, on the next frame.
 let readQ=false;
 function readSync(){if(readQ)return;readQ=true;frame(()=>{readQ=false;readNow();});}
 function readNow(){
-  if(!readEl)return;
   const c=readCount(readItems());
-  const span=(cls,short)=>{const s=document.createElement("span");s.className=cls;s.textContent=readLine(c,short);return s;};
-  // Both lengths are in the page and the stylesheet picks one, so the line never wraps at 390.
-  // "Showing N of N blocks" is the author's: a reader gets the reading time in the meta line and nothing else.
-  if(document.documentElement.hasAttribute("data-author"))readEl.replaceChildren(span("rl-long",false),span("rl-short",true));
+  // R5-12: no hidden "Showing N of M blocks" line: the status slot says the record count and the meta line the reading time, once each.
   // Reading time for what is open on the page, the last-but-one item of the meta line (it stays hidden without script).
   const minEl=document.getElementById("meta-min");
   if(minEl){const t=c.minutes+" min";if(minEl.textContent!==t)minEl.textContent=t;if(minEl.hidden)minEl.hidden=false;}
