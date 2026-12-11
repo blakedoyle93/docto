@@ -76,3 +76,16 @@ describe("Tracking leftovers (DESIGN.md: no tracking on labels and controls)", (
     expect(src).toMatch(/\.tl-date\{[^}]*font-variant-numeric:tabular-nums/);
   });
 });
+
+describe("One selection row for reader and author", () => {
+  it("both pages show Simpler, More detail, Comment; a reader's one-click asks need a server", async () => {
+    const { askHtml } = await import("../src/ask-client.js");
+    const slots = (h: string) => [...h.matchAll(/<button type="button" data-slot="([^"]+)"([^>]*)>/g)].map((m) => ({ id: m[1], srv: /data-srv="1"/.test(m[2]) }));
+    const reader = slots(askHtml(false)), author = slots(askHtml(true));
+    expect(reader.map((s) => s.id)).toEqual(["simpler", "more-detail", "comment"]);
+    expect(author.map((s) => s.id)).toEqual(reader.map((s) => s.id));
+    // A static shared page (no server) still shows Comment only: the one-click asks are server-gated for a reader.
+    expect(reader.filter((s) => s.srv).map((s) => s.id)).toEqual(["simpler", "more-detail"]);
+    expect(author.some((s) => s.srv)).toBe(false);
+  });
+});
