@@ -13,6 +13,8 @@ import { chromeContext, closeChrome } from "./chrome-launch.js";
 const SRC = readFileSync(join(__dirname, "..", "examples", "doctopus-research.md"), "utf8");
 const render = (src: string, author?: boolean) => renderDoc(parseDoc(src, "d.md").doc, author ? { token: "t", base: "http://127.0.0.1:1" } : undefined, author ? {} : { standalone: true });
 const READER = render(SRC);
+const WHY = readFileSync(join(__dirname, "..", "examples", "why-doctopus.md"), "utf8");
+const WHY_READER = render(WHY);
 
 const req = createRequire(import.meta.url);
 function loadPlaywright(): any {
@@ -87,6 +89,28 @@ describe.skipIf(!canRun)("r4-drawn in Chrome", () => {
       await page.evaluate((id) => { location.hash = "#r=" + id; }, claim); await page.waitForTimeout(200);
       const pr = await page.evaluate((id) => { const b = getComputedStyle(document.getElementById("rec-" + id)!, "::before"); return b.borderTopWidth + "|" + b.animationName; }, claim);
       expect(pr).toBe("2px|jf-tint");
+    } finally { await ctx.close(); }
+  });
+
+  it("R4-7: every edge label has a paper knockout behind it that covers its words; a long box label wraps to two lines instead of being cut", async () => {
+    const fig = WHY_READER.slice(WHY_READER.indexOf('id="rec-f-review"'));
+    const svg = fig.slice(0, fig.indexOf("</figure>"));
+    const labels = svg.match(/<text class="fl-elabel"/g) ?? [];
+    expect(labels.length).toBeGreaterThan(0);
+    expect((svg.match(/<rect class="fl-eknock"[^>]*\/><text class="fl-elabel"/g) ?? []).length, "a knockout right before each label").toBe(labels.length);
+    expect(svg).toContain(">Plan: what I noticed,</tspan>");
+    expect(svg).toContain(">what I'd change</tspan>");
+    expect(svg).not.toMatch(/Plan: what I noticed, what …/);
+    // The box still names itself in one line for a screen reader.
+    expect(svg).not.toContain("noticed,, what");
+    const { ctx, page } = await open(WHY_READER, 1440, { hash: "#r=f-review" });
+    try {
+      await page.waitForTimeout(400);
+      const miss = await page.evaluate(() => [...document.querySelectorAll("#rec-f-review .fl-elabel")].filter((t) => {
+        const k = t.previousElementSibling as SVGGraphicsElement, a = (t as SVGGraphicsElement).getBBox(), b = k.getBBox();
+        return !(b.x <= a.x && b.y <= a.y && b.x + b.width >= a.x + a.width && b.y + b.height >= a.y + a.height && getComputedStyle(k).fill !== "none");
+      }).map((t) => t.textContent));
+      expect(miss, "labels whose knockout does not cover them").toEqual([]);
     } finally { await ctx.close(); }
   });
 });

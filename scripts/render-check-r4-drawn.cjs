@@ -80,6 +80,27 @@ ITEMS[2] = async ({ browser, w, h, scheme, A, R, fx }) => {
   }
 };
 
+// R4-7: every arrow label sits on a paper box that covers its words; a long box label is on two lines, not cut.
+ITEMS[3] = async ({ browser, w, h, scheme, A, R, fx }) => {
+  const id = fx === "why" ? "f-review" : "f-ask";
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `3-${w}-${scheme}-${who}-${id}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, `http://127.0.0.1:${port}/`);
+    const fl = await p.$(`#rec-${id} .fl:not([hidden])`); await fl.scrollIntoViewIfNeeded(); await wait(p, 500);
+    const r = await p.evaluate((id) => {
+      const fl = [...document.querySelectorAll(`#rec-${id} .fl`)].find((f) => !f.hidden && f.getBoundingClientRect().width);
+      const miss = [...fl.querySelectorAll(".fl-elabel")].filter((t) => { const k = t.previousElementSibling, a = t.getBBox(), b = k.getBBox(); return !(k.classList.contains("fl-eknock") && b.x <= a.x && b.y <= a.y && b.x + b.width >= a.x + a.width && b.y + b.height >= a.y + a.height); }).map((t) => t.textContent);
+      const cut = [...fl.querySelectorAll(".fl-node tspan")].map((t) => t.textContent).filter((t) => t.endsWith("…"));
+      return { labels: fl.querySelectorAll(".fl-elabel").length, miss, cut };
+    }, id);
+    check(`${tag} ${JSON.stringify(r)}`, r.labels > 0 && r.miss.length === 0 && r.cut.length === 0);
+    await fl.screenshot({ path: out + tag + ".png" });
+    check(tag + " no sideways scroll", await noScroll(p));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

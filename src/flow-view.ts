@@ -16,6 +16,25 @@ function shapeEl(n: PlacedNode): string {
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
 }
 
+/** The longest box line drawn whole: a longer line is cut with an ellipsis. */
+const BOX_LINE = 28;
+/**
+ * A one-line box label longer than a box line is set on two lines, broken at the space that leaves the two halves most even (R4-7, P1): it is
+ * wrapped before it is cut. A label the author already broke is left as written. Plain index scans, no pattern over the text.
+ */
+export function wrapBoxLabel(label: string): string {
+  if (label.length <= BOX_LINE || label.indexOf("\n") >= 0) return label;
+  let best = -1, worst = Infinity;
+  for (let i = label.indexOf(" "); i >= 0; i = label.indexOf(" ", i + 1)) {
+    const m = Math.max(i, label.length - i - 1);
+    if (m < worst) { worst = m; best = i; }
+  }
+  return best < 0 ? label : label.slice(0, best) + "\n" + label.slice(best + 1);
+}
+const wrapFlow = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.map((n) => ({ ...n, label: wrapBoxLabel(n.label) })) });
+/** An arrow's label width before the page measures it: 12.5px Newsreader runs 5.6 to 6.7px a character. */
+const ELABEL_CH = 6.3;
+
 /** In a narrow frame (a phone) a flow is never drawn smaller than this: below it the smallest label (12.5px) is under 11px, so the reader moves the drawing instead. A wide frame still fits the whole drawing, down to 0.6. */
 export const FLOW_MIN_SCALE = 0.88;
 /** A flow record in a wide frame is drawn at its natural size (13px box labels): never fitted smaller (2026-12-11, R3-E; the 0.72 fit is gone). A drawing too wide for the frame keeps it, the frame scrolls sideways from the first box and the edge fade marks the cut (FLOW_CUE). */
@@ -89,11 +108,16 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     .join("");
   const groupOf = new Map(flow.nodes.map((n) => [n.id, n.group]));
   const label = new Map(flow.nodes.map((n) => [n.id, n.label.replace(/\s*\n\s*/g, " ")]));
+  // A box's name as written: the layout may have wrapped it (wrapBoxLabel), and a wrapped line is not a new phrase.
+  const written = new Map(flow.nodes.map((n) => [n.id, n.label]));
   // Two arrows between the same boxes share a key: the first one carries it.
   const keyed = new Set<string>();
   const edges = L.edges
     .map((e, i) => {
-      const lab = e.label ? `<text class="fl-elabel" x="${e.lx}" y="${e.below ? e.ly + 15 : e.ly - 6}" text-anchor="middle">${esc(e.label)}</text>` : "";
+      // A paper box behind the words (R4-7): the halo round each glyph left the line showing between letters and words. Sized here from the
+      // character count and fitted to the measured text by the page script (flowKnock); print keeps this estimate.
+      const ty = e.below ? e.ly + 15 : e.ly - 6, kw = Math.round((e.label?.length ?? 0) * ELABEL_CH * (decor.phone ? FLOW_PHONE_LABEL / 12.5 : 1) + 6);
+      const lab = e.label ? `<rect class="fl-eknock" x="${e.lx - kw / 2}" y="${ty - 11}" width="${kw}" height="15" rx="2"/><text class="fl-elabel" x="${e.lx}" y="${ty}" text-anchor="middle">${esc(e.label)}</text>` : "";
       const key = `${e.from}>${e.to}`;
       const ref = keyed.has(key) ? undefined : decor.elements?.get(key);
       keyed.add(key);
@@ -106,11 +130,12 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     .map((n) => {
       const lines = n.label.split("\n");
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
-      const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2 + (n.kind ? (ICON_W - 6) / 2 : 0)}" y="${cy + i * 18 + 5}">${esc(l.length > 28 ? l.slice(0, 27) + "…" : l)}</tspan>`).join("");
+      const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2 + (n.kind ? (ICON_W - 6) / 2 : 0)}" y="${cy + i * 18 + 5}">${esc(l.length > BOX_LINE ? l.slice(0, BOX_LINE - 1) + "…" : l)}</tspan>`).join("");
       const ref = decor.elements?.get(n.id);
+      const name = (written.get(n.id) ?? n.label).replace(/\n/g, ", ");
       const jump = n.link
-        ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(n.label.replace(/\n/g, ", "))}, open record ${esc(n.link)}"`
-        : ref ? ` role="group" aria-label="${esc(n.label.replace(/\n/g, ", "))}"` : "";
+        ? ` role="button" tabindex="0" data-jump="${esc(n.link)}" aria-label="${esc(name)}, open record ${esc(n.link)}"`
+        : ref ? ` role="group" aria-label="${esc(name)}"` : "";
       const el = elAttrs(ref, { at: { x: n.x + n.w - 4, y: n.y + 4 }, tab: !n.link });
       return `<g class="fl-node${n.link ? " fl-link" : ""}${decor.nodeClass?.[n.id] ? " " + esc(decor.nodeClass[n.id] as string) : ""}" data-id="${esc(n.id)}" data-above="${esc(chain(groupOf.get(n.id)))}"${jump}${el}>${decor.nodeTitle?.[n.id] ? `<title>${esc(decor.nodeTitle[n.id] as string)}</title>` : ""}${shapeEl(n)}${kindIcon(n)}<text text-anchor="middle">${text}</text></g>`;
     })
@@ -234,6 +259,7 @@ export const FLOW_CSS = `
 .fl-edge path{fill:none;stroke:currentColor;stroke-width:1.5}
 .fl-dotted path{stroke-dasharray:5 4}.fl-thick path{stroke-width:3}.fl-open path{marker-end:none}
 .fl-elabel{fill:var(--ink);font:500 12.5px var(--sans);paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
+.fl-eknock{fill:var(--paper);stroke:none;pointer-events:none}
 .fl-group>rect{fill:none;stroke:var(--hair);stroke-dasharray:4 3;rx:10px}
 .fl-gtoggle{cursor:pointer}.fl-ghit{fill:transparent;stroke:none}
 .fl-gtoggle:focus-visible .fl-ghit{stroke:var(--blue);stroke-width:2;outline:none}
@@ -336,12 +362,12 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
   // A left-to-right flow too wide for paper at a readable size also carries a top-to-bottom drawing of itself, which is
   // the one printed (flowPrintOn) and the one shown under 700px (flowNarrow). Same boxes, arrows and keys.
   const decor: FlowDecor = elements ? { elements } : {};
-  const wide = layoutFlow(flow, false, true);
+  const wide = layoutFlow(wrapFlow(flow), false, true);
   let alt = "";
   if (wide.width * FLOW_MIN_SCALE > FLOW_PHONE_W) {
     // A left-to-right flow goes top to bottom; one that already does is drawn again in the tight phone layout.
     const down = { ...flow, dir: flow.dir === "LR" || flow.dir === "RL" ? ("TD" as const) : flow.dir };
-    const L = layoutFlow(down, true, true);
+    const L = layoutFlow(wrapFlow(down), true, true);
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
   return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
@@ -481,7 +507,11 @@ function wireFlows(root){
     // A background click that lets a pin go is only that: preventDefault tells the whole-record comment to stay shut.
     svg.addEventListener("click",e=>{if(pinned&&!e.target.closest(".fl-node")){e.preventDefault();pinned=null;hl(null);}});
     // Pan and zoom need a measured width; a flow inside a closed record has none yet, so wait until it is shown.
+    // Each arrow label's paper box is fitted to its measured words (R4-7), once the drawing has a size and again when the type has loaded.
+    const flowKnock=()=>fl.querySelectorAll(".fl-eknock").forEach(k=>{const t=k.nextElementSibling;if(!t||typeof t.getBBox!=="function")return;try{const b=t.getBBox();if(b.width>0){k.setAttribute("x",String(b.x-3));k.setAttribute("y",String(b.y-1));k.setAttribute("width",String(b.width+6));k.setAttribute("height",String(b.height+2));}}catch(_){}});
+    if(document.fonts&&document.fonts.ready)document.fonts.ready.then(flowKnock,()=>{});
     const init=()=>{
+      flowKnock();
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
       // A flow record's frame is as tall as its drawing at a readable size (to 720px, 640px in a narrow frame).
       const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=trace?(narrow?640:720):Math.max(+fl.dataset.maxh||380,narrow?640:0);
