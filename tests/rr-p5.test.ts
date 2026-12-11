@@ -270,3 +270,26 @@ describe("found in the walk: docto start in the doc's own folder", () => {
     expect(lines.join("\n")).not.toMatch(/characters the agent's tool settings/);
   });
 });
+
+describe("found in the walk: a line's notes are its own moment", () => {
+  it("a line's notes stop soon after its words end, not at the next line (a later scroll is not on it)", async () => {
+    const { readerPrompt } = await import("../src/reader-record.js");
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr5n-")));
+    const ev = [
+      { t: 0, kind: "start", v: 2, role: "reader" },
+      { t: 1, kind: "view", ids: ["c1"] },
+      { t: 1000, kind: "move", x: 1, y: 1, recordId: "c1" },
+      { t: 8200, kind: "scroll", y: 3000 },
+      { t: 8300, kind: "view", ids: ["c2"] },
+      { t: 9500, kind: "move", x: 1, y: 1, recordId: "c2" },
+    ];
+    writeFileSync(join(dir, "events.jsonl"), ev.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    const segs = [{ startMs: 0, endMs: 6000, text: "That part is really clear." }, { startMs: 9000, endMs: 14000, text: "Why fifteen?" }];
+    const { prompt } = readerPrompt({ doc, docName: "d.md", id: "wt-20261211T100000-aaaaaa", durationMs: 15_000, dir, segments: segs as any, frames: [], canReadFrames: false, reader: "Mara" });
+    const first = prompt.split("\n").find((l) => l.startsWith("0:00 "))!;
+    expect(first).toContain("on screen c1");
+    expect(first).toContain("pointer over c1");
+    expect(first).not.toMatch(/c2|scrolled/);
+    expect(prompt.split("\n").find((l) => l.startsWith("0:09 "))).toContain("pointer over c2");
+  });
+});

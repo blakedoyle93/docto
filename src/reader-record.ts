@@ -154,6 +154,9 @@ const ANSWER_SHAPE = `{"t": <whole seconds from the start: the m:ss of the line 
  * The turn's prompt for a reader's recording: who, the records it may name, the transcript with the log beside each line (in parts
  * when long), the frames only for the vague lines the log cannot place, then the answer's shape. Also the frames it listed.
  */
+/** How long after a line's words end its notes still count (a point made and then pointed at). */
+const LINE_SLACK_MS = 1500;
+
 export function readerPrompt(a: ReaderPromptInput): { prompt: string; frames: Frame[] } {
   const log = readLog(a.dir);
   const evs = log.events;
@@ -205,7 +208,8 @@ export function readerPrompt(a: ReaderPromptInput): { prompt: string; frames: Fr
     for (const s of segs) {
       if (cut) break;
       const next = a.segments[(at.get(s) ?? -2) + 1];
-      const sp = span(evs, s.startMs, next ? next.startMs : s.endMs + 1000);
+      // The line's own moment: its words and a short pause after them. Running on to the next line would pin a later scroll (another screen, another record) on it.
+      const sp = span(evs, s.startMs, Math.min(next ? next.startMs : Infinity, s.endMs + LINE_SLACK_MS));
       const line = `${clock(s.startMs)} ${flat(s.text, 600)}${sp.note}`;
       size += line.length + 1;
       if (size > PROMPT_MAX) { body.push("(The rest of the transcript is left out: it is long.)"); cut = true; break; }
