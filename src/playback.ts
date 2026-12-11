@@ -104,7 +104,7 @@ export function flowPath(pairs: [string, string][], id: string): { up: string[];
 export const PLAYBACK_CSS = `
 .pb{position:relative;margin-top:10px;display:grid;gap:10px}
 .pb-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.pb:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+.pb:focus-visible{outline:2px solid var(--brand-pink);outline-offset:4px}
 .rbody .pb-cap,.pb-cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
 .pb-k{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
 .pb-t{flex:1 1 12em;min-width:0}

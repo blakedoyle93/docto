@@ -144,10 +144,10 @@ export const ASK_CSS = `
 .ask-rec{position:absolute;top:4px;right:4px;z-index:2;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;min-height:0;min-width:0;padding:0;border:1px solid var(--hair);border-radius:50%;background:var(--paper);color:var(--ink);cursor:pointer;opacity:0;pointer-events:none}
 .ask-rec::before{content:"";position:absolute;inset:-8px}
 .ask-rec svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
-.ask-rec:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--blue);outline-offset:2px}
+.ask-rec:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--brand-pink);outline-offset:2px}
 mark[data-ask]{cursor:pointer}
 .query{margin:10px 0 6px 24px;scroll-margin-top:40px;font-family:var(--sans)}
-.query:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+.query:focus-visible{outline:2px solid var(--brand-pink);outline-offset:4px}
 .query header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font:500 var(--t1)/1.4 var(--sans)}
 .query .key{margin-left:0}
 .q-meta{display:inline-flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font:500 var(--t1)/1.4 var(--sans);text-transform:none;letter-spacing:0;color:var(--graphite)}
@@ -160,7 +160,7 @@ mark[data-ask]{cursor:pointer}
 .q-more{display:inline-block;vertical-align:top}
 .q-more>summary{display:inline-flex;align-items:center;min-height:44px;min-width:44px;padding:0 4px;color:var(--graphite);font:600 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;list-style:none}
 .q-more>summary::-webkit-details-marker{display:none}
-.q-more>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.q-more>summary:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .q-more-in{display:flex;flex-wrap:wrap}
 .query .qreply .q-meta{display:flex}
 .query .reply-form input[type=text]{width:100%;box-sizing:border-box;min-height:44px;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);padding:8px}
@@ -186,7 +186,7 @@ mark[data-ask]{cursor:pointer}
 .sg-gap{color:var(--graphite)}
 .sg-diff del+ins{margin-inline-start:.3em}
 .sg-scroll-r{max-width:100%;overflow-x:auto;margin:4px 0 0}
-.sg-scroll-r:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.sg-scroll-r:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .sg-rows{border-collapse:collapse;width:100%;font:400 var(--t1)/1.4 ui-monospace,Menlo,monospace}
 .sg-rows td{padding:3px 6px;border:1px solid var(--hair);vertical-align:top;overflow-wrap:anywhere}
 .sg-rows td.sg-mk{width:1.6em;padding:3px 0;text-align:center;font-weight:700;text-decoration:none}
@@ -214,7 +214,7 @@ mark[data-ask]{cursor:pointer}
 .qcol>.query{margin:0 0 4px 24px;max-width:none;z-index:1}
 .qcol>.q-count{display:block;width:calc(100% - 24px);margin:0 0 4px 24px;min-height:32px;padding:4px 0;background:none;border:0;border-top:1px dashed var(--graphite);color:var(--graphite);font:600 var(--t2)/1.4 var(--sans);text-align:left;cursor:pointer}
 .qcol>.q-count[hidden]{display:none}
-.qcol>.q-count:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.qcol>.q-count:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .qcol[data-many="1"]:not([data-spread="1"])>.query{display:none}
 .query[data-open="0"]{padding-top:2px}
 .query[data-open="0"]>:not(header){display:none}
@@ -223,7 +223,7 @@ mark[data-ask]{cursor:pointer}
 .query[data-state="resolved"][data-open="0"] .q-tg>:not(.q-tick,.q-res){display:none}
 .query[data-state="resolved"][data-open="1"] .q-res{display:none}
 .q-tg{display:flex;align-items:baseline;gap:0 8px;width:100%;min-height:32px;padding:4px 0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.q-tg:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.q-tg:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .q-tg .q-meta{flex:none;flex-wrap:nowrap;white-space:nowrap}
 .q-line{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 @media (pointer:coarse){.q-tg,.qcol>.q-count{min-height:44px}}
@@ -232,7 +232,7 @@ a.qdot{display:inline;position:relative;padding-right:13px;white-space:nowrap;te
 a.qdot::before{content:"\\2060"}
 a.qdot::after{content:"";position:absolute;left:-5px;top:50%;box-sizing:content-box;width:9px;height:9px;margin-top:-12px;border:9px solid transparent;border-radius:50%;background:var(--blue);background-clip:padding-box}
 a.qdot[data-done="1"]::after{background-color:var(--graphite)}
-a.qdot:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+a.qdot:focus-visible{outline:2px solid var(--brand-pink);outline-offset:3px}
 @media (forced-colors:active){a.qdot::after{background-color:CanvasText;forced-color-adjust:none}}
 mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px solid var(--blue);outline-offset:1px}
 .rec.q-rec-on{outline:2px solid var(--blue);outline-offset:3px}
@@ -256,7 +256,7 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .asks-btn{white-space:nowrap}
 .asks-btn[aria-expanded="true"]{background:var(--brand);color:var(--paper)}
 .asks-panel{position:fixed;z-index:15;top:var(--ap-top,65px);inset-inline-end:0;bottom:0;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--paper);border-inline-start:1px solid var(--ink);box-shadow:var(--shadow);font:500 var(--t2)/1.4 var(--sans);overflow-wrap:anywhere}
-.asks-panel:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.asks-panel:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .ap-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;padding-inline-start:16px;border-bottom:1px solid var(--hair)}
 .ap-head h2{margin:0;min-width:0;font:700 var(--t2)/1.2 var(--sans);letter-spacing:.03em}
 .ap-close{min-height:44px;min-width:44px;padding:0 10px;background:none;border:0;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
@@ -280,7 +280,7 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 #asks-list li{display:block;border-bottom:1px solid var(--hair)}
 #asks-list .ai{display:grid;gap:4px;min-height:44px;padding:12px 16px 6px;color:var(--ink);text-decoration:none}
 #asks-list a.ai:hover{background:var(--blue-tint)}
-#asks-list a.ai:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#asks-list a.ai:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 #asks-list .off{color:var(--graphite)}
 .ai-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font:500 var(--t1)/1.4 var(--sans);color:var(--graphite)}
 .ai-top .key{margin:0;flex:none}
@@ -348,7 +348,7 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 #asks-list .ai-who{display:grid;gap:6px}
 /* New since this browser last opened the card: one small brand dot before its number. */
 .ai-new{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--brand)}
-.ap-head h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ap-head h2:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .asks-panel[data-drag="1"]{outline:2px dashed var(--blue);outline-offset:-4px}
 #asks-list .ai-where{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 #asks-list .ai-body{display:grid;gap:8px;padding:0 16px 12px}
@@ -369,7 +369,7 @@ nav.outline .sec-n{margin-inline-start:var(--s2);align-self:center}
 #asks-list button:disabled{opacity:.55;cursor:default}
 #asks-list .ai-err{margin:0;color:var(--red)}
 #asks-list .ai-hold{padding:12px 16px;color:var(--graphite)}
-#asks-list textarea:focus-visible,#asks-list input:focus-visible,#asks-list button:focus-visible,#asks-list summary:focus-visible,.ap-tools :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#asks-list textarea:focus-visible,#asks-list input:focus-visible,#asks-list button:focus-visible,#asks-list summary:focus-visible,.ap-tools :focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 /* The bar is one row at 390: the lens takes the room it needs (never under a 44px target), and the count drops its word under 420px (it is still in the button's name). */
 @media (min-width:360px) and (max-width:699px){
 .bar .lens label{min-width:44px;padding:0 var(--s2)}

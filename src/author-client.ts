@@ -109,7 +109,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-rule::before{content:"";position:absolute;left:2px;top:0;bottom:0;border-left:2px dashed var(--warn)}
 .au-rule[aria-expanded="true"]::before{border-left-style:solid}
 @media (hover:hover){.au-rule:hover::before{border-left-style:solid}}
-.au-rule:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.au-rule:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 @media (pointer:coarse){.au-rule{width:28px}}
 /* A mock fades at its edges with a mask, which would cut a rule hung outside it: there the rule sits on the record's own left edge. */
 .rec[data-type="mock"] .au-rule{left:-2px;width:12px}
@@ -131,7 +131,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-sb.au-sgo{background:var(--ink);color:var(--paper)}
 .au-sb.au-sgo:hover:not(:disabled){background:var(--brand)}
 .au-sb:disabled{opacity:.4;cursor:default}
-.au-sb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.au-sb:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .au-ssay{flex:1 1 100%;margin:0;font:700 var(--t1)/1.3 var(--sans)}
 .au-ssay:empty{display:none}
 /* A phone keeps the stepper to one row where it fits: two rows covered the reply card above it. */
@@ -144,7 +144,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-sall-h{margin:0;font:700 var(--t1)/1.3 var(--sans)}
 .au-sall .so-list{max-height:min(40dvh,320px)}
 .au-sall .so-row{display:block;width:100%;min-height:44px;margin:0;padding:6px 8px 6px 0;border:0;border-radius:0;background:none;color:var(--ink);font:500 var(--t2)/1.3 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
-.au-sall .so-row:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.au-sall .so-row:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .au-sall .so-row .so-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .au-sall-acts{display:flex;flex-wrap:wrap;gap:var(--s1);margin-top:var(--s1)}
 .au-back{color:var(--ink)}
@@ -155,7 +155,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .au-mb.au-mk{background:var(--ink);color:var(--paper)}
 .au-mb.au-mk:hover:not(:disabled){background:var(--brand);border-color:var(--brand)}
 .au-mb:disabled{opacity:.4;cursor:default}
-.au-mb:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.au-mb:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .au-mfold{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);min-width:0;margin:var(--s2) 0 0}
 .au-mfold[hidden]{display:none}
 .au-mout{margin:var(--s1) 0 0;color:var(--ink);font:700 var(--t1)/1.3 var(--sans)}

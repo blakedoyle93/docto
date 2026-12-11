@@ -225,15 +225,15 @@ body:has(#ask-pop:not([hidden])) .el-dot,body:has(.hm-pop:not([hidden])) .el-dot
 .hops li[data-el]>button.el-n{position:relative;inset:auto;z-index:auto;margin-left:8px;vertical-align:middle}
 .mock-steps li[data-el]{position:relative}
 .mock-steps li[data-el]>button.el-n,.sch-t caption>button.el-n,.sch-mig>button.el-n,tr[data-el]>:is(th,td):first-child>button.el-n,td[data-el]>button.el-n,.sch-t span[data-el]>button.el-n{position:relative;inset:auto;z-index:auto;margin-left:8px;vertical-align:middle}
-.sch-mig[data-el]:focus-visible,.sch-t caption[data-el]:focus-visible,.sch-t tr[data-el]:focus-visible,.md-table tr[data-el]:focus-visible,.sch-t span[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.sch-mig[data-el]:focus-visible,.sch-t caption[data-el]:focus-visible,.sch-t tr[data-el]:focus-visible,.md-table tr[data-el]:focus-visible,.sch-t span[data-el]:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .sch-t tr[data-el]:hover>td,.md-table tr[data-el]:hover>td{background-color:color-mix(in oklch,var(--ink) 6%,transparent)}
 .md-table td[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 12%,transparent)}
 .sch-t span[data-el]:hover{background-color:color-mix(in oklch,var(--ink) 14%,transparent)}
 .sch-edge[data-el]{cursor:pointer}
 .sch-edge[data-el]:focus-visible{outline:none}
-.sch-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
+.sch-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--brand-pink);stroke-width:3}
 .ch-row[data-el]:hover,.ch-row[data-el]:focus-visible,.tl-row[data-el]:hover,.opts tr[data-el]:hover>*{background-color:color-mix(in oklch,var(--ink) 10%,transparent)}
-.opts tr[data-el]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.opts tr[data-el]:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .fl-node[data-el]{cursor:pointer}
 .el-menu{position:fixed;z-index:9;left:var(--ex,0);top:var(--ey,0);display:grid;gap:2px;max-width:min(320px,calc(100vw - 16px));margin:0;padding:6px;border:1px solid var(--hair);border-radius:10px;background:var(--paper);box-shadow:0 6px 24px rgba(0,0,0,.16)}
 .el-menu[hidden]{display:none}
@@ -242,8 +242,8 @@ body:has(#ask-pop:not([hidden])) .el-dot,body:has(.hm-pop:not([hidden])) .el-dot
 @media print{.el-menu{display:none!important}}
 .fl-ehit{fill:none;stroke:transparent!important;stroke-width:16!important;marker-end:none;pointer-events:stroke}
 .fl-edge[data-el]:focus-visible,.fl-node[data-el]:focus-visible{outline:none}
-.fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--blue);stroke-width:3}
-.fl-node[data-el]:focus-visible>rect,.fl-node[data-el]:focus-visible>polygon{stroke:var(--blue);stroke-width:3}
+.fl-edge[data-el]:focus-visible path:not(.fl-ehit){stroke:var(--brand-pink);stroke-width:3}
+.fl-node[data-el]:focus-visible>rect,.fl-node[data-el]:focus-visible>polygon{stroke:var(--brand-pink);stroke-width:3}
 .el-n{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:22px;height:22px;padding:0 3px;border:0;border-radius:var(--r);background:var(--paper);color:var(--ink);font:700 12px/1 var(--sans);font-variant-numeric:lining-nums;cursor:pointer}
 .el-n svg{width:16px;height:16px;fill:var(--paper);stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 button.el-n{position:absolute;right:-6px;top:-10px;z-index:1}
@@ -258,7 +258,7 @@ g.el-n.done circle{stroke:var(--graphite)}
 g.el-n text{fill:var(--ink);font:700 11px var(--sans);pointer-events:none}
 g.el-n path{fill:none;stroke:var(--ink);stroke-width:1.3;stroke-linejoin:round;pointer-events:none}
 g.el-n.done path{stroke:var(--graphite)}
-g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle:not(.el-hit){stroke:var(--blue);stroke-width:3}
+g.el-n:focus-visible{outline:none}g.el-n:focus-visible circle:not(.el-hit){stroke:var(--brand-pink);stroke-width:3}
 g.el-n circle.el-hit,g.el-n.done circle.el-hit{fill:transparent;stroke:none;pointer-events:all}
 .el-flash{animation:el-flash 1.6s var(--ease)}
 @keyframes el-flash{0%,60%{outline:3px solid var(--ink);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
