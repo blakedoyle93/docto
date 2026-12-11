@@ -1,0 +1,116 @@
+
+## http://127.0.0.1:4870/
+Repeated text (>= 4x): does each one need to be on every record, or said once?
+    8x  Viewer  [.hop-link]
+    8x  5 Dec 2026
+    6x  and 1 more
+    6x  Ask service
+    6x  Blake  [.tr-who]
+    6x  Verbal  [.src-k]
+    5x  Steps · 9
+    5x  Record store
+    5x  Server  [.hop-link]
+    4x  Ask path on the server: permitted records in, pending records out
+    4x  100%
+    4x  Play  [.pb-play]
+    4x  Pending records
+    4x  Reader
+    4x  Model
+    4x  202
+    4x  Made  [.dstate dstate-made]
+Controls with one name (>= 4x):
+   15x  Comment on this claim
+    6x  Comment on this risk
+    6x  Comment on this decision
+    5x  N more related record
+    5x  Steps · N
+    5x  Server
+    4x  Comment on this goal
+    4x  Zoom out
+    4x  Reset zoom, now N%
+    4x  Zoom in
+    4x  Play
+    4x  Viewer
+Two controls with the same name in one record:
+  d-context: "Zoom out"
+  d-context: "Reset zoom, now 100%"
+  d-context: "Zoom in"
+  f-ask: "Zoom out"
+  f-ask: "Reset zoom, now 100%"
+  f-ask: "Zoom in"
+  f-ask: "Group Ask service, collapse"
+  f-ask: "POST /ask, open record c-anchor"
+  f-ask: "Build context, open record c-visibility"
+  f-ask: "Record store, open record c-store"
+  f-ask: "POST /ask"
+  f-ask: "Build context"
+  s-ask: "Viewer"
+  s-ask: "Server"
+Action rows (trace what each slot writes; two that write the same thing are one):
+  Actions: Simpler | More detail | Comment
+  Comments on this part: 
+
+## http://127.0.0.1:4871/
+Repeated text (>= 4x): does each one need to be on every record, or said once?
+    8x  Viewer  [.hop-link]
+    8x  5 Dec 2026
+    6x  Ask service
+    6x  Blake  [.tr-who]
+    6x  Verbal  [.src-k]
+    5x  Steps · 9
+    5x  Record store
+    5x  Server  [.hop-link]
+    4x  100%
+    4x  Play  [.pb-play]
+    4x  Pending records
+    4x  Reader
+    4x  Model
+    4x  202
+    4x  Made  [.dstate dstate-made]
+Controls with one name (>= 4x):
+    5x  Steps · N
+    5x  Server
+    4x  Zoom out
+    4x  Reset zoom, now N%
+    4x  Zoom in
+    4x  Play
+    4x  Viewer
+Two controls with the same name in one record:
+  d-context: "Zoom out"
+  d-context: "Reset zoom, now 100%"
+  d-context: "Zoom in"
+  f-ask: "Zoom out"
+  f-ask: "Reset zoom, now 100%"
+  f-ask: "Zoom in"
+  f-ask: "Group Ask service, collapse"
+  f-ask: "POST /ask, open record c-anchor"
+  f-ask: "Build context, open record c-visibility"
+  f-ask: "Record store, open record c-store"
+  f-ask: "POST /ask"
+  f-ask: "Build context"
+  s-ask: "Viewer"
+  s-ask: "Server"
+Action rows (trace what each slot writes; two that write the same thing are one):
+  Actions: Simpler | More detail | Comment
+  Comments on this part: 
+
+## http://127.0.0.1:4872/
+Repeated text (>= 4x): does each one need to be on every record, or said once?
+    4x  A review, start to finish. Press Play
+Controls with one name (>= 4x):
+   12x  Comment on this claim
+Two controls with the same name in one record:
+  f-review: "Pending records"
+  f-review: "Plan: what I noticed, what I'd change"
+Action rows (trace what each slot writes; two that write the same thing are one):
+  Actions: Simpler | More detail | Comment
+  Comments on this part: 
+
+## http://127.0.0.1:4873/
+Repeated text (>= 4x): does each one need to be on every record, or said once?
+    5x  Updated 6 Dec 2026  [.card-up]
+    5x  21 records
+    4x  6 Dec 2026 ·  [.card-dd]
+Controls with one name (>= 4x):
+Two controls with the same name in one record:
+Action rows (trace what each slot writes; two that write the same thing are one):
