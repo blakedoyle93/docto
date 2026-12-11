@@ -239,4 +239,24 @@ describe("item 11: drift against DESIGN.md", () => {
   });
 });
 
+describe.skipIf(!canRun)("item 12: the launcher moves once after load, then is still (P21, ledger R3-E)", () => {
+  it("float and hop each play once and are done in the first seconds; opening and closing the Menu does not replay them", async () => {
+    const { ctx, page } = await open(READER, 1440);
+    try {
+      const timing = () => page.evaluate(() => document.querySelector("#more-btn .lc-i")!.getAnimations().filter((a) => "animationName" in a).map((a) => { const t = a.effect!.getComputedTiming(); return { name: (a as CSSAnimation).animationName, iter: t.iterations, end: t.endTime }; }));
+      const t = await timing();
+      expect(t.map((x) => x.name)).toEqual(["lc-float", "lc-hop"]);
+      for (const x of t) { expect(x.iter, x.name).toBe(1); expect(Number(x.end), x.name).toBeLessThanOrEqual(6000); }
+      // The float ends where it started, so nothing snaps when it stops.
+      const kf = await page.evaluate(() => { const a = document.querySelector("#more-btn .lc-i")!.getAnimations()[0]; const k = (a.effect as KeyframeEffect).getKeyframes(); return [k[0], k[k.length - 1]].map((f: any) => [f.translate, f.rotate].join("|")); });
+      expect(kf[0]).toBe(kf[1]);
+      expect(kf[0]).toMatch(/^0px( 0px)?\|0deg$/);
+      await page.locator("#more-btn").click(); await page.waitForTimeout(200);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+      const after = await page.evaluate(() => document.querySelector("#more-btn .lc-i")!.getAnimations().filter((a) => "animationName" in a).map((a) => Number(a.currentTime)));
+      expect(after.every((c) => c > 300), "closing the Menu resumes the same run, it does not restart it " + JSON.stringify(after)).toBe(true);
+    } finally { await ctx.close(); }
+  }, 30000);
+});
+
 export { AUTHOR };

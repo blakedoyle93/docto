@@ -115,11 +115,11 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .launcher-btn .lc-i{display:block;width:44px;height:44px;transform-origin:50% 88%;
   filter:drop-shadow(2px 0 0 var(--paper)) drop-shadow(-2px 0 0 var(--paper)) drop-shadow(0 2px 0 var(--paper)) drop-shadow(0 -2px 0 var(--paper)) drop-shadow(0 6px 6px rgb(20 26 56 / .22));
   transition:transform 220ms cubic-bezier(.34,1.56,.64,1);
-  animation:lc-float 6s ease-in-out infinite,lc-hop 24s linear infinite}
+  animation:lc-float 6s ease-in-out 1,lc-hop 1.1s linear 4.9s 1}
 .launcher-btn .lc-i svg{display:block;width:100%;height:100%}
-@keyframes lc-float{0%,100%{translate:0 0;rotate:-1.5deg}50%{translate:0 -4px;rotate:1.5deg}}
-/* A 24s loop; the hop is the last 1.1s. */
-@keyframes lc-hop{0%,95.4%{scale:1 1}96.2%{scale:1.08 .9}97.4%{scale:.94 1.1}98.6%{scale:1.04 .96}100%{scale:1 1}}
+/* Once after load, then still (P21, ledger R3-E): one 6s float that starts and ends at rest, so nothing snaps when it stops, and one 1.1s hop that lands as the float ends. */
+@keyframes lc-float{0%,100%{translate:0 0;rotate:0deg}25%{translate:0 -2px;rotate:-1.5deg}50%{translate:0 -4px;rotate:0deg}75%{translate:0 -2px;rotate:1.5deg}}
+@keyframes lc-hop{0%{scale:1 1}17%{scale:1.08 .9}43%{scale:.94 1.1}70%{scale:1.04 .96}100%{scale:1 1}}
 .launcher-btn:focus-visible .lc-i{transform:scale(1.18) rotate(-6deg);animation-play-state:paused}
 .launcher-btn:active .lc-i{transform:scale(.94);transition-duration:90ms;transition-timing-function:ease-out}
 .launcher-btn::before,.launcher-btn::after{content:"";position:absolute;opacity:0;pointer-events:none;clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%)}
@@ -132,8 +132,8 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .launcher-btn:hover::before{animation:lc-spark 620ms cubic-bezier(.16,1,.3,1) 60ms 1 both}
 .launcher-btn:hover::after{animation:lc-spark 520ms cubic-bezier(.16,1,.3,1) 200ms 1 both}}
 @keyframes lc-spark{0%{opacity:0;transform:scale(0) rotate(0)}35%{opacity:1;transform:scale(1.15) rotate(45deg)}60%{opacity:1;transform:scale(.9) rotate(70deg)}100%{opacity:0;transform:scale(0) rotate(90deg)}}
-/* Open: the mark holds still and slightly large, no sparkles. */
-.launcher-btn[aria-expanded="true"] .lc-i{animation:none;transform:scale(1.1) rotate(0)}
+/* Open: the mark holds still and slightly large, no sparkles. Paused, not removed, so closing the Menu does not replay the load motion. */
+.launcher-btn[aria-expanded="true"] .lc-i{animation-play-state:paused;transform:scale(1.1) rotate(0)}
 .launcher-btn[aria-expanded="true"]::before,.launcher-btn[aria-expanded="true"]::after{animation:none;opacity:0}
 @media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}
 .launcher-btn .lc-i{width:36px;height:36px}

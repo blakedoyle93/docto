@@ -308,6 +308,34 @@ ITEMS[11] = async ({ browser, w, h, scheme, A, R, file, rfile, startServer }) =>
   } finally { s.server.close(); }
 };
 
+// Item 12: the launcher moves once after load, then is still. Two at-rest shots 2s apart, 10s after load, are identical.
+ITEMS[12] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `12-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await p.mouse.move(5, h / 2);
+    const clip = await p.evaluate(() => { const r = document.getElementById("more").getBoundingClientRect(); return { x: Math.max(0, r.left - 24), y: Math.max(0, r.top - 24), width: Math.min(innerWidth - Math.max(0, r.left - 24), r.width + 48), height: r.height + 48 }; });
+    const moving = await p.screenshot({ clip }); await wait(p, 300);
+    const moving2 = await p.screenshot({ clip });
+    check(`${tag} it moves in the first seconds`, !moving.equals(moving2));
+    await wait(p, 10000 - 1300);
+    const a = await p.screenshot({ clip }); await shot(p, `${tag}-rest-10s`);
+    await wait(p, 2000);
+    const b = await p.screenshot({ clip }); await shot(p, `${tag}-rest-12s`);
+    check(`${tag} at rest 10s and 12s after load: the mark is identical`, a.equals(b));
+    const t = await p.evaluate(() => document.querySelector("#more-btn .lc-i").getAnimations().filter((x) => "animationName" in x).map((x) => x.playState));
+    check(`${tag} its animations have finished ${JSON.stringify(t)}`, t.every((s) => s === "finished"));
+    if (w >= 700) {
+      await p.hover("#more-btn"); await wait(p, 400);
+      const tr = await p.evaluate(() => getComputedStyle(document.querySelector("#more-btn .lc-i")).transform);
+      check(`${tag} hover still grows and tilts ${tr}`, /^matrix\(1\.17/.test(tr));
+      await shot(p, `${tag}-hover`);
+    }
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

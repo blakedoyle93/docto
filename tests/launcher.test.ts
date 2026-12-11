@@ -122,11 +122,12 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
       } finally { await ctx.close(); }
     }
   }, 60000);
-  it("idle: a slow float and a 24 second hop on their own properties; hover grows and tilts; open holds still and never hops", async () => {
+  it("idle: one slow float and one hop after load, on their own properties, then still (P21); hover grows and tilts; open holds still", async () => {
     const { ctx, page } = await open(READER, 1440, "light", { reduced: false });
     try {
       expect(await mark(page, "animationName")).toBe("lc-float, lc-hop");
-      expect(await mark(page, "animationDuration")).toBe("6s, 24s");
+      expect(await mark(page, "animationDuration")).toBe("6s, 1.1s");
+      expect(await mark(page, "animationIterationCount")).toBe("1, 1");
       await page.locator("#more-btn").hover();
       await page.waitForTimeout(400);
       expect(await mark(page, "transform"), "scale 1.18 and -6deg").toMatch(/^matrix\(1\.17\d*, -0\.12\d*, 0\.12\d*, 1\.17\d*/);
@@ -134,7 +135,7 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
       await page.locator("#more-btn").click();
       await page.mouse.move(5, 5);
       await page.waitForTimeout(400);
-      expect(await mark(page, "animationName")).toBe("none");
+      expect(await mark(page, "animationPlayState"), "open pauses the run, so closing does not replay it").toBe("paused");
       expect(await mark(page, "transform"), "open: held at 1.1").toBe("matrix(1.1, 0, 0, 1.1, 0, 0)");
       const spark = await page.evaluate(() => getComputedStyle(document.getElementById("more-btn")!, "::before").animationName);
       expect(spark).toBe("none");
