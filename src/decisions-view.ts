@@ -421,6 +421,8 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .sup-to{display:flex;align-items:baseline;gap:6px;flex:0 1 auto;min-width:0}
 .sup-to>a{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite)}
 .sup-to>a:hover{color:var(--ink)}
+/* On a phone the replacement gets its own line under the title, so it is not cut to one letter. */
+@media (max-width:699px){.rec[data-dstate="superseded"]>summary{flex-wrap:wrap;row-gap:0}.sup-to{flex:1 0 100%;padding-left:calc(11px + var(--s3))}}
 @media (prefers-reduced-motion:reduce){.rec[data-dstate="superseded"]>summary::before{transition:none}}
 .rec[data-dstate="rejected"]>summary .rtitle{color:var(--graphite)}
 .why{margin:22px 0 0;max-width:860px;display:grid;grid-template-columns:minmax(0,1fr);gap:0}
