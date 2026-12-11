@@ -15,7 +15,7 @@ Done 6/6. Base 92634e9. `npx tsc -p .` green. tests/r3-drawn.test.ts 9/9, each r
 DESIGN.md updated in each commit (Figures, Mock, Calm reader ring, Folds).
 
 ## Tests (deferred, targeted only)
-8 neighbouring files (playback, flow-phone, impact, fold, one-draw, render, reader, diagram): 28 failed at base 92634e9 vs lane HEAD, same set minus 3 that now pass. Nothing new fails. playback.ts selectors now `.fl-steps > li` (the fake DOM needs the spaces), which fixed 3 playback tests.
+8 neighbouring files (playback, flow-phone, impact, fold, one-draw, render, reader, diagram): 31 failed at base 92634e9, 28 at lane HEAD, all 28 also fail at base. Nothing new fails. playback.ts selectors now `.fl-steps > li` (the fake DOM needs the spaces), which fixed 3 playback tests.
 
 ## Skips and notes
 - Disputed impact ring: unit-tested only. No example has an open conflict naming an impact (problem-doc's x-count is resolved), so no shot.
