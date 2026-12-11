@@ -100,3 +100,35 @@ describe("4. no side panel with two mocks in a section", () => {
     expect(side).not.toContain(`.rec[data-type="mock"]:not([hidden]) ~ .rec[data-type="mock"]{grid-column:1`);
   });
 });
+
+import { impactHtml } from "../src/intake-view.js";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+
+describe("5. the impact ring follows the claim rule", () => {
+  const imp = (c: number) => ({ id: "i1", type: "impact", body: "", impact: { who: "Buyers", count: 4, of: 10, unit: "orders", source: "orders export", confidence: c } }) as never;
+  it("ring only at 1 or 2 of 5, or when disputed, with the words Confidence N of 5", () => {
+    expect(impactHtml(imp(4))).not.toContain("ring");
+    expect(impactHtml(imp(3))).not.toContain("ring");
+    const low = parseHtml(impactHtml(imp(2)));
+    expect(low.querySelector(".tile-f .ring")!.textContent).toBe("Confidence 2 of 5");
+    expect(impactHtml(imp(5), () => "", true)).toContain("Confidence 5 of 5");
+  });
+  it("reader and author pages alike; an open conflict naming the impact shows a high ring", () => {
+    const src = [
+      "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---", "",
+      ':::impact{id=i1 section=s who=Buyers count=4 of=10 unit=orders source="orders export" confidence=2}\n:::', "",
+      ':::impact{id=i2 section=s who=Sellers count=3 of=10 unit=shops source="support" confidence=5}\n:::', "",
+      ':::impact{id=i3 section=s who=Staff count=2 of=10 unit=people source="hr" confidence=4}\n:::', "",
+      ":::conflict{id=x1 section=s between=i2,i3}\nThey disagree.\n:::",
+    ].join("\n");
+    const parsed = parseDoc(src, "d.md");
+    if (parsed.errors.length) throw new Error(JSON.stringify(parsed.errors));
+    for (const html of [renderDoc(parsed.doc, undefined, { simple: true } as never), renderDoc(parsed.doc, { token: "t", base: "/" })]) {
+      const root = parseHtml(html);
+      expect(root.querySelector("#rec-i1 .ring")?.textContent).toBe("Confidence 2 of 5");
+      expect(root.querySelector("#rec-i2 .ring")?.textContent).toBe("Confidence 5 of 5");
+      expect(root.querySelector("#rec-i3 .ring")?.textContent).toBe("Confidence 4 of 5");
+    }
+  });
+});

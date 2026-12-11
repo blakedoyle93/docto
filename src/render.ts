@@ -340,7 +340,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
       return t ? { state: t.state, shown: ctx.ids.has(id) } : undefined;
     }, elAttr);
   } else if (r.type === "impact" && r.impact) {
-    body = impactHtml(r, elAttr);
+    body = impactHtml(r, elAttr, ctx.confidence.open.some((x) => x.between?.includes(r.id)));
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
