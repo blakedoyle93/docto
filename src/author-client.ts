@@ -86,8 +86,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 .qlog{max-width:calc(var(--measure) + 70px);margin:var(--s3) 0 0}
 .qlog>summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;color:var(--graphite);font:600 var(--t2)/1.3 var(--sans)}
 .qlog>summary::-webkit-details-marker{display:none}
-.qlog>summary::before{content:"+";width:12px;color:var(--graphite)}
-.qlog[open]>summary::before{content:"\\2212"}
+/* Its chevron is the shared one (reader.ts; R6-3). */
 .qlog>summary:hover{color:var(--ink)}
 .trail-bare>.qlog{margin-top:0}
 .qlog-f{padding:var(--s2) 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;font:400 var(--t2)/1.4 var(--sans)}

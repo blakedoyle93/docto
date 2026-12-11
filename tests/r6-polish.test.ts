@@ -157,3 +157,15 @@ describe("R6-2: one-record fold row stays inside the measure; under its chart it
     expect(checked, "the Costs chart and its source fold").toBeGreaterThan(0);
   });
 });
+
+describe("R6-3: Menu fold rows and 'Log a decision' use the shared chevron, never a bare + (P2, P9)", () => {
+  it("no '+' or minus drawn as generated content on those rows; the chevron is two borders", async () => {
+    const { CHROME_CSS } = await import("../src/chrome-client.js");
+    const { AUTHOR_CSS } = await import("../src/author-client.js");
+    const { READER_CSS } = await import("../src/reader.js");
+    expect(CHROME_CSS).not.toMatch(/content:"\+"|content:"\\\\2212"/);
+    expect(AUTHOR_CSS).not.toMatch(/\.qlog>summary::before\{content:"\+"/);
+    expect(CHROME_CSS).toMatch(/\.jump-b::after,\.hm-share-btn::after,\.so-b::after\{content:"";[^}]*border-width:0 1\.5px 1\.5px 0;[^}]*transform:rotate\(-45deg\)/);
+    expect(READER_CSS).toMatch(/:is\([^)]*\.qlog>summary[^)]*\)::before\{content:""/);
+  });
+});

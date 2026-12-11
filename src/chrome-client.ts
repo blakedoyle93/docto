@@ -159,8 +159,11 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-i:focus-visible,.hm-pop a:focus-visible,.hm-more-pop button:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b),.hm-more-pop [aria-pressed="true"]{background:none;color:var(--ink);font-weight:700}
 .hm-more-pop [aria-expanded="true"]:not(.jump-b):not(.hm-share-btn):not(.so-b):not(.why-btn)::after,.hm-more-pop [aria-pressed="true"]:not(.why-btn)::after{content:"On";margin-left:auto;color:var(--ink);font:700 var(--t1)/1 var(--sans)}
-.jump-b::after,.hm-share-btn::after,.so-b::after{content:"+";margin-left:auto;color:var(--graphite)}
-.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after,.so-b[aria-expanded="true"]::after{content:"\\2212"}
+/* A Menu row that folds out in place ends in the page's one disclosure chevron (reader.ts), right when shut, down when open: never a "+",
+   which a screen reader also read as part of the row's name ("Share +"; R6-3, P2). Generated content is empty, so the name is the words. */
+.jump-b::after,.hm-share-btn::after,.so-b::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 2px 0 auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.jump-b[aria-expanded="true"]::after,.hm-share-btn[aria-expanded="true"]::after,.so-b[aria-expanded="true"]::after{transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){.jump-b::after,.hm-share-btn::after,.so-b::after{transition:none}}
 /* Record feedback: the one solid row, two lines. Menu rows are 44px; this one is as tall as its words. */
 .hm-more-pop .hm-solid{width:calc(100% - 16px);margin:2px 8px 6px;border-radius:var(--r);background:var(--ink);color:var(--paper);font-weight:700}
 .hm-more-pop .hm-solid:hover,.hm-more-pop .hm-solid:focus-visible{background:var(--brand);color:var(--paper)}
