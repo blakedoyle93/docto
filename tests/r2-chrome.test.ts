@@ -122,6 +122,22 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       expect(moved + goal > 0 && goal > 1, "near: still on its way after 30ms (smooth)").toBe(true);
     } finally { await ctx.close(); }
   }, 60000);
+  it("F5: Menu folds open one at a time", async () => {
+    const { ctx, page } = await open(AUTHOR, 1100);
+    try {
+      const openFolds = () => page.evaluate(() => [...document.querySelectorAll("#more-pop .jump-b,#more-pop .hm-share-btn,#more-pop .so-b")].filter((b) => b.getAttribute("aria-expanded") === "true").map((b) => b.id));
+      await page.click("#more-btn"); await page.waitForTimeout(150);
+      await page.click("#share-btn"); await page.waitForTimeout(100);
+      expect(await openFolds()).toEqual(["share-btn"]);
+      await page.click("#jump-b"); await page.waitForTimeout(100);
+      expect(await openFolds(), "Jump to closes Share").toEqual(["jump-b"]);
+      expect(await page.isHidden("#share-pop")).toBe(true);
+      await page.click("#mi-note"); await page.waitForTimeout(100);
+      expect(await openFolds(), "Write a note closes Jump to").toEqual(["mi-note"]);
+      await page.click("#mi-note"); await page.waitForTimeout(100);
+      expect(await openFolds(), "a fold still closes itself").toEqual([]);
+    } finally { await ctx.close(); }
+  }, 60000);
 });
 
 export { AUTHOR };

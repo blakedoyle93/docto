@@ -326,6 +326,15 @@ if(chMore){
     el.focus=(o)=>{if(chMore.open)own(o);else chMore.btn.focus(o);};
   }
   jb.addEventListener("click",()=>{const on=jp.hidden;jp.hidden=!on;jb.setAttribute("aria-expanded",String(on));chMore.place();});
+  // One fold open at a time (F5, P6): opening Share, Jump to, Write a note, History or the approved list closes the others, each through its own
+  // button so its own script tidies up. Runs after the button's own handler (the click bubbles here), so the one just opened reads expanded.
+  const FOLDS=".jump-b,.hm-share-btn,.so-b";
+  chMore.pop.addEventListener("click",(e)=>{
+    const b=e.target.closest&&e.target.closest(FOLDS);
+    if(!b||b.getAttribute("aria-expanded")!=="true")return;
+    chMore.pop.querySelectorAll(FOLDS).forEach((o)=>{if(o!==b&&o.getAttribute("aria-expanded")==="true")o.click();});
+    chMore.place();
+  });
   // Share: one link, opened inline. The address is this page's, plus the record the reader is on.
   const say=document.getElementById("share-say"),fb=document.getElementById("share-fb"),url=document.getElementById("share-url");
   const note=document.getElementById("share-note");

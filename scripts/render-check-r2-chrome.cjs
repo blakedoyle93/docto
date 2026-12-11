@@ -116,6 +116,31 @@ ITEMS[4] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// F5: Menu folds open one at a time.
+const folds = (p) => p.evaluate(() => [...document.querySelectorAll("#more-pop .jump-b,#more-pop .hm-share-btn,#more-pop .so-b")].filter((b) => b.getAttribute("aria-expanded") === "true").map((b) => b.id));
+ITEMS[5] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `5-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await p.click("#more-btn"); await wait(p, 200);
+    const seq = ["share-btn", "jump-b", "mi-note", "mi-signoff"];
+    let last = null;
+    for (const id of seq) {
+      const b = p.locator("#" + id);
+      if (!(await b.count()) || !(await b.isVisible())) continue;
+      await b.click(); await wait(p, 200);
+      const f = await folds(p);
+      check(`${tag} after ${id}: one fold open ${JSON.stringify(f)}`, f.length === 1 && f[0] === id);
+      last = id;
+    }
+    const fit = await p.evaluate(() => { const m = document.getElementById("more-pop"); return { sh: m.scrollHeight, ch: m.clientHeight, top: Math.round(m.getBoundingClientRect().top) }; });
+    console.log("    menu", JSON.stringify(fit), "last fold", last);
+    await shot(p, `${tag}-menu-one-fold`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
