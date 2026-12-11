@@ -1,6 +1,8 @@
 // Review R4 (docs/research/2026-12-11-iterative-review/review-R4.md), lane r4-reading: one test per item.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { renderDoc } from "../src/render.js";
 import { parseDoc } from "../src/parse.js";
 
@@ -87,5 +89,29 @@ describe("One selection row for reader and author", () => {
     // A static shared page (no server) still shows Comment only: the one-click asks are server-gated for a reader.
     expect(reader.filter((s) => s.srv).map((s) => s.id)).toEqual(["simpler", "more-detail"]);
     expect(author.some((s) => s.srv)).toBe(false);
+  });
+});
+
+describe("reviews import: an empty recordHash is unversioned", () => {
+  it("imports without --force and is not counted as written on an earlier version", async () => {
+    const { planImport } = await import("../src/reviews-import.js");
+    const dir = mkdtempSync(join(tmpdir(), "r4-reading-"));
+    const file = join(dir, "doctopus-research.md");
+    copyFileSync("examples/doctopus-research.md", file);
+    const doc = example("doctopus-research");
+    const rid = doc.records.find((r) => r.type === "decision")!.id;
+    const reply = (text: string, recordHash: string) => ({ kind: "comment", reader: "Sam", created: "2026-12-10T09:00:00Z", text, anchor: { recordId: rid, scope: "record", quote: "", prefix: "", suffix: "", recordHash } });
+    const data = { format: "docto-reviews", version: 1, doc: "doctopus-research.md", reviews: [reply("Looks right (Slack reply: https://x.slack.com/p1)", "")] };
+    const plan = planImport(doc, file, data, { from: "stdin" });
+    expect(plan.ok).toBe(true);
+    if (plan.ok) { expect(plan.fresh.length).toBe(1); expect(plan.stale).toBe(0); }
+    // A real hash from an older version is still stale, and alone it still needs --force.
+    const old = planImport(doc, file, { ...data, reviews: [reply("Old words", "deadbeef")] }, { from: "stdin" });
+    expect(old.ok).toBe(false);
+    // The Gather replies step files without --force.
+    const skill = readFileSync("skills/doctopus/SKILL.md", "utf8");
+    const gather = skill.slice(skill.indexOf("**Gather replies.**"), skill.indexOf("\n", skill.indexOf("**Gather replies.**")));
+    expect(gather).toContain("docto reviews import <doc.md> --stdin");
+    expect(gather).not.toContain("--force");
   });
 });
