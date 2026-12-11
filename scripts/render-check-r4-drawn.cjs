@@ -56,13 +56,37 @@ ITEMS[1] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// R4-14: the arrival ring on a flow, sequence or diagram sits on its frame; drawn records get no tint; a prose record keeps box and tint.
+const ring = (p, id) => p.evaluate((id) => {
+  const rec = document.getElementById("rec-" + id), fl = rec.querySelector(":scope>.rbody>figure>.fl"), b = getComputedStyle(rec, "::before");
+  const r = fl ? fl.getBoundingClientRect() : null;
+  return { before: b.content, bg: b.backgroundColor, anim: b.animationName, ring: fl ? getComputedStyle(fl).outlineWidth : "", frameRight: r ? Math.round(r.right) : 0, recRight: Math.round(rec.getBoundingClientRect().right) };
+}, id);
+ITEMS[2] = async ({ browser, w, h, scheme, A, R, fx }) => {
+  const recs = fx === "why" ? ["f-review"] : ["f-ask", "s-ask", "ch-cost", "c-cost-personal"];
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    for (const id of recs) {
+      const tag = `2-${w}-${scheme}-${who}-${id}`;
+      const { ctx, p, errs } = await page(browser, w, h, scheme, `http://127.0.0.1:${port}/#r=${id}`);
+      await wait(p, 400);
+      const s = await ring(p, id);
+      const framed = /^(f|s|d)-/.test(id), drawn = framed || id.startsWith("ch-");
+      check(`${tag} ${JSON.stringify(s)}`, framed ? s.before === "none" && s.ring === "2px" : drawn ? s.before === '""' && s.anim === "none" : s.before === '""' && s.anim === "jf-tint");
+      await shot(p, tag);
+      check(tag + " no sideways scroll", await noScroll(p));
+      check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+      await ctx.close();
+    }
+  }
+};
+
 (async () => {
-  const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
   const fixtures = { why: "examples/why-doctopus.md", research: "examples/doctopus-research.md" };
-  for (const it of items) {
-    const fx = ITEMS[it].fixture || "research";
+  for (const arg of process.argv.slice(2)) {
+    const [it, fxArg] = arg.split(":");
+    const fx = fxArg || ITEMS[it].fixture || "research";
     for (const [w, h] of VIEWS) for (const scheme of SCHEMES) {
       console.log("item", it, w, scheme);
       if (fx === "library") {
@@ -71,7 +95,7 @@ ITEMS[1] = async ({ browser, w, h, scheme, A, R }) => {
       }
       const a = await serve(startServer, fixtures[fx], 4970, true);
       const r = await serve(startServer, fixtures[fx], 4971, false);
-      try { await ITEMS[it]({ browser, w, h, scheme, A: 4970, R: 4971, file: a.file }); }
+      try { await ITEMS[it]({ browser, w, h, scheme, A: 4970, R: 4971, file: a.file, fx }); }
       catch (e) { check(`item ${it} ${w} ${scheme} threw ${String(e).slice(0, 300)}`, false); }
       a.server.close(); r.server.close();
     }

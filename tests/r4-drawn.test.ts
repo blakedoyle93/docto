@@ -60,4 +60,33 @@ describe.skipIf(!canRun)("r4-drawn in Chrome", () => {
       expect(await crumb()).toMatch(/Costs$/);
     } finally { await ctx.close(); }
   });
+
+  it("R4-14: the arrival ring on a flow, sequence or diagram sits on the drawing's frame with no fill; a drawn record's box has no fill; a prose record keeps its box and tint", async () => {
+    const { ctx, page } = await open(READER, 1440, { hash: "#r=f-ask" });
+    try {
+      await page.waitForTimeout(300);
+      const flow = await page.evaluate(() => {
+        const rec = document.getElementById("rec-f-ask")!, fl = rec.querySelector(".fl") as HTMLElement, b = getComputedStyle(rec, "::before"), c = getComputedStyle(fl);
+        return { before: b.content, outline: c.outlineStyle + " " + c.outlineWidth, color: c.outlineColor };
+      });
+      expect(flow.before, "no record-wide box on a flow").toBe("none");
+      expect(flow.outline, "the ring is on the frame").toBe("solid 2px");
+      for (const [hash, id] of [["#r=s-ask", "rec-s-ask"], ["#r=d-context", "rec-d-context"]]) {
+        await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(900);
+        const o = await page.evaluate((id) => { const rec = document.getElementById(id)!; return getComputedStyle(rec, "::before").content + "|" + getComputedStyle(rec.querySelector(".fl")!).outlineWidth; }, id);
+        expect(o, id).toBe("none|2px");
+      }
+      // A chart (its figure spans the record) keeps the record box, without the tint.
+      await page.evaluate(() => { location.hash = "#r=ch-cost"; }); await page.waitForTimeout(300);
+      const chart = await page.evaluate(() => { const b = getComputedStyle(document.getElementById("rec-ch-cost")!, "::before"); return { w: b.borderTopWidth, anim: b.animationName, bg: b.backgroundColor }; });
+      expect(chart.w).toBe("2px");
+      expect(chart.anim, "no tint on a drawn record").toBe("none");
+      expect(chart.bg).toBe("rgba(0, 0, 0, 0)");
+      // A prose record is unchanged: box and tint.
+      const claim = await page.evaluate(() => document.querySelector(".rec[data-type=claim]")!.id.slice(4));
+      await page.evaluate((id) => { location.hash = "#r=" + id; }, claim); await page.waitForTimeout(200);
+      const pr = await page.evaluate((id) => { const b = getComputedStyle(document.getElementById("rec-" + id)!, "::before"); return b.borderTopWidth + "|" + b.animationName; }, claim);
+      expect(pr).toBe("2px|jf-tint");
+    } finally { await ctx.close(); }
+  });
 });
