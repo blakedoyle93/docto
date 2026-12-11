@@ -113,4 +113,19 @@ describe.skipIf(!canRun)("r4-drawn in Chrome", () => {
       expect(miss, "labels whose knockout does not cover them").toEqual([]);
     } finally { await ctx.close(); }
   });
+
+  it("R4-6: at 390 every chart x label shows whole (up to three lines), so the two Company (Sonnet, ...) bars can be told apart; 1440 keeps two", async () => {
+    const { ctx, page } = await open(READER, 390, { hash: "#r=ch-cost" });
+    try {
+      await page.waitForTimeout(300);
+      const xs = await page.evaluate(() => [...document.querySelectorAll("#rec-ch-cost .chp-x>span")].map((s) => ({ t: s.textContent, cut: s.scrollHeight > s.clientHeight + 1, clamp: getComputedStyle(s).webkitLineClamp })));
+      expect(xs.length).toBe(5);
+      expect(xs.filter((x) => x.cut).map((x) => x.t), "labels cut at 390").toEqual([]);
+      expect(xs[0]!.clamp).toBe("3");
+    } finally { await ctx.close(); }
+    const wide = await open(READER, 1440, { hash: "#r=ch-cost" });
+    try {
+      expect(await wide.page.evaluate(() => getComputedStyle(document.querySelector("#rec-ch-cost .chp-x>span")!).webkitLineClamp)).toBe("2");
+    } finally { await wide.ctx.close(); }
+  });
 });

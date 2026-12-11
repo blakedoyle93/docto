@@ -101,6 +101,23 @@ ITEMS[3] = async ({ browser, w, h, scheme, A, R, fx }) => {
   }
 };
 
+// R4-6: chart x labels are whole under 700px (three lines), two lines from 700.
+ITEMS[4] = async ({ browser, w, h, scheme, A, R, fx }) => {
+  const id = fx === "why" ? "ch-history" : "ch-cost";
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `4-${w}-${scheme}-${who}-${id}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, `http://127.0.0.1:${port}/`);
+    const fig = await p.$(`#rec-${id} figure.chart`); await fig.scrollIntoViewIfNeeded(); await wait(p, 400);
+    const xs = await p.evaluate((id) => [...document.querySelectorAll(`#rec-${id} .chp-x:not(.chp-x-some)>span`)].map((s) => ({ t: s.textContent, cut: s.scrollHeight > s.clientHeight + 1 })), id);
+    const cut = xs.filter((x) => x.cut).map((x) => x.t);
+    check(`${tag} labels ${xs.length}, cut ${JSON.stringify(cut)}`, w >= 700 || cut.length === 0);
+    await fig.screenshot({ path: out + tag + ".png" });
+    check(tag + " no sideways scroll", await noScroll(p));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

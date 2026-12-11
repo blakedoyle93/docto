@@ -418,6 +418,8 @@ export const CHART_CSS = `
 .chp-x{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));padding-top:7px;font:500 11px/1.25 var(--sans);color:var(--graphite)}
 .chp-x>span{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
 .chp-x:not(.chp-x-some)>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:break-word;text-overflow:clip}
+/* Under 700px a column is about 60px wide: two lines cut "Company (Sonnet, cached)" and "... no cache)" to the same words, so a phone gets three (R4-6, P19). */
+@media (max-width:699px){.chp-x:not(.chp-x-some)>span{-webkit-line-clamp:3}}
 .chp-x-some>span{text-align:left;border-left:1px solid var(--hair);padding-left:4px}
 .chp-xn{display:block;font-weight:500;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .ch-n{display:block;font:500 11px/1.3 var(--sans);color:var(--graphite);font-variant-numeric:tabular-nums}
