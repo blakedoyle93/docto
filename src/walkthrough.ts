@@ -23,6 +23,8 @@ export const WT_STALE_MS = 24 * 60 * 60 * 1000;
 export const WT_LOG_MAX_BYTES = 8 * 1024 * 1024;
 export const WT_MAX_MS = 60 * 60 * 1000;
 export const WT_MAX_EVENTS = 100_000;
+/** Where a reader's page (no author token) sends its recording. The route itself is Reader Record P4. */
+export const WT_READER_UPLOAD = "/reader/walkthrough/";
 /** A recording that sent nothing for this long is over (a closed tab): the next one may start. */
 export const WT_IDLE_MS = 60_000;
 

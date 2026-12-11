@@ -386,7 +386,6 @@ describe("the Menu entry", () => {
     expect(a).toMatch(/<button type="button" class="hm-i" id="mi-voice">Voice note<\/button>/);
     expect(html(false)).not.toContain("mi-voice");
     expect(html(false)).not.toContain("mi-record");
-    expect(html(false)).not.toContain("getDisplayMedia");
   });
 });
 

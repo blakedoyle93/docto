@@ -2,10 +2,11 @@
 // offered first, cursor drawn) and the microphone (getUserMedia); chunks go to the server every second. Next to the
 // media the page keeps a pointer log: where the mouse is (about 10 a second) and which record is under it, what text is
 // selected, how far the page is scrolled, all with milliseconds from the start of the recording. If the screen picker
-// is cancelled, the voice and the log are still recorded. Runs inside authorScript. Doctopus transcribes nothing: the
-// person's agent does (see the docto skill).
+// is cancelled, the voice and the log are still recorded. On every page, author or reader: with the author token it posts
+// to the author's routes, without one to the reader upload path (no token header). The Record row is the author's only
+// for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
 import { AUTHOR_HEADER } from "./brand.js";
-import { WT_MAX_EVENTS, WT_MAX_MS } from "./walkthrough.js";
+import { WT_MAX_EVENTS, WT_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
 
 export const WALK_CSS = `
 .rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
@@ -27,12 +28,27 @@ p.rec-pill:has(.rec-act),div.rec-pill:has(.rec-act),div.rec-pill:has(.rec-main){
 export function walkScript(): string {
   return `
 // ---- Record a walkthrough.
-const WK_UP="/author/walkthrough/";
+// The author's token, read when used (the author script that holds it runs after this one), or "" on a reader's page.
+function wkTok(){return typeof AU_TOKEN==="string"&&AU_TOKEN?AU_TOKEN:"";}
+function wkUp(){return wkTok()?"/author/walkthrough/":"${WT_READER_UPLOAD}";}
+function wkEl(tag,attrs){
+  if(typeof auEl==="function")return auEl(tag,attrs);
+  const e=document.createElement(tag);
+  for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
+  return e;
+}
+let wkLive=null;
+function wkVoice(t){
+  if(typeof auSay==="function"){auSay(t);return;}
+  if(!wkLive){wkLive=wkEl("div",{id:"wk-live",class:"vh",role:"status","aria-live":"polite"});document.body.append(wkLive);}
+  wkLive.textContent="";
+  setTimeout(()=>{wkLive.textContent=t;},30);
+}
 const WK_MAX=${WT_MAX_EVENTS};
 // A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
 const WK_MAX_MS=(typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<${WT_MAX_MS})?window.__wkMaxMs:${WT_MAX_MS};
 const wk={later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
-const wkHdr=(h)=>Object.assign({"${AUTHOR_HEADER}":AU_TOKEN},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
+const wkHdr=(h)=>Object.assign(wkTok()?{"${AUTHOR_HEADER}":wkTok()}:{},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
 async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
 function wkId(){
@@ -57,16 +73,16 @@ function wkPill(text,rec,ms,acts){
     if(had){const m=document.getElementById("more-btn");if(m)m.focus();}
   }
   if(!p){
-    if(rec){p=auEl("button",{id:"rec-pill",class:"rec-pill",type:"button","aria-label":"Stop recording"});p.addEventListener("click",()=>{wkStop();});}
-    else p=auEl("p",{id:"rec-pill",class:"rec-pill"});
+    if(rec){p=wkEl("button",{id:"rec-pill",class:"rec-pill",type:"button","aria-label":"Stop recording"});p.addEventListener("click",()=>{wkStop();});}
+    else p=wkEl("p",{id:"rec-pill",class:"rec-pill"});
     document.body.append(p);
   }
   p.textContent="";
-  if(rec)p.append(auEl("span",{class:"rec-dot","aria-hidden":"true"}));
-  p.append(auEl("span",{class:"rec-t",text:text}));
-  if(rec)p.append(auEl("span",{class:"rec-stop","aria-hidden":"true",text:"Stop"}));
+  if(rec)p.append(wkEl("span",{class:"rec-dot","aria-hidden":"true"}));
+  p.append(wkEl("span",{class:"rec-t",text:text}));
+  if(rec)p.append(wkEl("span",{class:"rec-stop","aria-hidden":"true",text:"Stop"}));
   for(const a of acts||[]){
-    const b=auEl("button",{class:"rec-act",type:"button",text:a.label});
+    const b=wkEl("button",{class:"rec-act",type:"button",text:a.label});
     b.addEventListener("click",()=>{wkPillOff();a.fn();});
     p.append(b);
   }
@@ -107,7 +123,7 @@ function wkLater(fn){
     for(const f of l){try{f();}catch(e){}}
   },300);
 }
-function wkSay(t,ms,acts){wkPill(t,false,ms||6000,acts);auSay(t);}
+function wkSay(t,ms,acts){wkPill(t,false,ms||6000,acts);wkVoice(t);}
 // The microphone is required (a recording with no voice has nothing to transcribe): refused or missing, nothing records.
 function wkNoMic(){
   wkSay("Doctopus could not hear you. Allow the microphone for this page in the address bar.",20000,[{label:"Record again",fn:()=>{wkStart();}}]);
@@ -120,7 +136,7 @@ async function wkPostChunk(id,seq,blob){
   if(wk.fail)return;
   for(let n=0;n<4;n++){
     try{
-      const r=await fetch(WK_UP+id+"/chunk?seq="+seq,{method:"POST",headers:wkHdr({"content-type":"application/octet-stream"}),body:blob});
+      const r=await fetch(wkUp()+id+"/chunk?seq="+seq,{method:"POST",headers:wkHdr({"content-type":"application/octet-stream"}),body:blob});
       if(r.ok)return;
       // A refusal (another recording running, over the size cap, wrong order) will not change on a second try.
       if(r.status<500&&r.status!==408&&r.status!==429){wkFail(await wkWhy(r));return;}
@@ -213,7 +229,7 @@ async function wkStart(){
   // One quiet line beside the Menu: the dot, the time (with "Voice only" before it when the screen was not shared) and the word Stop.
   const what=!disp?"Voice only ":"";
   wkPill(what+"0:00",true,0);
-  auSay((!disp?"Recording, voice only.":"Recording.")+" Press the Doctopus button to stop.");
+  wkVoice((!disp?"Recording, voice only.":"Recording.")+" Press the Doctopus button to stop.");
   // Focus goes to the page, not to a Stop control: Space and the arrow keys scroll instead of stopping.
   {const a=document.activeElement;if(a&&a!==document.body&&typeof a.blur==="function")a.blur();}
   // Agent off: start it now, while the recording runs.
@@ -248,7 +264,7 @@ async function wkFinish(){
   // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
   if(wk.seq>0){
     try{
-      const r=await fetch(WK_UP+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{}))});
+      const r=await fetch(wkUp()+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{}))});
       ok=r.ok;
       if(ok){try{signed=(await r.clone().json()).signed!==false;}catch(e){}}
       if(!ok&&!wk.failWhy)wk.failWhy=await wkWhy(r);
