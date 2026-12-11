@@ -35,7 +35,7 @@ export const FORCED_CSS = `
 .conf svg circle{stroke:GrayText}.conf svg .ring-v{stroke:Highlight}
 .fl-node rect,.fl-node polygon,.sq-part rect,.graph-panel .fl-node rect,.graph-panel .fl-node polygon{fill:Canvas;stroke:CanvasText}
 .fl-node text,.sq-part text,.sq-label,.sq-note text,.fl-group text{fill:CanvasText}
-.fl-elabel{fill:CanvasText;stroke:Canvas}
+.fl-elabel{fill:CanvasText;stroke:Canvas}.fl-eknock{fill:Canvas}
 .fl-edge,.sq-msg,.fl-svg{color:CanvasText}
 .fl-ico{stroke:CanvasText}
 .fl-link rect,.fl-link polygon,.sq-link rect{stroke:LinkText}

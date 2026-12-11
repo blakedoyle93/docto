@@ -43,14 +43,19 @@ export const NAV_CSS = `
 .nav-note.nn-out{opacity:0}
 .nav-note{position:fixed;z-index:9;left:50%;bottom:calc(20px + var(--lift,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 2*var(--pad));margin:0;padding:6px 6px 6px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:500 var(--t2)/1.4 var(--sans);box-shadow:var(--shadow)}
 .nn-t{min-width:0}
-.nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .doc-section>.sec-head>h2:focus{outline:none}
 .doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 /* The #r= box hugs the record's text column (the measure), not the margin-note gutter beside it; drawn (wide) records are boxed across. */
 /* The arrival mark (F3) is drawn from .jf alone, not :focus-visible (which the browser grants or withholds by how the focus came), so it reads the same
    at every width; it stays until the reader's next click or scroll. The jump's flash tint is drawn inside the same box, behind the text, so it hugs the
    measure too and does not run into the margin gutter. */
-@supports selector(:has(a)){.rec>summary.jf{outline:none}.rec:has(>summary.jf){isolation:isolate}.rec.flash:has(>summary.jf){background:none}.rec:has(>summary.jf)::before{content:"";position:absolute;z-index:-1;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec.flash:has(>summary.jf)::before{background:var(--blue-tint);animation:jf-tint 1.8s ease-in both}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf)::before{width:auto;right:-8px}}
+@supports selector(:has(a)){.rec>summary.jf{outline:none}.rec:has(>summary.jf){isolation:isolate}.rec.flash:has(>summary.jf){background:none}.rec:has(>summary.jf)::before{content:"";position:absolute;z-index:-1;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec.flash:has(>summary.jf)::before{background:var(--blue-tint);animation:jf-tint 1.8s ease-in both}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf)::before{width:auto;right:-8px}
+/* A drawn record (R4-14, P13, P2): no tint, only the ring. A flow, sequence or diagram is narrower than its record (the margin gutter), so the ring sits on
+   the drawing's own frame instead, laid over its hairline, and the record box is not drawn: the mark lands on the figure, not a panel around it. */
+.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]).flash:has(>summary.jf)::before{background:none;animation:none}
+.rec:is([data-type="flow"],[data-type="sequence"],[data-type="diagram"]):has(>summary.jf):has(>.rbody>figure>.fl)::before{content:none}
+.rec:is([data-type="flow"],[data-type="sequence"],[data-type="diagram"]):has(>summary.jf)>.rbody>figure>.fl{outline:2px solid var(--brand-pink);outline-offset:-1px}}
 @keyframes jf-tint{0%,40%{background-color:var(--blue-tint)}100%{background-color:transparent}}
 @media print{.nav-note{display:none!important}}
 `;
@@ -101,6 +106,8 @@ function navWrite(push){
 function navTarget(k,v,push){
   navT={r:null,s:null,t:null,a:null};
   if(k)navT[k]=v;
+  // A trail jump (trailGo) comes through here, the rail's row for the trail included.
+  if(k==="t")navHold(document.getElementById(v));
   navQuiet();
   navWrite(push!==false);
 }
@@ -123,9 +130,13 @@ function navShow(id,instant){
   const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){navMark(s);s.focus({preventScroll:true});}
   flashOnly(rec);
   // The rail and the crumb name the record's own section until the reader scrolls (render.ts spyHoldOn).
-  if(typeof spyHoldOn==="function")spyHoldOn(rec.closest(".doc-section,#trail"));
+  navHold(rec);
   return rec;
 }
+// Every jump replaces what the rail and the crumb hold (R4-2): a jump made while an earlier one still holds them (its glide not yet settled, so the hold
+// is not armed for release) used to be read as that jump's own scroll, and the old section stayed marked after the page had moved on. A target outside
+// the sections (the why view, a plain anchor) clears the hold and gives the mark back to the spy.
+function navHold(el){if(typeof spyHoldOn==="function")spyHoldOn(el&&el.closest?el.closest(".doc-section,#trail"):null);}
 // The arrival mark (F3): one record at a time, kept until the reader's next click or scroll. The jump's own scroll is let through until it has been
 // quiet for 250ms; a wheel, a touch move or a scroll key clears it at once.
 let navMarked=null,navMarkArmed=false,navMarkT=0;
@@ -144,6 +155,7 @@ function navSection(id,instant){
   sec.scrollIntoView({behavior:navGlide(sec,instant)?"smooth":"auto",block:"start"});
   const h=sec.querySelector("h2");
   if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true});}
+  navHold(sec);
   return sec;
 }
 function navTrailEl(id){
@@ -178,8 +190,8 @@ function navApply(initial){
   }else if(st.s){
     if(!navSection(st.s,initial)){note="That section is not in this doc";keep=true;}
   }else if(st.t){
-    if(typeof trailGo==="function"&&navTrailEl(st.t))trailGo(st.t,true);else{note="That entry is not in this doc";keep=true;}
-  }
+    if(typeof trailGo==="function"&&navTrailEl(st.t)){navHold(navTrailEl(st.t));trailGo(st.t,true);}else{note="That entry is not in this doc";keep=true;}
+  }else if(!initial)navHold(null);
   if(st.a){
     if(typeof focusAsk==="function"&&document.getElementById("q-"+st.a))focusAsk(st.a,true);
     // Comments arrive after the page: the jump waits for them (navAsks).
