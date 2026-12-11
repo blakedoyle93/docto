@@ -46,4 +46,15 @@ describe("docto actions", () => {
     }
     expect((JSON.parse(run(["actions", "d.md", "--unfiled", "--json"]).stdout) as { rows: Row[] }).rows).toEqual([]);
   });
+
+  it("lint action-no-ticket: warns on unfiled open work only, and check --strict does not fail on it", () => {
+    const c = run(["check", "d.md", "--strict"]);
+    expect(c.status, c.stdout + c.stderr).toBe(0);
+    const ids = [...c.stdout.matchAll(/warning: (\w+): (?:action|requirement) is in no tracker/g)].map((m) => m[1]);
+    expect(ids).toEqual(["x1", "q1"]);
+    expect(c.stdout).toMatch(/\(2 advisory, --strict does not fail on them\)/);
+    // A real warning next to it still fails --strict.
+    writeFileSync(join(dir, "d.md"), DOC + ":::claim{id=c1 section=a status=pending}\nNo evidence.\n:::\n");
+    expect(run(["check", "d.md", "--strict"]).status).toBe(1);
+  });
 });

@@ -348,7 +348,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["check <file.md> [--strict]"],
     flags: [["--strict", "Warnings fail too"]],
     examples: ["check holds.md", "check holds.md --strict"],
-    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings (a cited-code drift, cite-drifted, is a warning: with --strict it fails the check on purpose)"],
+    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings (a cited-code drift, cite-drifted, is a warning: with --strict it fails the check on purpose). Advisory warnings (action-no-ticket) never fail it"],
     notes: () => ["A record whose code citation drifted at the last cite-check warns cite-drifted; check --strict exits 1 on it, so drift can fail CI.", `An id used twice (two branches merged) is an error that names both lines and prints the ${CMD} rename-id command that fixes it.`, "Git conflict markers are an error with their line numbers: run git mergetool."],
   },
   {
@@ -432,7 +432,7 @@ export const COMMANDS: CommandDoc[] = [
     flags: [["--unfiled", "Only the ones still to do (an action not done, a requirement neither met nor dropped) with no ticket: ref"], ["--json", "One line of JSON on stdout: { unfiled, rows: [{ id, type, state, review, owner, due, priority, label, text, line, tickets: [{ provider, id, href, status }] }] }"]],
     examples: ["actions holds.md --unfiled", "actions holds.md --unfiled --json"],
     exit: ["0  listed (unfiled rows do not fail it)", "1  the doc has errors"],
-    notes: () => [`Rows are in doc order. To file one: create the issue with your own Linear, Jira or GitHub tool, then ${CMD} set <file.md> <id> refs="ticket:linear:ENG-9@https://linear.app/..." ticket-status=Todo. Nothing is fetched and the doc is not changed.`],
+    notes: () => [`Rows are in doc order. To file one: create the issue with your own Linear, Jira or GitHub tool, then ${CMD} set <file.md> <id> refs="ticket:linear:ENG-9@https://linear.app/..." ticket-status=Todo. check warns action-no-ticket on each unfiled one, and never fails --strict on it. Nothing is fetched and the doc is not changed.`],
   },
   {
     name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",
