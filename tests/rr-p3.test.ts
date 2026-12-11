@@ -207,6 +207,14 @@ describe("item 2: the answer is checked by Docto, field by field", () => {
     expect(a.slice(a.indexOf("--allowedTools") + 1)).toEqual(["Read(//tmp/r/frames/**)"]);
     expect(a).not.toContain("--resume");
   });
+
+  it("a voice-only recording (no frames): no tools at all, and no empty --allowedTools (claude exits 1 on one)", () => {
+    const a = readerArgs({ system: "rules", framesRules: [], keyDenied: ["Read(//k/**)"] });
+    expect(a[a.indexOf("--tools") + 1]).toBe("");
+    expect(a).not.toContain("--allowedTools");
+    expect(a[a.length - 1]).not.toMatch(/^--/);
+    expect(a.slice(a.indexOf("--disallowedTools") + 1)).toContain("Read(//k/**)");
+  });
 });
 
 describe("item 3: written as held comments, off the page and out of counts", () => {
@@ -335,7 +343,8 @@ process.stdin.on("end", () => {
     expect(realpathSync(call.cwd)).toBe(realpathSync(wd));
     expect(call.argv).not.toContain("--mcp-config");
     expect(call.argv).not.toContain("--resume");
-    expect(call.argv[call.argv.indexOf("--tools") + 1]).toBe("Read");
+    expect(call.argv[call.argv.indexOf("--tools") + 1]).toBe(""); // voice only: no frames, so no tools
+    expect(call.argv).not.toContain("--allowedTools");
     expect(call.input).toMatch(/0:01 Ten minutes feels short to me\. \[on screen c-window, ch; selected "ten minutes" in c-window\]/);
     expect(call.input).toMatch(/0:06 Can you explain this jump\? \[on screen c-window, ch; pointer over ch "27 Oct"\]/);
   });

@@ -342,13 +342,15 @@ export const READER_DENIED = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bas
  * leave, the person's project settings never read, and Read allowed on its own frames only. The prompt goes on stdin.
  */
 export function readerArgs(o: { system: string; framesRules: string[]; keyDenied: string[] }): string[] {
+  // No frames (a voice-only recording): no tools at all. claude exits 1 on an --allowedTools with nothing after it.
+  const frames = o.framesRules.length > 0;
   return [
     "-p", "--output-format", "stream-json", "--verbose",
     "--strict-mcp-config", "--setting-sources", "user", "--no-session-persistence",
-    "--tools", "Read",
+    "--tools", frames ? "Read" : "",
     "--append-system-prompt", o.system, "--permission-mode", "dontAsk",
     "--disallowedTools", ...READER_DENIED, ...o.keyDenied,
-    "--allowedTools", ...o.framesRules,
+    ...(frames ? ["--allowedTools", ...o.framesRules] : []),
   ];
 }
 
