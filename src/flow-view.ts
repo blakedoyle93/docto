@@ -230,6 +230,16 @@ export function flowStripStart(sw: number, frame: number, fx: number, fw: number
   return Math.round(b <= x + frame ? x : mid);
 }
 
+/**
+ * A frame from 700px on that cannot hold a flow record's drawing as written at its natural size shows the record's
+ * top-to-bottom drawing instead, when that one is whole in the frame at the phone floor (FLOW_PHONE_MIN): narrow enough,
+ * and no taller than the 720px frame cap (R5-13: the whole drawing shows at rest, nothing scrolls sideways). `W` is the
+ * drawing as written, `aw` and `ah` the top-to-bottom one, in drawing units. Inlined into the page script.
+ */
+export function flowWideSwap(frame: number, W: number, aw: number, ah: number): boolean {
+  return frame > 0 && W > frame + 1 && aw * 0.8 <= frame && ah * 0.8 <= 720;
+}
+
 /** Where a scrolling frame opens: the first box (fx, fw in drawing units, at scale s) in the middle, as far as the ends allow. Inlined into the page script. */
 export function flowScrollStart(sw: number, frame: number, fx: number, fw: number, s: number): number {
   return Math.round(Math.max(0, Math.min(sw - frame, (fx + fw / 2) * s - frame / 2)));
@@ -434,9 +444,10 @@ ${startX.toString()}
 ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
 ${flowStripStart.toString()}
+${flowWideSwap.toString()}
 ${flowPath.toString()}
 // A screen under 700px. A flow record that carries a top-to-bottom drawing (the fl-alt template) shows that one there,
-// and the drawing as written from 700px (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
+// and the drawing as written from 700px unless that is past its frame and the top-to-bottom one is whole (R5-13) (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
 // arrowhead id (one inside a hidden drawing gives none); playback is told to light whichever drawing is shown.
 function flowNarrow(root){
   const mq=typeof matchMedia==="function"?matchMedia("(max-width:699px)"):null;
@@ -461,8 +472,13 @@ function flowNarrow(root){
       if(narrow){wide.setAttribute("hidden","");alt.removeAttribute("hidden");}else{alt.setAttribute("hidden","");wide.removeAttribute("hidden");}
       if(typeof fig.dispatchEvent==="function"&&typeof Event==="function")fig.dispatchEvent(new Event("fl-swap"));
     };
-    set(!!mq.matches);
-    if(mq.addEventListener)mq.addEventListener("change",e=>{set(!!e.matches);wireFlows(fig);});
+    // From 700px a drawing past its frame at its natural size shows the top-to-bottom one when that one is whole (R5-13).
+    const aw=+src.getAttribute("data-w")||0,ah=+src.getAttribute("data-h")||0,W=+wide.getAttribute("data-w")||0;
+    const want=()=>!!mq.matches||flowWideSwap(fig.getBoundingClientRect().width,W,aw,ah);
+    let was=want();
+    set(was);
+    if(mq.addEventListener)mq.addEventListener("change",()=>{was=want();set(was);wireFlows(fig);});
+    if(typeof ResizeObserver==="function"){const ro=new ResizeObserver(()=>{const now=want();if(now!==was){was=now;set(now);wireFlows(fig);}});ro.observe(fig);}
   });
 }
 function wireFlows(root){

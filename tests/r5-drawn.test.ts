@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
-import { flowStripStart, FLOW_PHONE_MIN } from "../src/flow-view.js";
+import { flowStripStart, flowWideSwap, FLOW_PHONE_MIN } from "../src/flow-view.js";
 import { El, parseHtml } from "./fake-dom.js";
 
 const page = (f: string) => parseHtml(renderLens(parseDoc(readFileSync(`examples/${f}`, "utf8"), f).doc, "eng"));
@@ -22,5 +22,26 @@ describe("R5-2: a two-root flow at 390 rests at its left edge, first box in view
   it("a strip whose first box starts in view opens at scrollLeft 0, not centred on it", () => {
     // First box from 262 to 471 units at 0.8: 210 to 377px in a 333px frame. Part of it shows from 0.
     expect(flowStripStart(390, 333, 262, 209, 0.8, [[13, 180], [210, 377]])).toBe(0);
+  });
+});
+
+// The frame a flow record's drawing has at 1440, measured on the page.
+const FRAME_1440 = 878;
+const drawings = (f: string, id: string) => {
+  const r = rec(page(f), id), wide = r.querySelector(".fl") as El, alt = r.querySelector("template.fl-alt") as El | null;
+  return { wide, phone: alt ? ((alt.content as El).querySelector(".fl") as El) : null };
+};
+
+describe("R5-13: at 1440 a flow wider than its frame shows whole at rest", () => {
+  it("doctopus-research f-ask: past the 1440 frame as written, so the page shows its top-to-bottom drawing, which fits", () => {
+    const { wide, phone } = drawings("doctopus-research.md", "f-ask");
+    expect(phone).not.toBeNull();
+    expect(flowWideSwap(FRAME_1440, num(wide, "data-w"), num(phone!, "data-w"), num(phone!, "data-h"))).toBe(true);
+  });
+  it("a flow that fits its frame as written keeps it", () => {
+    expect(flowWideSwap(FRAME_1440, 800, 300, 700)).toBe(false);
+  });
+  it("a top-to-bottom drawing too tall to show whole is not swapped in", () => {
+    expect(flowWideSwap(FRAME_1440, 1418, 300, 1400)).toBe(false);
   });
 });
