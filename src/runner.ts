@@ -8,15 +8,17 @@
 //   timeouts; the agent's Bash stays denied), then one turn reads it against the doc. Its reply lands as `done` say lines in the
 //   walkthrough's thread (the recording has no note to reply on), and `done` settles it.
 import { spawn, type ChildProcess } from "node:child_process";
-import { accessSync, constants, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKLOG_MAX, unanswered, type Unanswered } from "./listen.js";
 import { loadDocConfig } from "./doc-config.js";
-import { MEDIA_FILE, findTools, pointedAt, prepare, resolveMedia, walkPrompt, windows, type Window } from "./transcribe.js";
+import { MEDIA_FILE, findTools, pointedAt, prepare, resolveMedia, walkPrompt, windows, type Frame, type Segment, type Window } from "./transcribe.js";
 import { WT_ID, readReplies, writeReply } from "./walkthrough.js";
+import { READER_RULES, parseAnswer, placeComments, readLog, readerArgs, readerOf, readerPrompt, writeHeld, type PlaceContext } from "./reader-record.js";
+import { parseDoc } from "./parse.js";
 import { keyDir, loadKey } from "./listen-key.js";
 import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, readSays, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
 import { actOnReview } from "./reviews-cli.js";
@@ -350,6 +352,11 @@ interface Item {
    * (it ended with GO_AHEAD). Only an answer to a plan may change the doc; any other turn in that conversation reads only.
    */
   last?: { text: string; plan: boolean };
+  /**
+   * For a reader's recording (Reader Record P3), set once it is ready: the turn reads only its frames, with no MCP server and no saved
+   * session, from inside the recording's folder; its answer is checked against `place` and written as held comments.
+   */
+  reader?: { name: string; cwd: string; framesRules: string[]; place: PlaceContext };
 }
 
 /** What one `claude` process did. */
@@ -566,7 +573,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     const wordAsk = it.review !== undefined && it.review !== null && ASK_WORDS[it.review.kind] !== undefined;
     const extra = it.walk ? WALK_RULES : it.last ? (it.last.plan ? GO_RULES : ANSWER_RULES) : "";
     // Order: our flags, then the variadic lists last. --strict-mcp-config: only our docto server. --setting-sources user: the doc folder's own settings never widen anything.
-    const args = [
+    const args = it.reader ? readerArgs({ system: READER_RULES, framesRules: it.reader.framesRules, keyDenied: keyDenied() }) : [
       "-p", "--output-format", "stream-json", "--verbose",
       "--mcp-config", mcpFile, "--strict-mcp-config", "--setting-sources", "user",
       "--append-system-prompt", extra ? `${system}\n\n${extra}` : system, "--permission-mode", "dontAsk",
@@ -575,7 +582,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     ];
     let c: ChildProcess;
     try {
-      c = spawn(claude, args, { cwd: folder, env: process.env, shell: false, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      c = spawn(claude, args, { cwd: it.reader?.cwd ?? folder, env: process.env, shell: false, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     } catch {
       resolve({ result: null, code: null, timedOut: false, session: null, output: false, stderr: "", startFailed: true });
       return;
@@ -676,6 +683,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     const prep = await prepare({ dir: found.dir, media: found.media, durationMs: w.durationMs, hasAudio: w.hasAudio, hasVideo: w.hasVideo }, findTools(cfg.whisper), abort.signal, (t) => say(it, "transcribing", t));
     if (stopped) return false;
     if (!prep.ok) { reply(it, prep.why, true); return false; }
+    const rr = readerOf(found.dir);
+    if (rr) return prepareReader(it, w, found.dir, rr.reader, prep.segments, prep.frames);
     let inside = false;
     try { inside = found.dir.startsWith(`${realpathSync(folder)}${sep}`); } catch { /* treated as outside */ }
     const extra = inside ? [] : readRulesFor(found.dir);
@@ -684,6 +693,29 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     it.prompt = walkPrompt({ doc: it.doc, id: w.id, durationMs: w.durationMs, dir: found.dir, segments: prep.segments, frames: prep.frames, canReadFrames: extra !== null });
     // The same parts the prompt marks (walkPrompt cuts them the same way); none when the frames cannot be Read.
     it.parts = extra !== null ? walkParts(windows(prep.segments, prep.frames, w.durationMs)) : null;
+    say(it, "reading", it.parts ? partText(it.parts) : "");
+    return true;
+  };
+
+  /**
+   * A reader's recording, transcribed: the prompt from the pointer log, Read allowed on its frames only, the turn run from inside the
+   * recording's folder. False when the reply is already posted (the doc cannot be read).
+   */
+  const prepareReader = (it: Item, w: Walk, dir: string, name: string, segments: Segment[], frames: Frame[]): boolean => {
+    let doc;
+    try {
+      const parsed = parseDoc(readFileSync(docFile(it), "utf8"), docFile(it));
+      if (parsed.errors.length) { reply(it, `I could not read this doc to place the comments: run ${CMD} check on it.`, true); return false; }
+      doc = parsed.doc;
+    } catch { reply(it, "I could not read this doc to place the comments.", true); return false; }
+    const fdir = join(dir, "frames");
+    let hasFrames = false;
+    try { const st = lstatSync(fdir); hasFrames = st.isDirectory() && !st.isSymbolicLink(); } catch { /* none */ }
+    const framesRules = hasFrames ? readRulesFor(fdir) ?? [] : [];
+    const { prompt, frames: listed } = readerPrompt({ doc, docName: it.doc, id: w.id, durationMs: w.durationMs, dir, segments, frames, canReadFrames: framesRules.length > 0, reader: name });
+    it.prompt = prompt;
+    it.reader = { name, cwd: hasFrames ? fdir : dir, framesRules, place: { doc, docName: it.doc, walkthrough: w.id, durationMs: w.durationMs, reader: name, hashes: readLog(dir).hashes } };
+    it.parts = listed.length ? walkParts(windows(segments, listed, w.durationMs)) : null;
     say(it, "reading", it.parts ? partText(it.parts) : "");
     return true;
   };
@@ -710,7 +742,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
         }
         if (!ready) return;
       }
-      const resumed = THREAD_ID.test(it.resume) ? readSessions(home).get(it.resume) : undefined;
+      // A reader's turn starts fresh every time and leaves no session (--no-session-persistence).
+      const resumed = !it.reader && THREAD_ID.test(it.resume) ? readSessions(home).get(it.resume) : undefined;
       // The author's note in a recording's conversation: what it answers decides whether this turn may change the doc.
       if (it.review && WT_ID.test(it.thread)) it.last = lastWords(it);
       const st = { heard: it.walk !== null };
@@ -731,6 +764,8 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       const res = out.result;
       if (out.timedOut) {
         reply(it, `Stopped after ${spanText(turnMs)}.`, true);
+      } else if (succeeded(out) && res && it.reader) {
+        replyReader(it, typeof res.result === "string" ? res.result : "");
       } else if (succeeded(out) && res) {
         const sid = typeof res.session_id === "string" && SESSION_ID.test(res.session_id) ? res.session_id : out.session;
         if (sid && THREAD_ID.test(it.resume)) {
@@ -793,6 +828,21 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
         renameSync(tmp, file);
       } catch (e) { rmSync(tmp, { force: true }); throw e; }
     } catch (e) { log(`${CMD} runner: the notes about ${CMD} were not kept: ${plainMsg(e instanceof Error ? e.message : "")}`); }
+  };
+
+  /** A reader's answer: parsed, every line checked against the doc, then said back as one short line. */
+  const replyReader = (it: Item, text: string): void => {
+    const rd = it.reader;
+    if (!rd) return;
+    const { comments, dropped } = placeComments(parseAnswer(text), rd.place);
+    const w = writeHeld(docFile(it), comments);
+    if (w.error) log(`${CMD} runner: a comment from a recording was not written: ${w.error}`);
+    const n = w.written;
+    // Held (pick 2): they wait for the author to keep or drop each one, so none shows on the page yet.
+    const lines = [n ? `Placed ${n} comment${n === 1 ? "" : "s"} from ${rd.name}'s recording. They wait for you to keep or drop each one.` : comments.length ? `The comments from ${rd.name}'s recording were already placed.` : `I found nothing in ${rd.name}'s recording to comment on.`];
+    if (dropped) lines.push(`Left out ${dropped} that did not fit the doc.`);
+    if (w.error) lines.push(`${comments.length - w.written - w.skipped} could not be written.`);
+    reply(it, lines.join("\n"), n === 0 && w.error !== undefined);
   };
 
   let working = false;
