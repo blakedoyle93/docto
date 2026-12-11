@@ -74,3 +74,60 @@ describe("5. at 390 a drawn record's frame is as wide on the reader page as on t
     expect(READER_CSS).toMatch(/@media \(max-width:699px\)\{html:not\(\[data-author\]\) \.rec>\.rbody>figure\{margin-right:-44px\}\}/);
   });
 });
+
+import { parseFlow } from "../src/flow.js";
+import { layoutFlow, type FlowLayout } from "../src/flow-layout.js";
+
+describe("6. the phone's top-to-bottom drawing routes a back edge down one side, so nothing crosses (P19)", () => {
+  type Pt = { x: number; y: number };
+  const segs = (d: string): [Pt, Pt][] => {
+    const pts = [...d.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => ({ x: +m[1]!, y: +m[2]! }));
+    return pts.slice(1).map((q, i) => [pts[i]!, q]);
+  };
+  const cross = (a: Pt, b: Pt, c: Pt, d: Pt) => {
+    const o = (p: Pt, q: Pt, r: Pt) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const e = 1e-6;
+    return o(a, b, c) * o(a, b, d) < -e && o(c, d, a) * o(c, d, b) < -e;
+  };
+  const throughBox = (p: Pt, q: Pt, n: { x: number; y: number; w: number; h: number }) => {
+    // Sample the segment: any point strictly inside the box (1px in from its border) is a pass through it.
+    for (let t = 0; t <= 1; t += 0.01) {
+      const x = p.x + (q.x - p.x) * t, y = p.y + (q.y - p.y) * t;
+      if (x > n.x + 1 && x < n.x + n.w - 1 && y > n.y + 1 && y < n.y + n.h - 1) return true;
+    }
+    return false;
+  };
+  const problems = (L: FlowLayout) => {
+    const out: string[] = [];
+    L.edges.forEach((e, i) => {
+      for (const [p, q] of segs(e.d)) for (const n of L.nodes) if (n.id !== e.from && n.id !== e.to && throughBox(p, q, n)) out.push(`${e.from}>${e.to} through ${n.id}`);
+      L.edges.forEach((f, j) => {
+        if (j <= i) return;
+        for (const [p, q] of segs(e.d)) for (const [r, s] of segs(f.d)) if (cross(p, q, r, s)) out.push(`${e.from}>${e.to} x ${f.from}>${f.to}`);
+      });
+    });
+    return [...new Set(out)];
+  };
+  const CONTEXT = "flowchart TD\nR[Research inputs] --> S[Record store]\nS --> L[Lens filter]\nL --> V[Rendered doc]\nV --> Q[Reader question]\nQ --> A[Answer service]\nS --> A\nA --> P[Pending records]\nP -->|author approves| S";
+  const LOOP = "flowchart TD\nA[Draft] --> B[Review]\nB --> C[Changes asked]\nC --> D[Revise]\nD -->|send again| B\nB --> E[Approved]";
+  for (const [name, src] of [["the demo's context diagram", CONTEXT], ["a review loop", LOOP]] as const) {
+    it(`${name}: no arrow crosses another or runs through a box, and the back edge enters its box from the side`, () => {
+      const r = parseFlow(src);
+      if (!r.ok) throw new Error(JSON.stringify(r.errors));
+      const L = layoutFlow(r.flow, true, true);
+      expect(problems(L)).toEqual([]);
+      const back = L.edges.find((e) => e.label && /author approves|send again/.test(e.label))!;
+      expect(segs(back.d).length).toBe(3);
+      const xs = L.nodes.map((n) => [n.x, n.x + n.w]).flat();
+      const lane = segs(back.d)[1]![0].x;
+      expect(lane < Math.min(...xs) || lane > Math.max(...xs)).toBe(true);
+      expect(back.lx).toBeGreaterThan(0);
+      for (const e of L.edges) for (const [p, q] of segs(e.d)) for (const v of [p, q]) { expect(v.x).toBeGreaterThanOrEqual(0); expect(v.x).toBeLessThanOrEqual(L.width); }
+    });
+  }
+  it("the wide drawing is unchanged: its edges stay one straight line", () => {
+    const r = parseFlow(CONTEXT.replace("TD", "LR"));
+    if (!r.ok) throw new Error("parse");
+    for (const e of layoutFlow(r.flow, false, true).edges) expect(segs(e.d).length).toBe(1);
+  });
+});

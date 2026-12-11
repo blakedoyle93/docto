@@ -12,6 +12,8 @@ export const ICON_W = 22;
 const PAIR_GAP = 6;
 /** The gap between neighbouring arrows that run from one box to the same other box. */
 const PARALLEL_GAP = 14;
+/** The phone drawing's side lanes: the gap from the node column to the first lane, and between lanes. */
+const LANE_GAP = 14;
 export interface PlacedGroup { id: string; title: string; x: number; y: number; w: number; h: number }
 export interface FlowLayout { width: number; height: number; nodes: PlacedNode[]; edges: PlacedEdge[]; groups: PlacedGroup[] }
 
@@ -30,6 +32,8 @@ const size = (label: string, shape: FlowShape): { w: number; h: number } => {
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
+/** An SVG path through the points, moved by dx, dy. */
+const pathOf = (ps: { x: number; y: number }[], dx: number, dy: number) => ps.map((v, k) => `${k ? "L" : "M"}${r1(v.x + dx)} ${r1(v.y + dy)}`).join("");
 
 /**
  * `tight` is the phone drawing: arrow labels take no room between boxes (they sit on their arrows, over a halo, and are
@@ -68,7 +72,10 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
   const total = new Map<string, number>();
   for (const e of flow.edges) total.set(`${e.from}>${e.to}`, (total.get(`${e.from}>${e.to}`) ?? 0) + 1);
   const seen = new Map<string, number>();
-  const ends: { p: { x: number; y: number }; q: { x: number; y: number } }[] = [];
+  type Pt = { x: number; y: number };
+  const ends: { p: Pt; q: Pt }[] = [];
+  /** Each arrow's drawn points: two for a straight arrow, four for one routed down a side lane. */
+  const pts: Pt[][] = [];
   const edges: PlacedEdge[] = flow.edges.map((e) => {
     const pk = `${e.from}>${e.to}`;
     const n = total.get(pk) ?? 1;
@@ -78,6 +85,7 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     const p = border(a, bc), q = border(b, ac);
     ends.push({ p, q });
+    pts.push([p, q]);
     // A there-and-back pair would be one line with a head at each end and two labels on top of each other:
     // each arrow moves to its own left, so the two run side by side.
     let below = false;
@@ -94,6 +102,54 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     if (n > 1 && !back) below = k % 2 === 1;
     return { from: e.from, to: e.to, ...(e.label ? { label: e.label } : {}), style: e.style, d: `M${r1(p.x)} ${r1(p.y)}L${r1(q.x)} ${r1(q.y)}`, lx: r1((p.x + q.x) / 2), ly: r1((p.y + q.y) / 2), ...(below ? { below: true as const } : {}) };
   });
+  const nodeBoxes: Box[] = nodes.map((n) => ({ l: n.x, r: n.x + n.w, t: n.y, b: n.y + n.h }));
+  // The phone's top-to-bottom drawing: an arrow that goes back up, or one whose straight line would run through a box,
+  // leaves its box from the side, runs along a lane outside the node column and comes in from the side, so it crosses
+  // no other arrow and no box (r3-polish 6). Back arrows take the left lane, the rest the right; shorter spans sit nearer
+  // the column so nested lanes never cross. A side whose way out is blocked by a box in the same row is not used. Cropped
+  // drawings only (the crop takes the lanes into the width).
+  if (tight && crop && (RANKDIR[flow.dir] === "TB" || RANKDIR[flow.dir] === "BT") && nodes.length) {
+    const down = RANKDIR[flow.dir] === "TB";
+    const colL = Math.min(...nodeBoxes.map((b) => b.l)), colR = Math.max(...nodeBoxes.map((b) => b.r));
+    const hits = (p: Pt, q: Pt, skip: string[]) => nodes.some((n) => {
+      if (skip.includes(n.id)) return false;
+      for (let t = 0.02; t < 1; t += 0.02) {
+        const x = p.x + (q.x - p.x) * t, y = p.y + (q.y - p.y) * t;
+        if (x > n.x + 1 && x < n.x + n.w - 1 && y > n.y + 1 && y < n.y + n.h - 1) return true;
+      }
+      return false;
+    });
+    type Lane = { i: number; side: "l" | "r"; span: number };
+    const lanes: Lane[] = [];
+    flow.edges.forEach((e, i) => {
+      if (e.from === e.to || drawn.has(`${e.to}>${e.from}`) || (total.get(`${e.from}>${e.to}`) ?? 1) > 1) return;
+      const a = byId.get(e.from)!, b = byId.get(e.to)!;
+      const ay = a.y + a.h / 2, by = b.y + b.h / 2;
+      const back = down ? by < ay - 1 : by > ay + 1;
+      if (!back && !hits(ends[i]!.p, ends[i]!.q, [e.from, e.to])) return;
+      // The way out to each side, at the middle of each box: clear of every other box.
+      const clear = (side: "l" | "r") => [a, b].every((n) => {
+        const y = n.y + n.h / 2, x0 = side === "l" ? colL - 1 : n.x + n.w, x1 = side === "l" ? n.x : colR + 1;
+        return !nodes.some((o) => o !== a && o !== b && o.y < y && o.y + o.h > y && o.x < x1 && o.x + o.w > x0);
+      });
+      const first = back ? "l" : "r", other = back ? "r" : "l";
+      const side = clear(first) ? first : clear(other) ? other : null;
+      if (side) lanes.push({ i, side, span: Math.abs(by - ay) });
+    });
+    for (const side of ["l", "r"] as const) {
+      lanes.filter((l) => l.side === side).sort((x, y) => x.span - y.span).forEach((l, k) => {
+        const e = flow.edges[l.i]!, a = byId.get(e.from)!, b = byId.get(e.to)!;
+        const x = side === "l" ? colL - LANE_GAP * (k + 1) : colR + LANE_GAP * (k + 1);
+        const ay = r1(a.y + a.h / 2), by = r1(b.y + b.h / 2);
+        const p = { x: side === "l" ? a.x : a.x + a.w, y: ay }, q = { x: side === "l" ? b.x : b.x + b.w, y: by };
+        pts[l.i] = [p, { x, y: ay }, { x, y: by }, q];
+        ends[l.i] = { p, q };
+        const ed = edges[l.i]!;
+        ed.d = pathOf(pts[l.i]!, 0, 0);
+        delete ed.below;
+      });
+    }
+  }
   const groups: PlacedGroup[] = flow.groups.map((gr) => {
     const p = g.node(gr.id);
     return { id: gr.id, title: gr.title, x: r1(p.x - p.width / 2), y: r1(p.y - p.height / 2), w: p.width, h: p.height };
@@ -112,12 +168,16 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     return { l: x - half - HALO, r: x + half + HALO, t: (under ? y + 3 : y - 18) - HALO, b: (under ? y + 18 : y - 3) + HALO };
   };
   const meets = (a: Box, b: Box) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
-  const nodeBoxes: Box[] = nodes.map((n) => ({ l: n.x, r: n.x + n.w, t: n.y, b: n.y + n.h }));
   const onBox = (b: Box) => nodeBoxes.some((n) => meets(b, n));
+  // A point a fraction t along an arrow's drawn length (a lane arrow is three segments).
   const at = (i: number, t: number) => {
-    const { p, q } = ends[i]!, e = edges[i]!;
-    const x = p.x + (q.x - p.x) * t;
-    return { x: tight ? clampX(e.label!, x) : x, y: p.y + (q.y - p.y) * t };
+    const ps = pts[i]!, e = edges[i]!;
+    const lens = ps.slice(1).map((q, k) => Math.hypot(q.x - ps[k]!.x, q.y - ps[k]!.y));
+    let left = lens.reduce((s, l) => s + l, 0) * t, k = 0;
+    while (k < lens.length - 1 && left > lens[k]!) { left -= lens[k]!; k++; }
+    const p = ps[k]!, q = ps[k + 1]!, f = lens[k] ? left / lens[k]! : 0;
+    const x = p.x + (q.x - p.x) * f;
+    return { x: tight ? clampX(e.label!, x) : x, y: p.y + (q.y - p.y) * f };
   };
   const boxes = new Map<number, Box>();
   const moving: number[] = [];
@@ -152,15 +212,14 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     const take = (b: Box) => { x0 = Math.min(x0, b.l); y0 = Math.min(y0, b.t); x1 = Math.max(x1, b.r); y1 = Math.max(y1, b.b); };
     nodeBoxes.forEach(take);
     for (const gp of groups) take({ l: gp.x, r: gp.x + gp.w, t: gp.y, b: gp.y + gp.h });
-    for (const { p, q } of ends) take({ l: Math.min(p.x, q.x), r: Math.max(p.x, q.x), t: Math.min(p.y, q.y), b: Math.max(p.y, q.y) });
+    for (const ps of pts) for (const v of ps) take({ l: v.x, r: v.x, t: v.y, b: v.y });
     for (const b of boxes.values()) take(b);
     if (Number.isFinite(x0) && Number.isFinite(y0)) {
       const dx = MARGIN - x0, dy = MARGIN - y0;
       for (const n of nodes) { n.x = r1(n.x + dx); n.y = r1(n.y + dy); }
       for (const gp of groups) { gp.x = r1(gp.x + dx); gp.y = r1(gp.y + dy); }
       edges.forEach((e, i) => {
-        const { p, q } = ends[i]!;
-        e.d = `M${r1(p.x + dx)} ${r1(p.y + dy)}L${r1(q.x + dx)} ${r1(q.y + dy)}`;
+        e.d = pathOf(pts[i]!, dx, dy);
         e.lx = r1(e.lx + dx); e.ly = r1(e.ly + dy);
       });
       return { width: Math.ceil(x1 - x0 + MARGIN * 2), height: Math.ceil(y1 - y0 + MARGIN * 2), nodes, edges, groups };
