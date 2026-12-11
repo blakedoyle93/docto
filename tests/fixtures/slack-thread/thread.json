@@ -1,0 +1,22 @@
+{
+  "format": "docto-reviews",
+  "version": 1,
+  "doc": "d.md",
+  "title": "Seat holds expire early",
+  "reviews": [
+    {
+      "kind": "comment",
+      "reader": "Sam Lee",
+      "created": "2026-12-10T15:02:11Z",
+      "anchor": { "recordId": "d-fifteen", "scope": "record", "quote": "", "prefix": "", "suffix": "", "recordHash": "" },
+      "text": "Fifteen feels long for the Friday drop. Can we see the abandon rate at 12? (Slack reply: https://example.slack.com/archives/C1/p1765378931)"
+    },
+    {
+      "kind": "comment",
+      "reader": "Ana Ruiz",
+      "created": "2026-12-10T15:20:40Z",
+      "anchor": { "recordId": "d-fifteen", "scope": "record", "quote": "", "prefix": "", "suffix": "", "recordHash": "" },
+      "text": "Looks good to me, ship it. (Slack reply: https://example.slack.com/archives/C1/p1765380040)"
+    }
+  ]
+}

@@ -205,6 +205,7 @@ docto share holds.md                             # one doc as a folder to hand o
 | Mock beside the doc | [mock.md](docs/guide/mock.md) | A click-through screen panel next to the text |
 | Schema changes | [schema.md](docs/guide/schema.md) | Tables, columns, ERD, migrations |
 | Code and citations | [citations.md](docs/guide/citations.md) | `cite-check`, drift, code in the page, cited excerpts |
+| CI | [ci-check.yml](docs/recipes/ci-check.yml) | A GitHub Actions job: `docto check --strict` on the docs a PR changes |
 
 Also: [PLAN.md](docs/PLAN.md), [DESIGN.md](DESIGN.md), [PRODUCT.md](PRODUCT.md).
 

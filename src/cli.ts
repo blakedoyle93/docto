@@ -39,6 +39,7 @@ import { exportCmd } from "./export-md.js";
 import { announceCmd } from "./announce.js";
 import { refsCmd } from "./refs-list.js";
 import { actionsCmd } from "./actions.js";
+import { diffImportCmd } from "./diff-import.js";
 import { docFromDoc, leftWords } from "./new-from.js";
 import { readRegular } from "./out-file.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
@@ -1804,6 +1805,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = refsCmd(process.argv.slice(3));
 } else if (arg === "actions") {
   process.exitCode = actionsCmd(process.argv.slice(3));
+} else if (arg === "diff-import") {
+  process.exitCode = diffImportCmd(process.argv.slice(3));
 } else if (arg === "announce") {
   process.exitCode = announceCmd(process.argv.slice(3));
 } else if (arg === "listen") {

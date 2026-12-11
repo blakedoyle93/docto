@@ -1,0 +1,65 @@
+# Doctopus docs check for pull requests. Copy to .github/workflows/docto-check.yml in the repo that holds your docs.
+#
+# It runs `docto check --strict` on each Doctopus doc the PR adds or changes, and fails the PR on an error or a warning
+# (a drifted code citation, cite-drifted, is a warning on purpose). Advisory warnings, such as action-no-ticket, are
+# printed and never fail it. Other Markdown (a README, a changelog) is skipped: a doc is a .md file whose front matter
+# has a sections: key. No secret, token or network call beyond the two checkouts.
+name: Doctopus check
+
+on:
+  pull_request:
+    paths:
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Where docto comes from. A private copy needs a token: add `token:` with a read-only fine-grained token.
+      - name: Check out docto
+        uses: actions/checkout@v4
+        with:
+          repository: blakedoyle93/docto
+          path: .docto-tool
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build docto
+        working-directory: .docto-tool
+        run: npm ci && npm run build
+
+      - name: Check the changed docs
+        env:
+          # Passed as data, never pasted into the script: branch names and file names are PR input.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -u
+          docto() { node "$GITHUB_WORKSPACE/.docto-tool/dist/cli.js" "$@"; }
+          # A Doctopus doc: front matter (first line ---) holding a sections: key before it closes.
+          is_doc() {
+            [ "$(head -n 1 -- "$1")" = "---" ] || return 1
+            awk 'NR > 1 && /^---[[:space:]]*$/ { exit } /^sections:/ { found = 1 } END { exit !found }' "$1"
+          }
+          status=0
+          checked=0
+          while IFS= read -r -d '' f; do
+            case "$f" in .docto-tool/*) continue ;; esac
+            [ -f "$f" ] || continue
+            is_doc "$f" || continue
+            checked=$((checked + 1))
+            echo "::group::docto check $f"
+            docto check "$f" --strict || status=1
+            echo "::endgroup::"
+          done < <(git diff --name-only -z --diff-filter=ACMR "$BASE_SHA"...HEAD -- '*.md')
+          echo "Checked $checked doc(s)."
+          exit "$status"

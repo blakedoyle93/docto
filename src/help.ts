@@ -435,6 +435,14 @@ export const COMMANDS: CommandDoc[] = [
     notes: () => [`Rows are in doc order. To file one: create the issue with your own Linear, Jira or GitHub tool, then ${CMD} set <file.md> <id> refs="ticket:linear:ENG-9@https://linear.app/..." ticket-status=Todo. check warns action-no-ticket on each unfiled one, and never fails --strict on it. Nothing is fetched and the doc is not changed.`],
   },
   {
+    name: "diff-import", group: "Check and read", summary: "compare a copy of the doc kept elsewhere (a Notion page as Markdown) with the doc, and list the records whose text differs",
+    usage: ["diff-import <file.md> <page.md> [--json]"],
+    flags: [["--json", "One line of JSON on stdout: { changed: [{ id, type, old, new, by }], added: [{ text }], missing: [id], unchanged }"]],
+    examples: ["diff-import holds.md notion-page.md", "diff-import holds.md notion-page.md --json"],
+    exit: ["0  compared (changes do not fail it)", "1  the doc has errors, or a file cannot be read"],
+    notes: () => ["The page goes through the import rules in memory (as import would read it), and each record is matched to its text there: the same text, else the same id (a doc made by import), else the paragraph that shares most of its words. The export's own labels (**Decision:**, a closing Source: line) are not compared.", `Nothing is written and nothing is fetched: the agent fetches the page (Notion's read-as-Markdown, a Confluence or Google Docs export) and files each change as a pending edit with ${CMD} set <file.md> <id> text=..., so you review it like any other. Page-only paragraphs and records not on the page are listed, never added or deleted.`],
+  },
+  {
     name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",
     usage: ["announce <file.md> --slack [--link URL]"],
     flags: [["--slack", "Slack mrkdwn (the only format, so it may be left out)"], ["--link URL", "An https link to the doc (a hosted copy, a repo page), written as Slack link markup"]],

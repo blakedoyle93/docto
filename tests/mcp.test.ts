@@ -70,7 +70,7 @@ afterEach(async () => {
 describe("reading", () => {
   it("lists the tools the brief names", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["actions", "add_record", "add_section", "approve", "approve_many", "batch_edit", "build", "check", "cite_check", "delete_record", "delete_section", "dry_run_diff", "import_doc", "list_comments", "list_docs", "log_decision", "move_record", "move_section", "outline", "read_doc", "rename_section", "reply_comment", "resolve_comment", "say", "set_record", "start_doc", "suggest_comment", "undo"]);
+    expect(names).toEqual(["actions", "add_record", "add_section", "approve", "approve_many", "batch_edit", "build", "check", "cite_check", "delete_record", "delete_section", "diff_import", "dry_run_diff", "import_doc", "list_comments", "list_docs", "log_decision", "move_record", "move_section", "outline", "read_doc", "rename_section", "reply_comment", "resolve_comment", "say", "set_record", "start_doc", "suggest_comment", "undo"]);
   });
 
   it("add_record and batch_edit descriptions state the options shape and limits with an example", async () => {
