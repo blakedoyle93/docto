@@ -5,6 +5,10 @@ import { renderDoc, foldRowLabel } from "../src/render.js";
 import { parseHtml, type El } from "./fake-dom.js";
 import { parseDoc } from "../src/parse.js";
 import { READER_CSS } from "../src/reader.js";
+import { verifiedLine } from "../src/refresh.js";
+import { collectLibrary } from "../src/library.js";
+import { renderLibrary } from "../src/library-view.js";
+import { NOW, claim, docSource, put, tempDir } from "./library-fixtures.js";
 
 const example = (name: string) => {
   const res = parseDoc(readFileSync(`examples/${name}.md`, "utf8"), `${name}.md`);
@@ -34,5 +38,30 @@ describe("R5-4: a fold holding one record is named by its opening words (P4, P25
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.filter((r) => /^Details · 1 more/.test(r))).toEqual([]);
     expect(css(html)).toMatch(/\.fold-l\{[^}]*white-space:nowrap;[^}]*text-overflow:ellipsis/);
+  });
+});
+
+describe("R5-5: the doc check stamp says 'check', never 'review' (P9)", () => {
+  const v = { by: "Sam", on: "2026-12-09", until: "2027-03-09" };
+  it("header stamp: next check, or check was due once past; one item that never breaks inside at 390", () => {
+    expect(verifiedLine(v, "2026-12-11")).toBe("Checked by Sam 9\u00a0Dec\u00a02026, next check 9\u00a0Mar\u00a02027");
+    expect(verifiedLine(v, "2027-04-01")).toContain("check was due 9\u00a0Mar\u00a02027");
+    const html = renderDoc(example("why-doctopus"), undefined, { today: "2026-12-11" });
+    const stamp = parseHtml(html).querySelector("#doc-sl .doc-ver");
+    expect(flat(stamp)).toBe("Checked by Sam 9 Dec 2026, next check 9 Mar 2027");
+    expect(flat(parseHtml(html).querySelector("#doc-sl"))).not.toMatch(/review by|review was due/i);
+    // The slot is the meta row's pattern: a group drops to its own line whole, its dot drawn in the gap before it (never ending a line).
+    expect(stamp!.getAttribute("class")).toContain("sl-g");
+    expect(css(html)).toMatch(/\.sl-t\{display:flex;flex-wrap:wrap;[^}]*overflow:clip/);
+    expect(css(html)).toContain('.sl-g+.sl-g::before{content:"\\00b7" / "";position:absolute;left:-10px}');
+  });
+  it("library card says Next check; an overdue reason says Check was due", () => {
+    const root = tempDir("r5-check");
+    put(root, "a.md", docSource({ title: "Alpha", status: "decided", front: "verified_by: Ada\nverified_on: 2026-09-01\nreview_by: 2026-12-01\n", body: claim("c1", "Fine.") }), "2026-12-05");
+    put(root, "b.md", docSource({ title: "Beta", status: "decided", front: "verified_by: Ada\nverified_on: 2026-12-01\nreview_by: 2027-03-09\n", body: claim("c1", "Fine.") }), "2026-12-05");
+    const html = renderLibrary(collectLibrary(root, { now: NOW }));
+    expect(html).toContain("Next check 9 Mar 2027");
+    expect(html).toContain("Check was due 1 Dec 2026, checked by Ada");
+    expect(html).not.toMatch(/Review by|Review was due|verified by/);
   });
 });

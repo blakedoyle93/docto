@@ -297,7 +297,7 @@ export function decisionPartners(m: DecisionModel, r: DocRecord): DocRecord[] {
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
 .doc-meta{margin:0;padding:var(--s4) calc(var(--edge) + var(--comp) - var(--measure)) var(--s5) var(--edge)}
-/* The check stamp in the status slot: it may wrap (its days hold together); past the review day the words say so, the warn colour only repeats it. */
+/* The check stamp in the status slot: one item that drops to its own line whole (R5-5); only when it alone is wider than the line (320) does it wrap inside, its days holding together. Past the check day the words say so, the warn colour only repeats it. */
 .sl-p.doc-ver{white-space:normal;overflow-wrap:anywhere}
 .doc-ver-due{color:var(--warn)}
 .doc-ask{margin:0 0 var(--s3);font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}

@@ -94,8 +94,9 @@ export const statusLineText = (doc: Doc): string => statusParts(doc).join(", ");
  * The header's one status slot, under the meta row on every doc and on both pages (R4-1; P9, P12, P25): what is left to
  * review ("38 to review") or the all-clear ("All 38 approved", with the one approver and day folded in when there is one),
  * then blocked, broken and open counts, where an imported doc came from, and the doc-level check stamp ("Checked by Sam
- * 9 Dec 2026, review by 9 Mar 2027"), which is never worded as record approval. Each part holds together, so a wrap falls
- * between parts. Empty when there is nothing to say.
+ * 9 Dec 2026, next check 9 Mar 2027"), which is never worded as record approval. Each part holds together, so a wrap falls
+ * between parts. The groups are the meta row's pattern (R5-5): a group that does not fit drops to its own line whole, and
+ * its separator dot is drawn in the gap before it, so a dot never ends a line. Empty when there is nothing to say.
  */
 export function statusLineHtml(doc: Doc, /** "Approved by NAME, DAY" (approval.ts docApprovalLine): folded into the all-clear. */ approval = "", /** The check stamp (refresh.ts verifiedLine) and whether its review day has passed. */ verified?: { text: string; due: boolean }): string {
   const c = statusCounts(doc);
@@ -105,11 +106,11 @@ export function statusLineHtml(doc: Doc, /** "Approved by NAME, DAY" (approval.t
   if (approval && !counts.includes(all)) counts.unshift(all);
   const lead = importParts(doc);
   const groups: string[] = [];
-  if (counts.length) groups.push(counts.map((p, i) => `<span class="sl-p">${esc(p)}${i < counts.length - 1 ? "," : ""}</span>`).join(" "));
-  if (lead.length) groups.push(lead.map((p, i) => `<span class="sl-p">${esc(p)}${i < lead.length - 1 ? "," : ""}</span>`).join(" "));
-  if (verified) groups.push(`<span class="sl-p doc-ver${verified.due ? " doc-ver-due" : ""}">${esc(verified.text)}</span>`);
+  if (counts.length) groups.push(`<span class="sl-g">${counts.map((p, i) => `<span class="sl-p">${esc(p)}${i < counts.length - 1 ? "," : ""}</span>`).join(" ")}</span>`);
+  if (lead.length) groups.push(`<span class="sl-g">${lead.map((p, i) => `<span class="sl-p">${esc(p)}${i < lead.length - 1 ? "," : ""}</span>`).join(" ")}</span>`);
+  if (verified) groups.push(`<span class="sl-g sl-p doc-ver${verified.due ? " doc-ver-due" : ""}">${esc(verified.text)}</span>`);
   if (!groups.length) return "";
-  return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${groups.join(" <span aria-hidden=\"true\">\u00b7</span> ")}</p></div>`;
+  return `<div class="doc-sl" id="doc-sl" role="group" aria-label="Where this doc stands"><p class="sl-t">${groups.join(" ")}</p></div>`;
 }
 
 export const KIT_CSS = `
@@ -126,7 +127,9 @@ export const KIT_CSS = `
 .kit-p-must .kit-v{font-weight:700}
 .kit-p-could .kit-v{color:var(--graphite)}
 .doc-sl{margin:4px 0 0;max-width:var(--measure)}
-.sl-t{margin:0;color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);font-variant-numeric:lining-nums}
+.sl-t{display:flex;flex-wrap:wrap;gap:0 var(--s4);margin:0;overflow:clip;color:var(--graphite);font:500 var(--t2)/1.5 var(--serif);font-variant-numeric:lining-nums}
+.sl-g{position:relative;min-width:0}
+.sl-g+.sl-g::before{content:"\\00b7" / "";position:absolute;left:-10px}
 .sl-p{white-space:nowrap}
 @media (max-width:699px){.kit-o{white-space:normal}}
 `;

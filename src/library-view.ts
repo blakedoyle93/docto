@@ -72,7 +72,7 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   const upTip = `${updatedFromText(e)}${e.created ? `. Created ${day(e.created)}` : ""}`;
   if (e.updated) meta.push(`<span class="card-up" title="${esc(upTip)}">Updated ${esc(day(e.updated))}</span>`);
   if (e.shared) meta.push(`<span>${esc(`Shared ${day(e.shared)}`)}</span>`);
-  if (e.verified) meta.push(`<span>${esc(`Review by ${day(e.verified.until)}`)}</span>`);
+  if (e.verified) meta.push(`<span>${esc(`Next check ${day(e.verified.until)}`)}</span>`);
   // Records and the count to review on one line; the to-review count is neutral, amber is kept for what Needs attention
   // counts (the reasons block under the title, which also says any open conflict, so no conflict pill here).
   const flags = e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : "";
