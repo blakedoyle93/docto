@@ -137,15 +137,17 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .launcher-btn[aria-expanded="true"]::before,.launcher-btn[aria-expanded="true"]::after{animation:none;opacity:0}
 @media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}
 .launcher-btn .lc-i{width:36px;height:36px}
-/* Phone tuck: while the page scrolls down the mark slides 55% off the right edge, back 400ms after it stops or at once on scroll up (chrome script sets data-tuck). */
+/* Phone tuck (P18, review-IK F1): at rest the mark sits 55% off the right edge at 70%, so it is never on the line being read. It comes out on scroll up
+   (the chrome script clears data-tuck; scrolling down sets it again), while it has focus, while the Menu is open and while a pill sits beside it (data-pill). */
 .launcher{transition:translate 180ms var(--ease),opacity 180ms var(--ease)}
-.launcher[data-tuck]{translate:55% 0;opacity:.7}}
+.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"])){translate:55% 0;opacity:.7}}
 @media (prefers-reduced-motion:reduce){
 .launcher-btn .lc-i{animation:none;transition:none}
 .launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{transform:none}
 .launcher-btn:hover::before,.launcher-btn:focus-visible::before,.launcher-btn:hover::after,.launcher-btn:focus-visible::after{animation:none;opacity:1}
 .launcher-btn[aria-expanded="true"] .lc-i{transform:none}
-.launcher,.launcher[data-tuck]{transition:none;translate:none;opacity:1}}
+/* Reduced motion keeps the tuck's place (it is placement, not decoration) and drops the slide. */
+.launcher{transition:none}}
 .hm-btn:hover,.hm-btn[aria-expanded="true"]{color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px 0;color:var(--graphite);font-size:var(--t1)}
@@ -415,16 +417,17 @@ if(chMore){
   const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;(opener||chMore.btn).focus();}},0);
   addEventListener("hashchange",lost);addEventListener("popstate",lost);
   document.getElementById("jump-list").addEventListener("click",()=>{chMore.close(false);});
-  // Phone tuck: the mark steps aside while the page scrolls down (CSS moves it under 700px), comes back at once on scroll up and 400ms after the scrolling stops. Never while the menu is open.
-  {let ly=typeof scrollY==="number"?scrollY:0,tt=0;
-    const back=()=>{clearTimeout(tt);chMore.host.removeAttribute("data-tuck");};
+  // Phone tuck (F1): under 700px the tucked mark is the rest state. Scroll up brings it out, scroll down tucks it again; focus, an open Menu and data-pill
+  // (a recording, a save or the agent's work: the page scripts set it) keep it out in CSS. 700 and up it never tucks.
+  {let ly=typeof scrollY==="number"?scrollY:0,wide=innerWidth>=700;
+    const out=()=>chMore.host.removeAttribute("data-tuck");
+    const tuck=()=>{if(innerWidth<700&&!chMore.host.hasAttribute("data-pill"))chMore.host.setAttribute("data-tuck","");};
+    tuck();
     addEventListener("scroll",()=>{
       const y=scrollY,d=y-ly;ly=y;
-      // Not while a recording, a save or the agent's work is on (the pill beside it must stay beside it): the page scripts set data-pill.
-      if(innerWidth>=700||chMore.open||chMore.host.hasAttribute("data-pill")){back();return;}
-      if(d>0&&y>0){chMore.host.setAttribute("data-tuck","");clearTimeout(tt);tt=setTimeout(back,400);}
-      else if(d<0)back();
+      if(innerWidth>=700){out();return;}
+      if(d>0)tuck();else if(d<0)out();
     },{passive:true});
-    chMore.btn.addEventListener("click",back);}
+    addEventListener("resize",()=>{const w=innerWidth>=700;if(w)out();else if(wide)tuck();wide=w;});}
 }
 `;

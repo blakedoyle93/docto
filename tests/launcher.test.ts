@@ -65,7 +65,8 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
         const vh = w < 700 ? 800 : 900;
         const btn = await rect(page, "#more-btn");
         expect(btn.w).toBeGreaterThanOrEqual(44); expect(btn.h).toBeGreaterThanOrEqual(44);
-        expect(w - btn.r, "16px from the right edge").toBeCloseTo(16, 0);
+        // Under 700px the rest state is the phone tuck (r2-chrome F1): 55% of the 56px mark past the 16px inset.
+        expect(w - btn.r, "16px from the right edge").toBeCloseTo(w < 700 ? 16 - 0.55 * 56 : 16, 0);
         expect(vh - btn.b, "16px from the bottom edge").toBeCloseTo(16, 0);
         // The header keeps no Menu and does not scroll sideways.
         expect(await page.evaluate(() => document.querySelector(".bar #more-btn"))).toBeNull();
@@ -165,22 +166,21 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
     const ph = await open(READER, 390, "light");
     try {
       await ph.page.evaluate(() => scrollTo(0, 600)); await ph.page.waitForTimeout(250);
-      expect(await ph.page.evaluate(() => getComputedStyle(document.getElementById("more")!).translate)).toBe("none");
+      // Reduced motion keeps the phone tuck's place (r2-chrome F1) and drops the slide.
+      expect(await ph.page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.transitionDuration; })).toBe("55%|0s");
     } finally { await ph.ctx.close(); }
   }, 60000);
-  it("phone tuck: sliding 55% off the right edge at 70% opacity while scrolling down, back at once on scroll up and 400ms after it stops", async () => {
+  it("phone tuck: at rest 55% off the right edge at 70% opacity (r2-chrome F1), out at once on scroll up, tucked again on scroll down", async () => {
     const { ctx, page } = await open(READER, 390, "light", { reduced: false });
     try {
       const st = () => page.evaluate(() => { const e = document.getElementById("more")!, c = getComputedStyle(e); return { tuck: e.hasAttribute("data-tuck"), t: c.translate, o: c.opacity }; });
-      expect((await st()).tuck).toBe(false);
-      await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(300);
       expect(await st()).toEqual({ tuck: true, t: "55%", o: "0.7" });
-      await page.waitForTimeout(700);
-      expect((await st()).tuck, "back after scrolling stops").toBe(false);
+      await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(700);
+      expect((await st()).tuck, "still tucked after scrolling stops").toBe(true);
+      await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(250);
+      expect((await st()).tuck, "scroll up brings it out at once").toBe(false);
       await page.evaluate(() => scrollTo(0, 1000)); await page.waitForTimeout(300);
       expect((await st()).tuck).toBe(true);
-      await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(250);
-      expect((await st()).tuck, "scroll up returns it at once").toBe(false);
       await page.screenshot({ path: join(SHOTS, "wave3-tuck-ref.png") });
     } finally { await ctx.close(); }
     const desk = await open(READER, 1440, "light", { reduced: false });

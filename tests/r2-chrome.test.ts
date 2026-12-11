@@ -1,0 +1,76 @@
+// Lane r2-chrome (review-IK.md F1-F12): the page chrome, the Menu, the outline rail and #r= jumps. One test per item, in real
+// Chrome (skipped, and said so, without Playwright). The walk shots are scripts/render-check-r2-chrome.cjs.
+import { describe, it, expect, afterAll } from "vitest";
+import { createRequire } from "node:module";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseDoc } from "../src/parse.js";
+import { renderDoc } from "../src/render.js";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
+
+const SRC = readFileSync(join(__dirname, "..", "examples", "doctopus-research.md"), "utf8");
+const render = (author?: boolean) => renderDoc(parseDoc(SRC, "d.md").doc, author ? { token: "t", base: "http://127.0.0.1:1" } : undefined, author ? {} : { standalone: true });
+const READER = render();
+const AUTHOR = render(true);
+
+const req = createRequire(import.meta.url);
+function loadPlaywright(): any {
+  try { return req("playwright"); } catch { /* fall through */ }
+  try { return req(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "playwright")); } catch { return null; }
+}
+const pw = loadPlaywright();
+const chrome = process.env.DOCTO_CHROME || "";
+const canRun = !!pw && (!chrome || existsSync(chrome));
+if (!canRun) console.log("r2-chrome tests skipped: no Playwright");
+afterAll(async () => { await closeChrome(); });
+
+const dir = mkdtempSync(join(tmpdir(), "docto-r2c-"));
+let n = 0;
+async function open(html: string, w: number, o: { reduced?: boolean; hash?: string; init?: string } = {}) {
+  const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: w < 700 ? 844 : 900 }, reducedMotion: o.reduced ? "reduce" : "no-preference", hasTouch: w < 700, isMobile: w < 700 });
+  const page = await ctx.newPage();
+  if (o.init) await page.addInitScript(o.init);
+  const f = join(dir, `p-${n++}.html`);
+  writeFileSync(f, html);
+  await page.goto("file://" + f + (o.hash ?? ""));
+  await page.waitForTimeout(400);
+  return { ctx, page };
+}
+
+describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
+  it("F1: under 700px the launcher rests tucked; it comes out on scroll up, focus, an open Menu and data-pill, and tucks again on scroll down", async () => {
+    const { ctx, page } = await open(READER, 390);
+    try {
+      const st = () => page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.opacity; });
+      expect(await st(), "at rest on load").toBe("55%|0.7");
+      await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(700);
+      expect(await st(), "after scrolling down and stopping").toBe("55%|0.7");
+      await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(700);
+      expect(await st(), "scroll up brings it out").toBe("none|1");
+      await page.evaluate(() => scrollTo(0, 1200)); await page.waitForTimeout(400);
+      expect(await st(), "scroll down tucks it").toBe("55%|0.7");
+      await page.focus("#more-btn"); await page.waitForTimeout(300);
+      expect(await st(), "focus brings it out").toBe("none|1");
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.waitForTimeout(300);
+      await page.evaluate(() => document.getElementById("more")!.setAttribute("data-pill", "")); await page.waitForTimeout(300);
+      expect(await st(), "data-pill keeps it out").toBe("none|1");
+      await page.evaluate(() => document.getElementById("more")!.removeAttribute("data-pill"));
+      await page.click("#more-btn", { position: { x: 10, y: 28 } }); await page.waitForTimeout(300);
+      expect(await page.getAttribute("#more-btn", "aria-expanded"), "a tap on the tucked edge opens the Menu").toBe("true");
+      expect(await st(), "open Menu: out").toBe("none|1");
+    } finally { await ctx.close(); }
+    const rm = await open(READER, 390, { reduced: true });
+    try {
+      expect(await rm.page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.transitionDuration; }), "reduced motion: same place, no slide").toBe("55%|0s");
+    } finally { await rm.ctx.close(); }
+    const desk = await open(READER, 1440);
+    try {
+      await desk.page.evaluate(() => scrollTo(0, 800)); await desk.page.waitForTimeout(300);
+      expect(await desk.page.evaluate(() => getComputedStyle(document.getElementById("more")!).translate), "1440 never tucks").toBe("none");
+    } finally { await desk.ctx.close(); }
+  }, 90000);
+});
+
+export { AUTHOR };

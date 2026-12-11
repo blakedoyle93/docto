@@ -1,0 +1,74 @@
+// Render check for lane r2-chrome (review-IK.md). Run: npm run build && node scripts/render-check-r2-chrome.cjs <item> [item...]
+// Each item walks 390 and 1440, light and dark, on scratch copies served by startServer (author 4910, reader 4911).
+const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
+const { copyFileSync, mkdtempSync, mkdirSync } = require("fs");
+const { tmpdir } = require("os"); const { join } = require("path");
+const root = process.cwd();
+const out = root + "/docs/render-check/r2-chrome/";
+mkdirSync(out, { recursive: true });
+let bad = 0;
+const check = (name, ok) => { console.log(ok ? "  ok  " : "  FAIL", name); if (!ok) bad++; };
+const VIEWS = [[390, 844], [1440, 900]];
+const SCHEMES = ["light", "dark"];
+const wait = (p, ms) => p.waitForTimeout(ms);
+
+async function serve(startServer, example, port, author) {
+  const dir = mkdtempSync(join(tmpdir(), "docto-r2c-"));
+  const file = join(dir, example.split("/").pop());
+  copyFileSync(root + "/" + example, file);
+  return { server: await startServer({ file, port, author }), file };
+}
+async function page(browser, w, h, scheme, port, hash = "", o = {}) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1, hasTouch: w < 700, isMobile: w < 700, reducedMotion: o.reduced ? "reduce" : "no-preference" });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on("pageerror", (e) => errs.push(String(e)));
+  p.on("console", (m) => m.type() === "error" && !/404|422|409|Mermaid|mermaid|Failed to load resource|Content Security Policy/.test(m.text()) && errs.push(m.text()));
+  await p.goto(`http://127.0.0.1:${port}/${hash}`); await wait(p, 700);
+  return { ctx, p, errs };
+}
+const shot = (p, name) => p.screenshot({ path: out + name + ".png" });
+const noScroll = async (p) => !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+const launcher = (p) => p.evaluate(() => { const e = document.getElementById("more"), c = getComputedStyle(e), r = e.querySelector("#more-btn").getBoundingClientRect(); return { t: c.translate, o: c.opacity, right: Math.round(innerWidth - r.right) }; });
+
+const ITEMS = {};
+// F1: the launcher rests tucked under 700px.
+ITEMS[1] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `1-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await p.evaluate(() => scrollTo(0, 1400)); await wait(p, 700);
+    const rest = await launcher(p);
+    check(`${tag} at rest after reading stops ${JSON.stringify(rest)}`, w < 700 ? rest.t === "55%" && rest.o === "0.7" : rest.t === "none" && rest.right === 16);
+    await shot(p, `${tag}-rest`);
+    await p.evaluate(() => scrollTo(0, 1100)); await wait(p, 400);
+    const up = await launcher(p);
+    check(`${tag} out on scroll up ${JSON.stringify(up)}`, up.t === "none" && up.o === "1");
+    if (w < 700) await shot(p, `${tag}-scrolled-up`);
+    check(tag + " no sideways scroll", await noScroll(p));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+ITEMS[1].fixture = "research";
+
+(async () => {
+  const items = process.argv.slice(2).map(Number);
+  const { startServer } = await import(root + "/dist/server.js");
+  const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+  const fixtures = { why: "examples/why-doctopus.md", research: "examples/doctopus-research.md" };
+  for (const it of items) {
+    const fx = ITEMS[it].fixture || "research";
+    for (const [w, h] of VIEWS) for (const scheme of SCHEMES) {
+      const a = await serve(startServer, fixtures[fx], 4910, true);
+      const r = await serve(startServer, fixtures[fx], 4911, false);
+      console.log("item", it, w, scheme);
+      try { await ITEMS[it]({ browser, w, h, scheme, A: 4910, R: 4911, file: a.file, rfile: r.file, startServer }); }
+      catch (e) { check(`item ${it} ${w} ${scheme} threw ${String(e).slice(0, 300)}`, false); }
+      a.server.close(); r.server.close();
+    }
+  }
+  await browser.close();
+  console.log(bad ? `${bad} FAIL` : "all ok");
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
