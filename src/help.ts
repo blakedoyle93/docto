@@ -348,7 +348,7 @@ export const COMMANDS: CommandDoc[] = [
     usage: ["check <file.md> [--strict]"],
     flags: [["--strict", "Warnings fail too"]],
     examples: ["check holds.md", "check holds.md --strict"],
-    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings (a cited-code drift, cite-drifted, is a warning: with --strict it fails the check on purpose)"],
+    exit: ["0  the doc parses (warnings are printed)", "1  the doc has errors, or with --strict, warnings (a cited-code drift, cite-drifted, is a warning: with --strict it fails the check on purpose). Advisory warnings (action-no-ticket) never fail it"],
     notes: () => ["A record whose code citation drifted at the last cite-check warns cite-drifted; check --strict exits 1 on it, so drift can fail CI.", `An id used twice (two branches merged) is an error that names both lines and prints the ${CMD} rename-id command that fixes it.`, "Git conflict markers are an error with their line numbers: run git mergetool."],
   },
   {
@@ -425,6 +425,14 @@ export const COMMANDS: CommandDoc[] = [
     examples: ["refs holds.md --list", "refs holds.md --json"],
     exit: ["0  listed (stale rows do not fail it: check --strict does)", "1  the doc has errors"],
     notes: () => ["Rows are oldest check first, never-checked last. checked is refs-checked (captured for a figure still); a row is STALE exactly when check warns refs-stale or figure-stale on its record (the doc's refs-stale-days, default 14). A github: ref to an issue or PR gets a hint: ticket:github-issue carries a status. Today is the clock, or DOCTO_NOW. Nothing is fetched and the doc is not changed."],
+  },
+  {
+    name: "actions", group: "Check and read", summary: "list action and requirement records with the ticket each is filed as",
+    usage: ["actions <file.md> [--unfiled] [--json]"],
+    flags: [["--unfiled", "Only the ones still to do (an action not done, a requirement neither met nor dropped) with no ticket: ref"], ["--json", "One line of JSON on stdout: { unfiled, rows: [{ id, type, state, review, owner, due, priority, label, text, line, tickets: [{ provider, id, href, status }] }] }"]],
+    examples: ["actions holds.md --unfiled", "actions holds.md --unfiled --json"],
+    exit: ["0  listed (unfiled rows do not fail it)", "1  the doc has errors"],
+    notes: () => [`Rows are in doc order. To file one: create the issue with your own Linear, Jira or GitHub tool, then ${CMD} set <file.md> <id> refs="ticket:linear:ENG-9@https://linear.app/..." ticket-status=Todo. check warns action-no-ticket on each unfiled one, and never fails --strict on it. Nothing is fetched and the doc is not changed.`],
   },
   {
     name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",

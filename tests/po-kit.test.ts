@@ -81,10 +81,10 @@ describe("item 1: action", () => {
   });
   it("lint: no owner (unless done), overdue only when today is passed in, and only while open", () => {
     const d = (attrs: string) => ACT(`${attrs} status=pending`);
-    expect(rules(d("")).filter((x) => x.startsWith("action-"))).toEqual(["action-no-owner:x1"]);
-    expect(rules(d("state=done")).filter((x) => x.startsWith("action-"))).toEqual([]);
-    expect(rules(d("state=blocked")).filter((x) => x.startsWith("action-"))).toEqual(["action-no-owner:x1"]);
-    const od = (attrs: string, today?: string) => rules(d(`owner=Sam ${attrs}`), today).filter((x) => x.startsWith("action-"));
+    expect(rules(d("")).filter((x) => x.startsWith("action-") && !x.startsWith("action-no-ticket"))).toEqual(["action-no-owner:x1"]);
+    expect(rules(d("state=done")).filter((x) => x.startsWith("action-") && !x.startsWith("action-no-ticket"))).toEqual([]);
+    expect(rules(d("state=blocked")).filter((x) => x.startsWith("action-") && !x.startsWith("action-no-ticket"))).toEqual(["action-no-owner:x1"]);
+    const od = (attrs: string, today?: string) => rules(d(`owner=Sam ${attrs}`), today).filter((x) => x.startsWith("action-") && !x.startsWith("action-no-ticket"));
     expect(od("due=2026-12-01"), "no clock given: never overdue").toEqual([]);
     expect(od("due=2026-12-01", "2026-12-08")).toEqual(["action-overdue:x1"]);
     expect(od("due=2026-12-08", "2026-12-08"), "due today is not overdue").toEqual([]);

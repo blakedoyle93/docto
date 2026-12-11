@@ -13,12 +13,18 @@ import { drawDiagram } from "./diagram.js";
 import { ASK_KINDS } from "./ask-core.js";
 import { schemaFindings } from "./schema.js";
 import { isAgentReply, loadJobs, loadReviews, type ReviewSet } from "./reviews.js";
+import { filed, stillToDo } from "./actions.js";
 
 export interface LintWarning {
   line: number;
-  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue" | "figure-stale" | "doc-ref-drift" | "doc-ref-missing" | "figure-image-changed";
+  rule: "src-too-long" | "comment-orphaned-record" | "link-dead" | "link-refused" | "diagram-needs-mermaid" | "claim-no-evidence" | "ref-not-link" | "chart-no-source" | "flow-too-big" | "sequence-idle-participant" | "timeline-duplicate-date" | "schema-fk-unknown" | "schema-column-duplicate" | "schema-fk-removed" | "decision-no-date" | "decision-no-source" | "decision-superseded-twice" | "frontmatter-bad-value" | "attribute-bad-value" | "problem-more-than-one" | "impact-no-source" | "figure-no-alt" | "figure-file" | "orphan-asset" | "markdown-image-blocked" | "table-over-limit" | "proposal-stale" | "confidence-ignored" | "comment-orphaned-anchor" | "pending-in-finished-doc" | "confidence-unsupported" | "local-path-in-src" | "answer-no-cites" | "template-placeholder" | "notes-no-evidence" | "cite-bad-shape" | "cite-drifted" | "cite-unmapped-repo" | "local-path-in-repos" | "action-no-owner" | "action-overdue" | "action-no-ticket" | "assumption-no-evidence" | "requirement-no-priority" | "refs-stale" | "review-overdue" | "figure-stale" | "doc-ref-drift" | "doc-ref-missing" | "figure-image-changed";
   message: string;
+  /** A nudge, not a fault: printed like any warning, never fails check --strict (action-no-ticket). */
+  advisory?: true;
 }
+
+/** Warnings that fail check --strict: all but the advisory ones. */
+export const strictWarnings = <T extends { advisory?: true }>(ws: T[]): T[] => ws.filter((w) => !w.advisory);
 
 export interface InboxItem {
   kind: "job" | "comment" | "ask";
@@ -95,6 +101,8 @@ export function lintDoc(doc: Doc, /** Today as YYYY-MM-DD. Passed in by the comm
     // The PO kit. A done action needs no owner; an overdue one is open, with a due day before today.
     if (r.action && r.action.state !== "done" && !r.action.owner) out.push({ line: r.line, rule: "action-no-owner", message: `${r.id}: action has no owner, add owner="Name" so someone is on the hook` });
     if (r.action?.state === "open" && r.action.due && today !== undefined && r.action.due < today) out.push({ line: r.line, rule: "action-overdue", message: `${r.id}: action was due ${r.action.due} and is still open: do it, move the due day, or set state=done` });
+    // Still to do and in no tracker. Advisory: filing is the agent's job (docto actions --unfiled), so --strict never fails on it.
+    if ((r.action || r.requirement) && stillToDo(r) && !filed(r) && !isPlaceholder(r)) out.push({ line: r.line, rule: "action-no-ticket", advisory: true, message: `${r.id}: ${r.type} is in no tracker yet: ask the agent to file tickets (${CMD} actions --unfiled), it creates each issue and sets refs="ticket:..." here. Advisory: check --strict does not fail on it` });
     if (r.assumption?.state === "holds" && !supported.has(r.id) && !hasRefs(r)) out.push({ line: r.line, rule: "assumption-no-evidence", message: `${r.id}: assumption says it holds but no evidence points at it: add evidence with for=${r.id}, or set state=unchecked` });
     if (r.requirement && !r.requirement.priority) out.push({ line: r.line, rule: "requirement-no-priority", message: `${r.id}: requirement has no priority, add priority=must|should|could` });
     if (r.type === "decision" && r.decision?.state !== "proposed") {

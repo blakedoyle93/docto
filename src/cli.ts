@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { FIRST, MOCK_TEMPLATES, TEXT_TYPES, addChart, addConflict, addFigure, deleteRecord, renameId, addImpact, addOptions, addProblem, logDecision, addText, newDoc, type TextType, addDiagram, addFlow, addMock, addSequence, addTimeline, addSchema, addSection, addSummary, moveRecord, moveSection, renameSection, deleteSection, previewDiff, previewChange, previewLines, setAttr, setDoc, settableHelp, editableText, BODY_KEYS, CHART_KEYS, setChart, verifyDoc, type EditResult } from "./edit.js";
-import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally } from "./lint.js";
+import { lintDoc, orphanedAnchors, readInbox, reviewItemsFor, reviewTally, strictWarnings } from "./lint.js";
 import { EDGE_KINDS, buildGraph } from "./graph.js";
 import { badName, decisionModel, pinnedDay, staleSuperseded, today } from "./decisions.js";
 import { approver, pendingHint } from "./approval.js";
@@ -38,6 +38,7 @@ import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
 import { exportCmd } from "./export-md.js";
 import { announceCmd } from "./announce.js";
 import { refsCmd } from "./refs-list.js";
+import { actionsCmd } from "./actions.js";
 import { docFromDoc, leftWords } from "./new-from.js";
 import { readRegular } from "./out-file.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
@@ -221,8 +222,9 @@ function check(args: string[]): number {
     process.stdout.write(`Reviews: ${plural(reviews.unreadable.length, "review file", "review files")} could not be read and ${reviews.unreadable.length === 1 ? "was" : "were"} skipped:\n`);
     for (const u of reviews.unreadable) process.stdout.write(`  ${safe(u.name)} (${safe(u.reason)})\n`);
   }
-  if (warnings.length > 0) process.stdout.write(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}\n`);
-  return strict && warnings.length > 0 ? 1 : 0;
+  const advisory = warnings.length - strictWarnings(warnings).length;
+  if (warnings.length > 0) process.stdout.write(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}${advisory ? ` (${advisory} advisory, --strict does not fail on ${advisory === 1 ? "it" : "them"})` : ""}\n`);
+  return strict && strictWarnings(warnings).length > 0 ? 1 : 0;
 }
 
 const MARKDOWN_EXT = /\.(md|markdown|mdx)$/i;
@@ -1800,6 +1802,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = exportCmd(process.argv.slice(3));
 } else if (arg === "refs") {
   process.exitCode = refsCmd(process.argv.slice(3));
+} else if (arg === "actions") {
+  process.exitCode = actionsCmd(process.argv.slice(3));
 } else if (arg === "announce") {
   process.exitCode = announceCmd(process.argv.slice(3));
 } else if (arg === "listen") {
