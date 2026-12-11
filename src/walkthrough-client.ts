@@ -299,6 +299,8 @@ async function wkFinish(){
   if(wk.off){wk.off();wk.off=null;}
   clearInterval(wk.tick);clearTimeout(wk.cap);
   for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
+  // A select is timed from when the selection began, written 300 ms later: put the log back in time order (a stable sort, so start stays first).
+  wk.log.sort((a,b)=>a.t-b.t);
   wk.log.push({t:ms,kind:"stop"});
   wkPill("Saving your recording",false,0);
   // The recording and the conversation it continues (Record more), kept before anything awaited: a new recording may start while this one saves.
@@ -352,5 +354,7 @@ function walkWire(){
     },true);
   }
 }
+// The author script wires its own Menu row; a reader's page wires here (no row yet, so nothing until one is drawn).
+if(typeof document!=="undefined"&&!document.documentElement.hasAttribute("data-author"))walkWire();
 `;
 }

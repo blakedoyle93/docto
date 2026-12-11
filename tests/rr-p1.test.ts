@@ -112,3 +112,11 @@ describe("item 3: a reader's recording stops at 20 minutes, the author's at 60",
     expect(capOf(undefined, WT_READER_MAX_MS + 1).cap).toBe(WT_READER_MAX_MS);
   });
 });
+
+describe("the log goes out in time order", () => {
+  it("a backdated select is sorted in before the stop", () => {
+    const s = walkScript();
+    expect(s.indexOf("wk.log.sort((a,b)=>a.t-b.t);")).toBeGreaterThan(-1);
+    expect(s.indexOf("wk.log.sort((a,b)=>a.t-b.t);")).toBeLessThan(s.indexOf('wk.log.push({t:ms,kind:"stop"});'));
+  });
+});
