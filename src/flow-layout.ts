@@ -157,14 +157,16 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
   const gr = g.graph();
   const width = Math.ceil(gr.width ?? 0);
   // A label wider than its arrow's place would run off the side: it slides along to stay inside.
-  const clampX = (label: string, x: number) => { const half = Math.min(width / 2, (label.length * 6.5) / 2 + 4); return Math.max(half, Math.min(width - half, x)); };
+  // The phone drawing sets its arrow labels at 13.75px, not 12.5px: a character is that much wider there.
+  const LABEL_CH = tight ? 7.15 : 6.5;
+  const clampX = (label: string, x: number) => { const half = Math.min(width / 2, (label.length * LABEL_CH) / 2 + 4); return Math.max(half, Math.min(width - half, x)); };
   // A label at its arrow's midpoint can land on a box the arrow passes (a rank-skipping arrow over a diamond, mostly on the
   // phone, where labels get no room of their own). It slides along its own arrow to the nearest place clear of every box
   // and every other label; failing that, clear of the boxes only; failing that, it stays at the midpoint.
   const HALO = 3;
   type Box = { l: number; r: number; t: number; b: number };
   const labelBox = (label: string, x: number, y: number, under: boolean): Box => {
-    const half = (label.length * 6.5) / 2 + 4;
+    const half = (label.length * LABEL_CH) / 2 + 4;
     return { l: x - half - HALO, r: x + half + HALO, t: (under ? y + 3 : y - 18) - HALO, b: (under ? y + 18 : y - 3) + HALO };
   };
   const meets = (a: Box, b: Box) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
@@ -204,6 +206,57 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     }
     const best = pick ?? nodesOnly;
     if (best) { e.lx = r1(best.x); e.ly = r1(best.y); boxes.set(i, best.b); }
+  }
+  // Two labels never share a place (r7-draw 1): arrows that leave one box close together put their midpoints, and so their
+  // labels, side by side. Of the labels that meet another, the one with the shortest way to a free place slides there
+  // along its own arrow: clear of every box, every other label and every other arrow's line (failing that, of boxes and
+  // labels). One with no free place on its arrow is stacked: it steps a line up or down from its midpoint.
+  const LINE_H = 15 + HALO * 2;
+  /** Does a line of any arrow but `skip` run through the box? Sampled every 3 units. */
+  const onLine = (b: Box, skip: number) => pts.some((ps, j) => j !== skip && ps.slice(1).some((q, k) => {
+    const p = ps[k]!, n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 3));
+    for (let s = 0; s <= n; s++) {
+      const x = p.x + ((q.x - p.x) * s) / n, y = p.y + ((q.y - p.y) * s) / n;
+      if (x > b.l + HALO && x < b.r - HALO && y > b.t + HALO && y < b.b - HALO) return true;
+    }
+    return false;
+  }));
+  const othersOf = (i: number) => [...boxes].filter(([j]) => j !== i).map(([, b]) => b);
+  const clash = () => [...boxes.keys()].filter((i) => othersOf(i).some((o) => meets(boxes.get(i)!, o)));
+  type Spot = { x: number; y: number; b: Box; d: number };
+  /** The nearest free place on the label's own arrow; `lines` also asks that no other arrow runs through it. */
+  const slide = (i: number, lines: boolean): Spot | undefined => {
+    const e = edges[i]!, others = othersOf(i);
+    for (let d = 0.05; d <= 0.401; d += 0.05) {
+      for (const t of [0.5 + d, 0.5 - d]) {
+        const c = at(i, t), b = labelBox(e.label!, c.x, c.y, !!e.below);
+        if (!onBox(b) && !others.some((o) => meets(b, o)) && !(lines && onLine(b, i))) return { ...c, b, d };
+      }
+    }
+    return undefined;
+  };
+  for (const lines of [true, false]) {
+    for (let pass = 0; pass < edges.length * 2; pass++) {
+      const spots = clash().map((i) => ({ i, s: slide(i, lines) })).filter((x): x is { i: number; s: Spot } => !!x.s);
+      if (!spots.length) break;
+      const { i, s } = spots.reduce((a, b) => (b.s.d < a.s.d ? b : a));
+      edges[i]!.lx = r1(s.x); edges[i]!.ly = r1(s.y); boxes.set(i, s.b);
+    }
+  }
+  for (const i of clash()) {
+    const e = edges[i]!, others = othersOf(i);
+    if (!others.some((o) => meets(boxes.get(i)!, o))) continue;
+    let spot: Spot | undefined, offBoxes: Spot | undefined;
+    for (let k = 1; k <= 4 && !offBoxes; k++) {
+      for (const dy of [k * LINE_H, -k * LINE_H]) {
+        const b = labelBox(e.label!, e.lx, e.ly + dy, !!e.below);
+        if (others.some((o) => meets(b, o))) continue;
+        spot ??= { x: e.lx, y: e.ly + dy, b, d: k };
+        if (!onBox(b)) { offBoxes = { x: e.lx, y: e.ly + dy, b, d: k }; break; }
+      }
+    }
+    const best = offBoxes ?? spot;
+    if (best) { e.ly = r1(best.y); boxes.set(i, best.b); }
   }
   if (crop) {
     // Dagre leaves room for the bends of the arrows it routed; the arrows drawn here run straight from box to box, so
