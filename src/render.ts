@@ -549,10 +549,10 @@ export function foldRowLabel(n: number, pending: number, kinds: readonly RecordT
 }
 
 /** A run of folded records behind one closed row. */
-function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
+function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string, plain = false): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
   const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
-  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${escapeHtml(foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type), item.shown[0] ? title(item.shown[0].r) : undefined))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${escapeHtml(foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type), item.shown[0] && !plain ? title(item.shown[0].r) : undefined))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
@@ -593,9 +593,13 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
     let drawn = "";
     let run: DocRecord[] = [];
     const flush = () => { if (run.length) drawn += tileRows(run, render); run = []; };
+    let prev: DocRecord | undefined;
     for (const it of plan.items) {
-      if (it.kind === "rec") run.push(it.shown.r);
-      else { flush(); drawn += foldHtml(it, render); }
+      if (it.kind === "rec") { run.push(it.shown.r); prev = it.shown.r; continue; }
+      // A fold right under a chart that holds only that chart's source keeps the plain row: the chart's caption already
+      // says the source's opening words, 300px up (R6-2, P25).
+      const src = prev?.type === "chart" && it.shown.length === 1 && prev.chart?.source === it.shown[0]!.r.id;
+      flush(); drawn += foldHtml(it, render, src); prev = undefined;
     }
     flush();
     // Says what it means and goes to the (first) conflict record, which says how far the disagreement is settled.
@@ -769,9 +773,11 @@ body{counter-reset:sec}
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
-/* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text measure (58ch of the 17px body, said in this row's 14px). */
-.fold>summary{max-width:calc(var(--measure) * 17 / 14)}
-.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text column. The column is 58ch of the body's 17px at
+   weight 400 (main resolves --comp there), so the row itself is set that way for its max-width to be the same 58ch, and only the words take the
+   row's 14px 500 (R6-2: 17/14 of 58ch at 14px 500 ran about 22px past the prose; Newsreader's ch grows with weight and optical size). */
+.fold>summary{max-width:var(--measure);font-size:var(--t3);font-weight:400}
+.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--t2);font-weight:500}
 /* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}

@@ -133,3 +133,27 @@ describe.skipIf(!canRun)("R6-9: at 390 the tucked launcher stays clear of the te
     } finally { await ctx.close(); }
   }, 30000);
 });
+
+describe("R6-2: one-record fold row stays inside the measure; under its chart it does not repeat the chart's source (P1, P2, P25)", () => {
+  it("the row is clamped in the body's 17px 400, where the text column's 58ch resolves (not 17/14 of 58ch at 14px 500)", () => {
+    const s = css(renderDoc(example("doctopus-research")));
+    expect(s).toMatch(/\.fold>summary\{max-width:var\(--measure\);font-size:var\(--t3\);font-weight:400\}/);
+    expect(s).toMatch(/\.fold-l\{[^}]*font-size:var\(--t2\)/);
+  });
+  it("a fold right under a chart, holding only that chart's source, keeps the plain row", () => {
+    const d = example("doctopus-research");
+    const doc = parseHtml(renderDoc(d));
+    let checked = 0;
+    for (const chart of d.records.filter((r) => r.type === "chart" && r.chart?.source)) {
+      const fig = doc.querySelector(`#rec-${chart.id}`);
+      let next = fig?.nextElementSibling;
+      while (next && next.tagName !== "DETAILS" && !next.classList.contains("rec")) next = next.nextElementSibling;
+      if (!next || !next.classList.contains("fold")) continue;
+      const inside = next.querySelectorAll(".fold-body > .rec");
+      if (inside.length !== 1 || inside[0]!.getAttribute("id") !== `rec-${chart.chart!.source}`) continue;
+      checked++;
+      expect(flat(next.querySelector(".fold-l"))).toMatch(/^Details · 1 more/);
+    }
+    expect(checked, "the Costs chart and its source fold").toBeGreaterThan(0);
+  });
+});
