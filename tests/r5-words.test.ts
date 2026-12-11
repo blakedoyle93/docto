@@ -77,3 +77,31 @@ describe("R5-6: record type labels (Term, Risk, Proposed) drop the bullet (P3, P
     });
   }
 });
+
+describe("R5-7: trail state words sit under the title; one replacement said once (P2, P25)", () => {
+  const trail = () => parseHtml(renderDoc(example("doctopus-research"))).querySelector("#trail")!;
+  const rows = () => trail().querySelectorAll("li.tr[data-decision]");
+  it("no state word above a title: a proposed row says Proposed in its meta line, under the title", () => {
+    const t = trail();
+    expect(t.querySelectorAll(".tr-k")).toHaveLength(0);
+    const prop = rows().find((r) => r.getAttribute("data-state") === "proposed")!;
+    const b = prop.querySelector(".tr-b")!;
+    const kids = b.kids.filter((k): k is El => typeof (k as El).tagName === "string");
+    expect(kids[0]!.getAttribute("class")).toContain("tr-t");
+    expect(flat(prop.querySelector(".tr-meta"))).toContain("Proposed");
+  });
+  it("the superseded row is the one-liner: struck title, 'Superseded 6 Dec', arrow link; no second Superseded", () => {
+    const sup = rows().find((r) => r.getAttribute("data-state") === "superseded")!;
+    const line = sup.querySelector(".tr-t")!;
+    expect(line.querySelector("s")).not.toBeNull();
+    expect(flat(line.querySelector(".sup-w"))).toBe("Superseded 6 Dec");
+    expect(line.querySelector(".sup-to a")).not.toBeNull();
+    expect(flat(sup).match(/Superseded/g)).toHaveLength(1);
+  });
+  it("the replacing row drops 'Replaces ...' on the trail", () => {
+    const rep = rows().find((r) => r.getAttribute("data-replaces") !== null)!;
+    expect(rep).toBeTruthy();
+    expect(rep.querySelector(".tr-was")).toBeNull();
+    expect(flat(rep)).not.toMatch(/Replaces/);
+  });
+});

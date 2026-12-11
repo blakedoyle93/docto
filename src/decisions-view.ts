@@ -92,6 +92,10 @@ function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
   return `<${tag} class="tr-t">${title}${to}</${tag}>`;
 }
 
+/** A superseded trail row is the section's one-liner (R5-7): the struck title (the link to the record), "Superseded 6 Dec" and an arrow to the replacement's row. */
+const trailSupLine = (m: DecisionModel, t: TrailItem) =>
+  `<p class="tr-t tr-sup"><a class="tr-t-a${t.r.label ? "" : " tr-auto"}" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}"><s>${esc(decisionTitle(t.r))}</s></a>${supersededLineHtml(m, t.r)}</p>`;
+
 /** "Replaces X" once the decision has taken effect; until then (a proposal, or one still pending review) it only would. */
 const replacesLine = (t: TrailItem, prefix: "trail" | "why") =>
   t.replaces ? `<p class="tr-was${t.replacing ? "" : " tr-would"}">${t.replacing ? "Replaces" : t.r.status !== "approved" && t.state !== "proposed" && t.state !== "rejected" ? "Would replace, once approved:" : "Would replace"} ${decLink(t.replaces, esc(decisionTitle(t.replaces)), prefix)}</p>` : "";
@@ -145,10 +149,12 @@ export function trailHtml(doc: Doc, m: DecisionModel, author = false): string {
     // One line per row: the title (the link to the record), then who, where, and a state word only where it differs from decided.
     const chg = changes.has(t.r.id);
     const src = kindAll && !t.r.decision?.url ? "" : sourceChip(t.r);
-    const meta = `${byAll ? "" : who(t)}${src}${t.state === "superseded" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
+    // R5-7 (P2, P25): every state word sits under the title, in this meta line ("Proposed", "Rejected"); a superseded row says
+    // its state once, on its one line (trailSupLine), and a replacing row leaves "Replaces ..." to its record and to that line.
+    const meta = `${byAll ? "" : who(t)}${src}${t.state === "proposed" || t.state === "rejected" ? stateChip(t.state) : ""}${pendingChip(t, author)}${chg ? `<span class="tr-chg">Changes this doc</span>` : ""}`;
     rows.push(
       `<li class="tr${m.baseline && !m.after(date) ? " tr-before" : " tr-since"}" id="trail:${esc(t.r.id)}" data-decision="${esc(t.r.id)}" data-state="${t.state}"${t.replaces ? " data-replaces" : ""}${chg ? " data-changes" : ""}>` +
-        `${cell(date)}<div class="tr-b">${t.state === "proposed" ? kindChip(t.state) : ""}${titleLine(t, "trail")}${replacesLine(t, "trail")}` +
+        `${cell(date)}<div class="tr-b">${t.state === "superseded" ? trailSupLine(m, t) : titleLine(t, "trail")}${t.replacing ? "" : replacesLine(t, "trail")}` +
         `${meta ? `<p class="tr-meta">${meta}</p>` : ""}</div></li>`,
     );
   }
@@ -358,6 +364,13 @@ main.has-trail{padding-bottom:40px}
 .tr-b>.tr-meta>*{position:relative}
 .tr-base .tr-b>.tr-meta{margin-top:-9px}
 .tr-b>.tr-meta>*+*::before{content:"\\00b7" / "";position:absolute;left:-12px;color:var(--graphite)}
+/* R5-7: a superseded row is one line, as in its section: struck title (cut first), "Superseded 6 Dec", arrow and replacement (cut with an ellipsis). Two lines on a phone. */
+.tr-t.tr-sup{flex-wrap:nowrap;gap:2px 10px}
+.tr-sup>.tr-t-a{flex:0 0 auto;min-width:0;max-width:45%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tr-sup>.sup-w,.tr-sup>.sup-to{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
+/* The rail's hollow dot already marks a proposal: its meta word has no second dot (R4-8, R5-6). */
+.tr .tr-meta .dstate-proposed::before{content:none}
+@media (max-width:699px){.tr-t.tr-sup{flex-wrap:wrap}.tr-sup>.tr-t-a{max-width:100%}.tr-sup>.sup-to{flex:1 0 100%}.tr-sup>.sup-to>a{display:inline-block;padding:4px 0;min-height:44px;box-sizing:border-box}}
 .tr-to{display:inline-flex;align-items:baseline;gap:8px;min-width:0;font:500 var(--t2)/1.4 var(--sans)}
 .tr-arr{flex:none;color:var(--ink);font:700 var(--t3)/1 var(--sans)}
 .tr-was{margin:0 0 2px;color:var(--ink);font:600 var(--t2)/1.4 var(--sans)}
