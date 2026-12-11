@@ -135,8 +135,8 @@ describe("impact: view", () => {
       expect(h).toContain('<span class="tile-of">of 412</span>');
       expect(h).toContain('<span class="tile-u">organisers</span>');
       expect(h).toContain('<span class="tile-s">Q-12 orders export, 2 Dec</span>');
-      expect(h).toContain('<span class="ring" role="img" aria-label="Confidence 4 of 5">');
-      expect(h).toContain('stroke-dasharray="80 100"');
+      // R3-E: the ring follows the claim rule, so a 4 of 5 that nothing disputes draws no ring.
+      expect(h).not.toContain('class="ring"');
     }
   });
 
