@@ -18,10 +18,8 @@ function shapeEl(n: PlacedNode): string {
 
 /** In a narrow frame (a phone) a flow is never drawn smaller than this: below it the smallest label (12.5px) is under 11px, so the reader moves the drawing instead. A wide frame still fits the whole drawing, down to 0.6. */
 export const FLOW_MIN_SCALE = 0.88;
-/** A flow record in a wide frame is never drawn smaller than this: its smallest label (12.5px) stays at 12px. A drawing too wide for the frame at this scale keeps it and the frame scrolls sideways. */
-export const FLOW_READ_SCALE = 0.96;
-/** A flow record on a screen wider than a phone opens fitted: its whole width in the frame, drawn as small as this (its smallest label, 12.5px, at 9px). Wider than that, it keeps this scale and the frame scrolls. The scale button switches to the readable size above (Actual size) and back (Fit). */
-export const FLOW_FIT_SCALE = 0.72;
+/** A flow record in a wide frame is drawn at its natural size (13px box labels): never fitted smaller (2026-12-11, R3-E; the 0.72 fit is gone). A drawing too wide for the frame keeps it, the frame scrolls sideways from the first box and the edge fade marks the cut (FLOW_CUE). */
+export const FLOW_READ_SCALE = 1;
 /** The width a drawing has inside a record on a 390px phone. A flow record that cannot fit it at FLOW_MIN_SCALE also carries a top-to-bottom drawing for a phone. */
 export const FLOW_PHONE_W = 348;
 /** The phone drawing sets its labels larger, so it may be drawn smaller and stay at 11px: 13.75 x 0.8. */
@@ -487,17 +485,14 @@ function wireFlows(root){
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
       // A flow record's frame is as tall as its drawing at a readable size (to 720px, 640px in a narrow frame).
       const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=trace?(narrow?640:720):Math.max(+fl.dataset.maxh||380,narrow?640:0);
-      // A flow record's readable size: its labels at 11px in a narrow frame, 12px in a wide one.
+      // A flow record's readable size: its labels at 11px in a narrow frame, its natural size in a wide one.
       const READ=trace?(narrow?${FLOW_MIN_SCALE}:${FLOW_READ_SCALE}):0;
-      // On a screen wider than a phone, a flow record too wide for its frame at that size opens fitted: the whole width
-      // in the frame, down to ${FLOW_FIT_SCALE}. The scale button switches to the readable size (Actual size) and back (Fit). A phone keeps the readable size.
-      const FIT=trace&&!+fl.dataset.min&&!(typeof matchMedia==="function"&&matchMedia("(max-width:599px)").matches)&&W*READ>frame+1?Math.max(${FLOW_FIT_SCALE},frame/W):0;
-      let fit=!!FIT,MIN=0,sw=0,cw=frame,g=null,boxH=0,ar=0,strip=false;
+      let MIN=0,sw=0,cw=frame,g=null,boxH=0,ar=0,strip=false;
       // Size the frame for the current scale. A flow record that cannot show its whole width at it is not cropped: the
       // drawing keeps that size, the frame scrolls sideways, and it opens at its left edge (or on the first box, with no
       // box cut on the left). A mock's trace panel is held to its frame the same way, in a narrow frame only.
       const layout=()=>{
-        MIN=+fl.dataset.min||(trace?(fit?FIT:READ):flowFloor(W,frame,narrow));
+        MIN=+fl.dataset.min||(trace?READ:flowFloor(W,frame,narrow));
         sw=trace?flowScrollW(W,frame,MIN,true):(!!fl.dataset.fill||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0;cw=sw||frame;
         svg.style.width=sw?sw+"px":"";fl.classList.toggle("fl-scroll",!!sw);
         g=fitBox(W,H,cw,MAXH,MIN);boxH=g.boxH;ar=boxH/cw;strip=!!sw&&trace;
@@ -516,8 +511,6 @@ function wireFlows(root){
       // touch-action is back (pan-y on a phone), so the page scrolls under a finger.
       const zoomed=()=>vb.w<g.vw*0.99;
       const scaleBtn=fl.querySelector('[data-z="reset"]');
-      // At the start scale a fitted flow's button names the other view; zoomed in or out it shows the percent and puts the start view back.
-      const atStart=()=>Math.abs(vb.w-g.vw)<g.vw*0.01;
       // The edge cue: more to see at the left or the right, whether the frame scrolls (a strip) or the view is panned or zoomed in.
       let lastCh="";
       const cue=()=>{
@@ -531,8 +524,8 @@ function wireFlows(root){
         svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);const t=zoomed()?"none":"";if((svg.style.touchAction||"")!==t)svg.style.touchAction=t;
         cue();
         if(scaleBtn){
-          const two=FIT&&atStart(),pc=two?(fit?"Actual size":"Fit"):Math.round(g.vw/vb.w*100)+"%";
-          if(scaleBtn.textContent!==pc){scaleBtn.textContent=pc;scaleBtn.setAttribute("aria-label",two?(fit?"Show at actual size":"Fit the whole drawing"):"Reset zoom, now "+pc);}
+          const pc=Math.round(g.vw/vb.w*100)+"%";
+          if(scaleBtn.textContent!==pc){scaleBtn.textContent=pc;scaleBtn.setAttribute("aria-label","Reset zoom, now "+pc);}
         }
       };
       // The view that zooming by k about a point of the screen (the buttons give none: the middle of the view) leads to. What is under the point stays under it.
@@ -598,9 +591,7 @@ function wireFlows(root){
       svg.addEventListener("focusin",e=>{const t=e.target.closest?e.target.closest(".fl-node,.fl-edge,.fl-gtoggle,.sq-part,.sq-msg"):null;if(t)fl.__reveal(t);});
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         // 1.5x a press, from where the last press is heading when it is still on its way.
-        // The scale button of a fitted flow at its start scale switches between Fit and Actual size, at once.
-        if(z.dataset.z==="reset"&&FIT&&atStart()){stopTween();fit=!fit;layout();vb=start();apply();place();}
-        else if(z.dataset.z==="reset")ease(start());else ease(zoomTo(z.dataset.z==="in"?1/1.5:1.5,undefined,undefined,goal||vb));});
+        if(z.dataset.z==="reset")ease(start());else ease(zoomTo(z.dataset.z==="in"?1/1.5:1.5,undefined,undefined,goal||vb));});
       // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point
       // between them, and that point carries the drawing with it when the fingers travel.
       let drag=null,pinch=0,mid=null;const pts=new Map();

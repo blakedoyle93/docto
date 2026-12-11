@@ -76,3 +76,16 @@ describe("2. under 700px a flow record shows its top-to-bottom drawing", () => {
     expect(root.querySelector(".flowrec > .fl")!.className).not.toContain("fl-phone");
   });
 });
+
+import * as flowView from "../src/flow-view.js";
+
+describe("3. a flow record is never fitted below its natural size", () => {
+  it("no fit scale: a wide frame draws a flow record at 1 (13px labels) and scrolls, starting at the first box", () => {
+    expect("FLOW_FIT_SCALE" in flowView).toBe(false);
+    expect(flowView.FLOW_READ_SCALE).toBe(1);
+    expect(FLOW_SCRIPT).not.toMatch(/Actual size|"Fit"/);
+    expect(FLOW_CSS).toMatch(/\.fl-node text\{fill:var\(--ink\);font:600 13px/);
+    // 1000 units in an 880px frame at scale 1: the frame scrolls 1000px wide.
+    expect(flowView.flowScrollW(1000, 880, flowView.FLOW_READ_SCALE, true)).toBe(1000);
+  });
+});
