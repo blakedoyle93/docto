@@ -118,6 +118,36 @@ ITEMS[4] = async ({ browser, w, h, scheme, A, R, fx }) => {
   }
 };
 
+// The library items build a scratch library folder once (copies of the example docs) and open it from disk.
+let libUrl = "";
+function libraryBuilt() {
+  if (libUrl) return libUrl;
+  const { execFileSync } = require("child_process");
+  const dir = mkdtempSync(join(tmpdir(), "docto-r4d-lib-")), outDir = join(dir, "out");
+  mkdirSync(join(dir, "docs"));
+  for (const f of ["doctopus-research.md", "why-doctopus.md", "decision-trail.md", "problem-doc.md", "schema-refunds.md"]) copyFileSync(root + "/examples/" + f, join(dir, "docs", f));
+  execFileSync("node", [root + "/dist/cli.js", "library", join(dir, "docs"), "-o", outDir], { stdio: "pipe" });
+  return (libUrl = "file://" + join(outDir, "index.html"));
+}
+// R4-10: stage is a dot and a word; chips only for decision state (solid made, dashed proposed); review counts are words.
+ITEMS[5] = async ({ browser, w, h, scheme }) => {
+  const tag = `5-${w}-${scheme}-library`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, libraryBuilt());
+  const r = await p.evaluate(() => {
+    const c = (e) => getComputedStyle(e);
+    const stg = [...document.querySelectorAll(".card .stg")].map((e) => c(e).borderTopStyle + "/" + c(e).backgroundColor);
+    const made = [...document.querySelectorAll(".card .ds-made")].map((e) => c(e).backgroundColor);
+    return { stg: stg.length, boxed: stg.filter((x) => !x.startsWith("none/rgba(0, 0, 0, 0)")).length, oldChips: document.querySelectorAll(".card .st:not(.st-err)").length, made, trvBoxed: [...document.querySelectorAll(".trv,.pend")].filter((e) => c(e).borderTopStyle !== "none").length };
+  });
+  check(`${tag} ${JSON.stringify(r)}`, r.stg > 0 && r.boxed === 0 && r.oldChips === 0 && r.trvBoxed === 0 && r.made.every((b) => b !== "rgba(0, 0, 0, 0)"));
+  await shot(p, `${tag}-top`);
+  if (w < 700) await p.screenshot({ path: out + tag + "-full.png", fullPage: true });
+  check(tag + " no sideways scroll", await noScroll(p));
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+ITEMS[5].fixture = "library";
+
 (async () => {
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

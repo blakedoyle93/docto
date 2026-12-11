@@ -71,8 +71,8 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   // Created only in the Updated tooltip: on most cards it is the same day (review-J J6).
   const upTip = `${updatedFromText(e)}${e.created ? `. Created ${day(e.created)}` : ""}`;
   if (e.updated) meta.push(`<span class="card-up" title="${esc(upTip)}">Updated ${esc(day(e.updated))}</span>`);
-  if (e.shared) meta.push(esc(`Shared ${day(e.shared)}`));
-  if (e.verified) meta.push(esc(`Review by ${day(e.verified.until)}`));
+  if (e.shared) meta.push(`<span>${esc(`Shared ${day(e.shared)}`)}</span>`);
+  if (e.verified) meta.push(`<span>${esc(`Review by ${day(e.verified.until)}`)}</span>`);
   // Records and the count to review on one line; the to-review count is neutral, amber is kept for what Needs attention
   // counts (the reasons block under the title, which also says any open conflict, so no conflict pill here).
   const flags = e.pending ? `<span class="trv">${n(e.pending)} to review</span>` : "";
@@ -80,7 +80,7 @@ function cardHtml(e: LibEntry, i: number, tagAt: ReadonlyMap<string, number> = n
   return `<li class="card" data-i="${i}" data-status="${status}" data-so="${e.status ? DOC_STATUSES.indexOf(e.status) : DOC_STATUSES.length}" data-attn="${e.attention.length ? 1 : 0}" data-ar="${attnRank(e)}" data-tg="${e.tags.map((t) => tagAt.get(t)).filter((x) => x !== undefined).join(" ")}" data-title="${sortTitle}" data-updated="${esc(e.updated ?? "")}"${l ? ` data-ld="r=${esc(encodeURIComponent(l.id))}"` : ""}>` +
     `<a class="card-t" href="${e.slug}.html">${esc(shownTitle(e.title))}</a>` +
     (e.attention.length ? `<ul class="card-a">${e.attention.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ul>` : "") +
-    `<p class="card-m">${e.status ? `<span class="st st-${status}">${cap(e.status)}</span>` : ""}<span class="card-dt">${meta.join(" · ")}</span></p>` +
+    `<p class="card-m">${e.status ? `<span class="stg stg-${status}"><i aria-hidden="true"></i>${cap(e.status)}</span>` : ""}<span class="card-dt">${meta.join(" · ")}</span></p>` +
     `<p class="card-n"><span>${plural(e.records, "record")}</span>${flags}</p>` +
     (l ? `<p class="card-d">${decisionChip(l)} <span class="card-dd">${l.date ? `${esc(day(l.date))} · ` : ""}<bdi>${esc(l.title)}</bdi></span></p>` : "") +
     (e.owner || e.tags.length ? `<p class="card-o">${e.owner ? `<span class="own"><span class="k">Owner</span> <bdi>${esc(e.owner)}</bdi></span>` : ""}${e.tags.map((t) => (tagAt.has(t) ? `<button type="button" class="tag" data-tag="${tagAt.get(t)}" aria-pressed="false" title="Show docs tagged ${esc(t)}">${esc(t)}</button>` : `<span class="tag">${esc(t)}</span>`)).join("")}</p>` : "") +
@@ -164,20 +164,22 @@ a.card-t::after{content:"";position:absolute;inset:0;border-radius:var(--r)}
 .card-d{color:var(--ink);align-items:baseline}
 .card-dd{flex:1 1 12rem;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .st,.ds{display:inline-block;padding:3px 8px 2px;border-radius:var(--r);font:600 14px/1.2 var(--sans);white-space:nowrap;border:1.5px solid var(--ink);color:var(--ink)}
-.st-researching{border-color:var(--k-claim)}
-.st-decided{background:var(--k-decision);border-color:var(--k-decision);color:var(--paper)}
-.st-built{background:var(--k-claim);border-color:var(--k-claim);color:var(--paper)}
-.st-shipped{background:var(--k-evidence);border-color:var(--k-evidence);color:var(--paper)}
-.st-archived{border-style:dashed;border-color:var(--graphite);color:var(--graphite)}
 .st-err{background:var(--red);border-color:var(--red);color:var(--paper)}
+/* The doc's stage is said as the doc header says it (R4-10, P3, P9): a dot and the word, no box. Chips are kept for decision state alone: solid made,
+   dashed proposed, in both themes. */
+.stg{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:600;white-space:nowrap}
+.stg i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c,var(--graphite))}
+.stg-decided{--c:var(--accent)}
+.stg-archived{color:var(--graphite)}.stg-archived i{background:transparent;border:1.5px solid var(--graphite)}
+/* The stage leads the Updated line and the line wraps as text, so the word never sits alone on a line of its own. */
+.card-m{display:block}.card-dt>span{white-space:nowrap}.card-m>.stg{margin-right:2px}.card-m>.stg+.card-dt::before{content:"\\00b7" / "";margin:0 8px 0 6px}
 .ds-made{background:var(--ink);color:var(--paper)}
-[data-theme="dark"] :is(.st-decided,.st-built,.st-shipped,.ds-made){background:transparent;color:var(--ink)}
-@media (prefers-color-scheme:dark){:root:not([data-theme]) :is(.st-decided,.st-built,.st-shipped,.ds-made){background:transparent;color:var(--ink)}}
 .ds-proposed{border-style:dashed}
 .ds-superseded{border-color:var(--graphite);color:var(--graphite);text-decoration:line-through}
 .ds-rejected{border-color:var(--red);color:var(--red)}
-.trv{display:inline-block;padding:3px 8px 2px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.2 var(--sans);color:var(--graphite)}
-.pend{display:inline-block;padding:3px 8px 2px;border:1.5px dashed var(--graphite);border-radius:var(--r);font:600 14px/1.2 var(--sans);color:var(--ink)}
+/* What is left to review is a word on its line, not a chip (R4-10: a dashed "To review" read as a proposed decision). */
+.trv{color:var(--graphite)}.card-n>.trv::before{content:"\\00b7" / "";margin:0 6px 0 -4px}
+.pend{font:600 14px/1.2 var(--sans);color:var(--graphite)}
 .tag{display:inline-block;max-width:100%;padding:3px 10px;border:1px solid var(--hair);border-radius:var(--round);font:500 var(--t1)/1.4 var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.tag{background:transparent;cursor:pointer;line-height:1.4}
 button.tag:hover{border-color:var(--ink)}

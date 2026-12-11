@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
+import { renderLibrary } from "../src/library-view.js";
+import { library } from "./library-harness.js";
 
 const SRC = readFileSync(join(__dirname, "..", "examples", "doctopus-research.md"), "utf8");
 const render = (src: string, author?: boolean) => renderDoc(parseDoc(src, "d.md").doc, author ? { token: "t", base: "http://127.0.0.1:1" } : undefined, author ? {} : { standalone: true });
@@ -127,5 +129,32 @@ describe.skipIf(!canRun)("r4-drawn in Chrome", () => {
     try {
       expect(await wide.page.evaluate(() => getComputedStyle(document.querySelector("#rec-ch-cost .chp-x>span")!).webkitLineClamp)).toBe("2");
     } finally { await wide.ctx.close(); }
+  });
+
+  it("R4-10: a library card says the doc's stage as a dot and a word (as the doc header does), not a chip; chips are kept for decision state, solid made and dashed proposed, in both themes", async () => {
+    const html = renderLibrary(library());
+    expect(html).not.toMatch(/class="st st-(researching|decided|built|shipped|archived)"/);
+    expect(html).toContain('<span class="stg stg-decided"><i aria-hidden="true"></i>Decided</span>');
+    expect(html).toContain('<span class="ds ds-made">Made</span>');
+    expect(html).toContain('<span class="ds ds-proposed">Proposed</span>');
+    for (const scheme of ["light", "dark"] as const) {
+      const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+      const page = await ctx.newPage();
+      try {
+        const f = join(dir, `lib-${n++}.html`); writeFileSync(f, html);
+        await page.goto("file://" + f); await page.waitForTimeout(200);
+        const st = await page.evaluate(() => {
+          const c = (sel: string) => getComputedStyle(document.querySelector(sel)!);
+          const dot = getComputedStyle(document.querySelector(".stg-decided i")!);
+          return { stgBorder: c(".stg-decided").borderTopStyle, stgBg: c(".stg-decided").backgroundColor, dot: dot.width + " " + dot.borderRadius, made: c(".ds-made").backgroundColor, madeB: c(".ds-made").borderTopStyle, prop: c(".ds-proposed").borderTopStyle, pend: c(".pend").borderTopStyle, trv: c(".trv").borderTopStyle };
+        });
+        expect(st.stgBorder, scheme).toBe("none");
+        expect(st.stgBg, scheme).toBe("rgba(0, 0, 0, 0)");
+        expect(st.dot, scheme).toBe("8px 50%");
+        expect(st.made, `${scheme}: made is solid`).not.toBe("rgba(0, 0, 0, 0)");
+        expect(st.prop, scheme).toBe("dashed");
+        expect([st.pend, st.trv], `${scheme}: review counts are words, not chips`).toEqual(["none", "none"]);
+      } finally { await ctx.close(); }
+    }
   });
 });
