@@ -1,7 +1,7 @@
 // Render check for lane r2-chrome (review-IK.md). Run: npm run build && node scripts/render-check-r2-chrome.cjs <item> [item...]
 // Each item walks 390 and 1440, light and dark, on scratch copies served by startServer (author 4910, reader 4911).
 const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
-const { copyFileSync, mkdtempSync, mkdirSync } = require("fs");
+const { copyFileSync, mkdtempSync, mkdirSync, cpSync } = require("fs");
 const { tmpdir } = require("os"); const { join } = require("path");
 const root = process.cwd();
 const out = root + "/docs/render-check/r2-chrome/";
@@ -16,6 +16,10 @@ async function serve(startServer, example, port, author) {
   const dir = mkdtempSync(join(tmpdir(), "docto-r2c-"));
   const file = join(dir, example.split("/").pop());
   copyFileSync(root + "/" + example, file);
+  if (example.endsWith("problem-doc.md")) {
+    cpSync(root + "/examples/assets", join(dir, "assets"), { recursive: true });
+    cpSync(root + "/examples/fixtures/problem-doc-reviews", join(dir, "reviews"), { recursive: true });
+  }
   return { server: await startServer({ file, port, author }), file };
 }
 async function page(browser, w, h, scheme, port, hash = "", o = {}) {
@@ -165,11 +169,29 @@ ITEMS[6] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// F7: the reader bar has no boxed comment count; margin line, Menu row and rail badge stay.
+ITEMS[7] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `7-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await wait(p, 800);
+    const st = await p.evaluate(() => { const c = document.getElementById("cm-chip"), a = document.getElementById("asks-btn"); return { chip: !!c && c.getClientRects().length > 0, chipText: c ? c.textContent : null, row: a ? a.textContent : null, badge: document.querySelectorAll("#outline-list .sec-n").length }; });
+    if (who === "reader") check(`${tag} no bar count; Menu row and rail badge stay ${JSON.stringify(st)}`, !st.chip && /comment/.test(st.row || "") && (w < 1100 || st.badge > 0));
+    else check(`${tag} author bar keeps its count ${JSON.stringify(st)}`, st.chip);
+    await shot(p, `${tag}-bar`);
+    await p.click("#more-btn"); await wait(p, 200);
+    await shot(p, `${tag}-menu`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+ITEMS[7].fixture = "problem";
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
-  const fixtures = { why: "examples/why-doctopus.md", research: "examples/doctopus-research.md" };
+  const fixtures = { why: "examples/why-doctopus.md", research: "examples/doctopus-research.md", problem: "examples/problem-doc.md" };
   for (const it of items) {
     const fx = ITEMS[it].fixture || "research";
     for (const [w, h] of VIEWS) for (const scheme of SCHEMES) {

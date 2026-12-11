@@ -158,6 +158,15 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       expect(await ph.page.isVisible("#jump-b"), "390: Jump to stays").toBe(true);
     } finally { await ph.ctx.close(); }
   }, 60000);
+  it("F7: the reader page has no boxed comment count in the bar (the Menu row opens the same list); the author's stays", async () => {
+    for (const [html, want] of [[READER, "none"], [AUTHOR, "inline-flex|flex|inline-block|block"]] as const) {
+      const { ctx, page } = await open(html, 1440);
+      try {
+        const d = await page.evaluate(() => { const c = document.getElementById("cm-chip")!; c.hidden = false; c.removeAttribute("data-zero"); return getComputedStyle(c).display; });
+        expect(d).toMatch(new RegExp("^(" + want + ")$"));
+      } finally { await ctx.close(); }
+    }
+  }, 60000);
 });
 
 export { AUTHOR };

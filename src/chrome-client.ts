@@ -208,6 +208,10 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-share-fb{display:grid;gap:4px;padding:0 14px 8px 0}
 .hm-share-fb label{font-size:var(--t1);color:var(--graphite)}
 .hm-share-fb input{min-height:44px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1 var(--sans)}
+/* The reader page says its comment count beside the record (the margin line), in the rail badge and in the Menu's Comments row, which opens the same
+   list as the bar's boxed count (ask-client.ts asksBtn and cmChip both call asksOpen). So the bar's box goes on the reader page (F7, P25, P26). The
+   author's bar keeps it: there it is the work left ("N open"). */
+html:not([data-author]) #cm-chip{display:none!important}
 .btn-primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .btn-primary:hover{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .bar-br{display:none}
