@@ -1,0 +1,49 @@
+// Lane r3-tickets (integrations rank 1, LEDGER R3-E): unfiled actions to tickets. `docto actions <doc> --unfiled
+// [--json]`, lint action-no-ticket (advisory: never fails --strict), the MCP actions tool, and the skill step.
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+vi.setConfig({ testTimeout: 30_000 });
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const cli = join(__dirname, "..", "dist", "cli.js");
+const HEAD = "---\ntitle: T\ncreated: 2026-11-01\nsections:\n  - id: a\n    title: A\n---\n\n";
+const DOC = HEAD + [
+  ':::action{id=x1 section=a owner="Sam" due=2026-12-20 status=pending}', "Ask support how often the bank timeout shows up.", ":::", "",
+  ':::action{id=x2 section=a owner="Ana" status=pending refs="ticket:linear:ENG-7@https://linear.app/x/issue/ENG-7" ticket-status="In progress"}', "Pull last month's latency.", ":::", "",
+  ':::action{id=x3 section=a owner="Ana" state=done status=pending}', "Already done, never filed.", ":::", "",
+  ":::requirement{id=q1 section=a priority=must status=pending}", "A held seat stays held while the bank answers.", ":::", "",
+  ":::requirement{id=q2 section=a priority=could state=dropped status=pending}", "Dropped, never filed.", ":::", "",
+].join("\n");
+let dir: string;
+const run = (args: string[]) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 20000, cwd: dir, env: { ...process.env, DOCTO_NOW: "2026-12-11" } });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "docto-actions-")); writeFileSync(join(dir, "d.md"), DOC); });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+type Row = { id: string; type: string; state: string; owner?: string; due?: string; text: string; tickets: { provider: string; id: string; status?: string }[] };
+
+describe("docto actions", () => {
+  it("--unfiled lists open actions and requirements with no ticket; after set refs= the list is empty", () => {
+    const r = run(["actions", "d.md", "--unfiled", "--json"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trimEnd().split("\n")).toHaveLength(1);
+    const j = JSON.parse(r.stdout) as { rows: Row[] };
+    expect(j.rows.map((x) => x.id)).toEqual(["x1", "q1"]);
+    expect(j.rows[0]).toMatchObject({ type: "action", state: "open", owner: "Sam", due: "2026-12-20", text: "Ask support how often the bank timeout shows up.", tickets: [] });
+    // Without --unfiled: every action and requirement, with its ticket and status.
+    const all = JSON.parse(run(["actions", "d.md", "--json"]).stdout) as { rows: Row[] };
+    expect(all.rows.map((x) => x.id)).toEqual(["x1", "x2", "x3", "q1", "q2"]);
+    expect(all.rows[1]!.tickets).toEqual([{ provider: "linear", id: "ENG-7", href: "https://linear.app/x/issue/ENG-7", status: "In progress" }]);
+    // Plain lines: one per row, first words.
+    const plain = run(["actions", "d.md", "--unfiled"]);
+    expect(plain.stdout.trimEnd().split("\n")).toHaveLength(2);
+    expect(plain.stdout).toContain("x1");
+    // File both, and nothing is left.
+    for (const [id, key] of [["x1", "ENG-9"], ["q1", "ENG-10"]] as const) {
+      const s = run(["set", "d.md", id, `refs=ticket:linear:${key}@https://linear.app/x/issue/${key}`, "ticket-status=Todo"]);
+      expect(s.status, s.stderr).toBe(0);
+    }
+    expect((JSON.parse(run(["actions", "d.md", "--unfiled", "--json"]).stdout) as { rows: Row[] }).rows).toEqual([]);
+  });
+});

@@ -38,6 +38,7 @@ import { LIBRARY_HELP, libraryCmd, shareCmd, skipLens } from "./library-cli.js";
 import { exportCmd } from "./export-md.js";
 import { announceCmd } from "./announce.js";
 import { refsCmd } from "./refs-list.js";
+import { actionsCmd } from "./actions.js";
 import { docFromDoc, leftWords } from "./new-from.js";
 import { readRegular } from "./out-file.js";
 import { excerptLines, excerptsFor, takeRepos } from "./excerpt.js";
@@ -1800,6 +1801,8 @@ if (arg === undefined || arg === "--help" || arg === "-h" || (arg === "help" && 
   process.exitCode = exportCmd(process.argv.slice(3));
 } else if (arg === "refs") {
   process.exitCode = refsCmd(process.argv.slice(3));
+} else if (arg === "actions") {
+  process.exitCode = actionsCmd(process.argv.slice(3));
 } else if (arg === "announce") {
   process.exitCode = announceCmd(process.argv.slice(3));
 } else if (arg === "listen") {

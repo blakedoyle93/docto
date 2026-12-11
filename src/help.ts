@@ -427,6 +427,14 @@ export const COMMANDS: CommandDoc[] = [
     notes: () => ["Rows are oldest check first, never-checked last. checked is refs-checked (captured for a figure still); a row is STALE exactly when check warns refs-stale or figure-stale on its record (the doc's refs-stale-days, default 14). A github: ref to an issue or PR gets a hint: ticket:github-issue carries a status. Today is the clock, or DOCTO_NOW. Nothing is fetched and the doc is not changed."],
   },
   {
+    name: "actions", group: "Check and read", summary: "list action and requirement records with the ticket each is filed as",
+    usage: ["actions <file.md> [--unfiled] [--json]"],
+    flags: [["--unfiled", "Only the ones still to do (an action not done, a requirement neither met nor dropped) with no ticket: ref"], ["--json", "One line of JSON on stdout: { unfiled, rows: [{ id, type, state, review, owner, due, priority, label, text, line, tickets: [{ provider, id, href, status }] }] }"]],
+    examples: ["actions holds.md --unfiled", "actions holds.md --unfiled --json"],
+    exit: ["0  listed (unfiled rows do not fail it)", "1  the doc has errors"],
+    notes: () => [`Rows are in doc order. To file one: create the issue with your own Linear, Jira or GitHub tool, then ${CMD} set <file.md> <id> refs="ticket:linear:ENG-9@https://linear.app/..." ticket-status=Todo. Nothing is fetched and the doc is not changed.`],
+  },
+  {
     name: "announce", group: "Share", summary: "print the Slack message that shares one doc (you post it)",
     usage: ["announce <file.md> --slack [--link URL]"],
     flags: [["--slack", "Slack mrkdwn (the only format, so it may be left out)"], ["--link URL", "An https link to the doc (a hosted copy, a repo page), written as Slack link markup"]],
