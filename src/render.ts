@@ -678,7 +678,8 @@ function themeFollow(fn){
 export const D6_CSS = `
 a:not(.btn){text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
 .ref{text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent)}
-.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{padding-left:12px;box-shadow:inset 3px 0 0 var(--accent)}
+/* The rule hangs in the gutter and the statement keeps the one text edge, as the title and meta line do (R6-5; the 12px indent came with the 2026-12-08 walkthrough fixes, not a ruling). */
+.rec[data-type="decision"]:not([data-dstate="rejected"]):not([data-dstate="superseded"])>.rbody>.body>p:first-child{margin-left:-15px;padding-left:12px;border-left:3px solid var(--accent)}
 html[data-author] .rec[data-status="pending"][data-type="claim"][data-draft]>.rbody>.body>p:first-child{text-decoration:underline;text-decoration-color:var(--w-amber);text-decoration-thickness:.3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark{text-decoration:underline solid var(--w-amber) .3em;text-underline-offset:-.08em;text-decoration-skip-ink:none}
 mark.inked{text-decoration:underline solid var(--hair) 1px;text-underline-offset:.22em}

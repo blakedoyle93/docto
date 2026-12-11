@@ -195,3 +195,14 @@ describe("R6-4: the timeline takes the trail's anatomy; one hollow-dot stroke (P
     expect(s).not.toMatch(/\.tr\[data-state="proposed"\] \.tr-b::before\{[^}]*border-width:1\.5px/);
   });
 });
+
+describe("R6-5: a decision statement starts on the text edge, its pink rule hangs in the gutter (P2, P1 at 390)", () => {
+  it("the statement is pulled back over its own padding, so the words keep the edge and the rule sits left of it", () => {
+    const s = css(renderDoc(example("doctopus-research")));
+    const rule = s.match(/\.rec\[data-type="decision"\]:not\(\[data-dstate="rejected"\]\):not\(\[data-dstate="superseded"\]\)>\.rbody>\.body>p:first-child\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("margin-left:-15px");
+    expect(rule).toContain("padding-left:12px");
+    expect(rule).toContain("border-left:3px solid var(--accent)");
+    expect(rule).not.toContain("box-shadow");
+  });
+});
