@@ -445,13 +445,19 @@ if(chMore){
   document.getElementById("jump-list").addEventListener("click",()=>{chMore.close(false);});
   // Phone tuck (F1): under 700px the tucked mark is the rest state. Scroll up brings it out, scroll down tucks it again; focus, an open Menu and data-pill
   // (a recording, a save or the agent's work: the page scripts set it) keep it out in CSS. 700 and up it never tucks.
-  {let ly=typeof scrollY==="number"?scrollY:0,wide=innerWidth>=700;
+  // R5-9: it starts tucked on every load, and scrolling moves it only after the reader's first touch, wheel, key or press: the browser's
+  // own scrolling (a hash, a restored position, an arrival jump) is not the reader scrolling up.
+  {let ly=typeof scrollY==="number"?scrollY:0,wide=innerWidth>=700,armed=false;
     const out=()=>chMore.host.removeAttribute("data-tuck");
     const tuck=()=>{if(innerWidth<700&&!chMore.host.hasAttribute("data-pill"))chMore.host.setAttribute("data-tuck","");};
+    const IN=["touchstart","wheel","keydown","pointerdown"];
+    const arm=()=>{armed=true;for(const t of IN)removeEventListener(t,arm,true);};
+    for(const t of IN)addEventListener(t,arm,{capture:true,passive:true});
     tuck();
     addEventListener("scroll",()=>{
       const y=scrollY,d=y-ly;ly=y;
       if(innerWidth>=700){out();return;}
+      if(!armed){tuck();return;}
       if(d>0)tuck();else if(d<0)out();
     },{passive:true});
     addEventListener("resize",()=>{const w=innerWidth>=700;if(w)out();else if(wide)tuck();wide=w;});}

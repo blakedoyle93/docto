@@ -1,6 +1,12 @@
 // Review R5 (docs/research/2026-12-11-iterative-review/review-R5.md), lane r5-words: one test per item.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll } from "vitest";
+import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { renderDoc, foldRowLabel } from "../src/render.js";
 import { parseHtml, type El } from "./fake-dom.js";
 import { parseDoc } from "../src/parse.js";
@@ -132,4 +138,37 @@ describe("R5-8: library card says To review once; meta dots never end a line (P2
     expect(s).toMatch(/\.card-dt>span\{position:relative;white-space:nowrap\}/);
     expect(s).toMatch(/\.card-dt>span\+span::before[^{]*\{content:"\\00b7" \/ "";position:absolute;left:-10px/);
   });
+});
+
+const req = createRequire(import.meta.url);
+function loadPlaywright(): any {
+  try { return req("playwright"); } catch { /* fall through */ }
+  try { return req(join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "playwright")); } catch { return null; }
+}
+const pw = loadPlaywright();
+const chrome = process.env.DOCTO_CHROME || "";
+const canRun = !!pw && (!chrome || existsSync(chrome));
+afterAll(async () => { if (canRun) await closeChrome(); });
+
+describe.skipIf(!canRun)("R5-9: the launcher starts tucked on every load and ignores scroll until the first user input (P18)", () => {
+  it("390, loaded at a section hash: tucked; a scroll with no input keeps it tucked; a wheel up after input brings it out", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "docto-r5w-"));
+    const f = join(dir, "p.html");
+    writeFileSync(f, renderDoc(example("doctopus-research"), undefined, { standalone: true }));
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+    const page = await ctx.newPage();
+    try {
+      const tucked = () => page.evaluate(() => document.getElementById("more")!.hasAttribute("data-tuck"));
+      await page.goto(`file://${f}#sec-6`);
+      await page.waitForTimeout(1500);
+      expect(await page.evaluate(() => scrollY), "the hash scrolled the page").toBeGreaterThan(1000);
+      expect(await tucked(), "tucked after a hash load").toBe(true);
+      // The browser's own scrolling (restore, hash, arrival) is not the reader: it moves nothing.
+      await page.evaluate(() => scrollBy(0, -300)); await page.waitForTimeout(250);
+      expect(await tucked(), "a scroll up with no input keeps it tucked").toBe(true);
+      await page.mouse.move(200, 400);
+      await page.mouse.wheel(0, -400); await page.waitForTimeout(400);
+      expect(await tucked(), "a wheel up after input brings it out").toBe(false);
+    } finally { await ctx.close(); }
+  }, 30000);
 });
