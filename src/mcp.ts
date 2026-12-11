@@ -28,6 +28,7 @@ import { IMAGE_HASH, asReviewed, imageChangedIds, loadFigures } from "./figure.j
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
 import { actionRows } from "./actions.js";
+import { diffImport } from "./diff-import.js";
 import { walkMarkdown } from "./library.js";
 import { checkCites, repoResolver } from "./cite.js";
 import { DOC_HASH, DOC_ON, loadDocRefs } from "./cite-doc.js";
@@ -325,6 +326,15 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     const { doc, errors } = parseDoc(d.source, d.abs);
     if (errors.length) return refuse("the doc has errors, fix them first:", ...errors.map(formatError));
     return data({ path: d.rel, base: sha(d.source), unfiled: unfiled === true, rows: actionRows(doc, { unfiled: unfiled === true }) });
+  });
+
+  server.registerTool("diff_import", { title: "Compare a page with the doc", annotations: { readOnlyHint: true }, description: `What changed in a copy of the doc kept elsewhere: page is a Markdown file inside the folder (a Notion page you fetched as Markdown and saved, a Confluence or Google Docs export). It goes through the import rules in memory and each record is matched to its text there. Returns changed records (id, type, old, new), page-only paragraphs, records not on the page, plus the base hash. Writes nothing: file each change with set_record text, it lands pending. Same as ${CMD} diff-import --json.`, inputSchema: { path, page: z.string().max(300).describe("the page's Markdown file inside the folder, for example notion/holds.md") } }, ({ path: p, page }) => {
+    const d = locate(rootReal, p);
+    if (!d.ok) return refuse(d.error);
+    const g = locate(rootReal, page);
+    if (!g.ok) return refuse(g.error.replace("the doc's path", "the page's path").replace("a markdown doc", "a markdown file"));
+    const r = diffImport(d.source, d.abs, g.source, g.rel);
+    return r.ok ? data({ path: d.rel, base: sha(d.source), changed: r.changed, added: r.added, missing: r.missing, unchanged: r.unchanged }) : refuse(...r.errors.map((e) => e.split(d.abs).join(d.rel)));
   });
 
   const OPS_FOR_DRY = ["add", "set", "move-record", "move-visible", "delete", "log-decision", "approve"] as const;
