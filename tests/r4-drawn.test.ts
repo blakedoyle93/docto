@@ -11,6 +11,7 @@ import { renderDoc } from "../src/render.js";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
 import { renderLibrary } from "../src/library-view.js";
 import { library } from "./library-harness.js";
+import { NAV_CSS } from "../src/nav-client.js";
 
 const SRC = readFileSync(join(__dirname, "..", "examples", "doctopus-research.md"), "utf8");
 const render = (src: string, author?: boolean) => renderDoc(parseDoc(src, "d.md").doc, author ? { token: "t", base: "http://127.0.0.1:1" } : undefined, author ? {} : { standalone: true });
@@ -171,5 +172,11 @@ describe.skipIf(!canRun)("r4-drawn in Chrome", () => {
         expect(t.w).toBeGreaterThanOrEqual(44);
       } finally { await ctx.close(); }
     }
+  });
+
+  it("DESIGN.md:9 drift: the dead-link note's Dismiss has no letter tracking", () => {
+    const rule = NAV_CSS.slice(NAV_CSS.indexOf(".nn-x{"), NAV_CSS.indexOf("}", NAV_CSS.indexOf(".nn-x{")));
+    expect(rule.length).toBeGreaterThan(6);
+    expect(rule).not.toContain("letter-spacing");
   });
 });

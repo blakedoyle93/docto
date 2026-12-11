@@ -166,6 +166,19 @@ ITEMS[6] = async ({ browser, w, h, scheme }) => {
 };
 ITEMS[6].fixture = "library";
 
+// .nn-x: the dead-link note's Dismiss has no tracking (DESIGN.md:9).
+ITEMS[7] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `7-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, `http://127.0.0.1:${port}/#r=no-such-record`);
+    const t = await p.evaluate(() => { const x = document.querySelector("#nav-note .nn-x"); return { shown: !document.getElementById("nav-note").hidden, ls: getComputedStyle(x).letterSpacing }; });
+    check(`${tag} ${JSON.stringify(t)}`, t.shown && t.ls === "normal");
+    await shot(p, `${tag}-note`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const { startServer } = await import(root + "/dist/server.js");
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });

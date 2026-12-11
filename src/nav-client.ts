@@ -43,7 +43,7 @@ export const NAV_CSS = `
 .nav-note.nn-out{opacity:0}
 .nav-note{position:fixed;z-index:9;left:50%;bottom:calc(20px + var(--lift,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 2*var(--pad));margin:0;padding:6px 6px 6px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:500 var(--t2)/1.4 var(--sans);box-shadow:var(--shadow)}
 .nn-t{min-width:0}
-.nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .doc-section>.sec-head>h2:focus{outline:none}
 .doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 /* The #r= box hugs the record's text column (the measure), not the margin-note gutter beside it; drawn (wide) records are boxed across. */
