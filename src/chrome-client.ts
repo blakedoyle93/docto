@@ -194,9 +194,13 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 #so-say:empty{min-height:0}
 .hm-more-pop .so-all:disabled{opacity:.5;cursor:default}
 .hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
-.hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none}
+.hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none;counter-reset:jl}
 .hm-more-pop .jump a{padding:4px 12px}
-.hm-more-pop .jump.nosec{display:none}
+/* Numbered and marked like the rail (F6): the section's number in graphite, the one being read in ink and bold with the rail's 2px ink rule. */
+.hm-more-pop .jump a::before{counter-increment:jl;content:counter(jl);flex:none;min-width:1.6em;color:var(--graphite);font-variant-numeric:lining-nums tabular-nums}
+.hm-more-pop .jump a[aria-current]{box-shadow:inset 2px 0 var(--ink);font-weight:700}
+.hm-more-pop .jump a[aria-current]::before{color:var(--ink)}
+.hm-more-pop .jump.nosec,.hm-more-pop .jump.railed{display:none}
 .hm-more-pop .why-c{margin-left:auto}
 .hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
 .why-back{margin-left:auto}
@@ -308,7 +312,7 @@ if(chMore){
   const chGroups=()=>{
     chMore.pop.querySelectorAll(".hm-g").forEach((g)=>{
       const has=[...g.querySelectorAll("button,a[href]")].some((el)=>{
-        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.classList&&p.classList.contains("nosec")))return false;}
+        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.classList&&(p.classList.contains("nosec")||p.classList.contains("railed"))))return false;}
         return true;
       });
       if(g.hidden===has)g.hidden=!has;

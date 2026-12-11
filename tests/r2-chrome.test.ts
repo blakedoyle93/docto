@@ -138,6 +138,26 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       expect(await openFolds(), "a fold still closes itself").toEqual([]);
     } finally { await ctx.close(); }
   }, 60000);
+  it("F6: Menu Jump to carries the rail's numbers and current mark, and is hidden while the rail shows", async () => {
+    const { ctx, page } = await open(READER, 1440);
+    try {
+      await page.click("#more-btn"); await page.waitForTimeout(150);
+      expect(await page.isVisible("#jump-b"), "1440, rail open: no Jump to").toBe(false);
+      await page.click("#more-btn"); await page.click("#outline-tog"); await page.waitForTimeout(100);
+      await page.evaluate(() => document.querySelector('[data-section="costs"]')!.scrollIntoView()); await page.waitForTimeout(300);
+      await page.click("#more-btn"); await page.waitForTimeout(150);
+      expect(await page.isVisible("#jump-b"), "rail folded: Jump to is back").toBe(true);
+      await page.click("#jump-b"); await page.waitForTimeout(100);
+      const row = await page.evaluate(() => { const a = [...document.querySelectorAll("#jump-list a")]; const cur = a.find((x) => x.hasAttribute("aria-current")); return { n: getComputedStyle(a[5], "::before").content, cur: cur ? cur.textContent : null }; });
+      expect(row.n, "numbered like the rail").toBe("counter(jl)");
+      expect(row.cur, "current section marked").toMatch(/^Costs/);
+    } finally { await ctx.close(); }
+    const ph = await open(READER, 390);
+    try {
+      await ph.page.click("#more-btn"); await ph.page.waitForTimeout(150);
+      expect(await ph.page.isVisible("#jump-b"), "390: Jump to stays").toBe(true);
+    } finally { await ph.ctx.close(); }
+  }, 60000);
 });
 
 export { AUTHOR };

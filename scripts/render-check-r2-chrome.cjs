@@ -141,6 +141,30 @@ ITEMS[5] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// F6: Menu Jump to numbered, current marked; hidden while the rail shows.
+ITEMS[6] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `6-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await p.evaluate(() => document.querySelector('[data-section="costs"]').scrollIntoView()); await wait(p, 400);
+    if (w >= 1100) {
+      await p.click("#more-btn"); await wait(p, 200);
+      check(`${tag} rail open: no Jump to in the Menu`, !(await p.isVisible("#jump-b")));
+      await shot(p, `${tag}-menu-rail-open`);
+      await p.click("#more-btn"); await wait(p, 100);
+      await p.click("#outline-tog"); await wait(p, 200);
+    }
+    await p.click("#more-btn"); await wait(p, 200);
+    check(`${tag} Jump to shown`, await p.isVisible("#jump-b"));
+    await p.click("#jump-b"); await wait(p, 200);
+    const cur = await p.evaluate(() => { const a = document.querySelector("#jump-list a[aria-current]"); return a ? a.textContent : null; });
+    check(`${tag} current marked ${JSON.stringify(cur)}`, /^Costs/.test(cur || ""));
+    await shot(p, `${tag}-jump-numbered`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

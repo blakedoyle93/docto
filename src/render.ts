@@ -1138,7 +1138,12 @@ if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
 // The crumb is the contents control. From 1100 it opens the column's list (folded under 1280); below, the same list as a sheet or popover (data-pop).
 function wideOutline(){return matchMedia("(min-width: 1100px)").matches;}
 function popOn(){return !!outline&&outline.hasAttribute("data-pop");}
-function crumbSync(){if(crumb)crumb.setAttribute("aria-expanded",String(wideOutline()?!!outline&&!outline.hidden&&!outline.hasAttribute("data-off"):popOn()));}
+function railShown(){return wideOutline()&&!!outline&&!outline.hidden&&!outline.hasAttribute("data-off");}
+function crumbSync(){
+  if(crumb)crumb.setAttribute("aria-expanded",String(wideOutline()?railShown():popOn()));
+  // The Menu's Jump to is the rail's list again: hidden while the rail is on screen (F6, P26), back under 1100px or with the rail folded.
+  if(typeof jump==="object"&&jump)jump.classList.toggle("railed",railShown());
+}
 function outlineFocusCur(){
   if(!outlineList)return;
   const a=outlineList.querySelector("a[aria-current]")||outlineList.querySelector("a");
@@ -1186,7 +1191,8 @@ function spyRun(){
   const id=cur?cur.id:null;
   if(id!==spyCur){
     spyCur=id;
-    if(outlineList)outlineList.querySelectorAll("a").forEach(a=>{if(cur&&a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});
+    // The rail and the Menu's Jump to mark the same row (F6).
+    for(const list of [outlineList,jumpList])if(list)list.querySelectorAll("a").forEach(a=>{if(cur&&a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});
     // Sections only: the comments list marks its open card with data-cur too, and that mark is not this spy's to clear.
     document.querySelectorAll("[data-cur]").forEach(e=>{if(!e.closest("#asks-list"))e.removeAttribute("data-cur");});
     if(cur)cur.setAttribute("data-cur","");
