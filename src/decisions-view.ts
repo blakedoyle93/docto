@@ -80,11 +80,14 @@ function decLink(target: DocRecord, text: string, prefix: "trail" | "why"): stri
 
 /** Title line: a superseded decision is struck through with an arrow to its replacement. On the trail the title is the link to the record. */
 function titleLine(t: TrailItem, prefix: "trail" | "why", tag = "p"): string {
-  const words = t.state === "superseded" ? `<s>${esc(decisionTitle(t.r))}</s>` : esc(decisionTitle(t.r));
-  const title = prefix === "trail" ? `<a class="tr-t-a" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${words}</a>` : words;
+  const plain = t.state === "superseded" ? `<s>${esc(decisionTitle(t.r))}</s>` : esc(decisionTitle(t.r));
+  // The clamp sits on an inner span, so the link keeps its phone tap padding (a11y.ts) without showing a cut third line.
+  const words = t.r.label ? plain : `<span class="tr-cl">${plain}</span>`;
+  // R4-5 (P3): a title made from the first sentence is not a real title: regular weight, clamped to a line (two on a phone).
+  const title = prefix === "trail" ? `<a class="tr-t-a${t.r.label ? "" : " tr-auto"}" href="#rec-${esc(t.r.id)}" data-jump="${esc(t.r.id)}">${words}</a>` : words;
   if (t.state !== "superseded") return `<${tag} class="tr-t">${title}</${tag}>`;
   const to = t.replacedBy
-    ? `<span class="tr-to"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, esc(decisionTitle(t.replacedBy)), prefix)}</span>`
+    ? `<span class="tr-to${t.replacedBy.label ? "" : " tr-auto"}"><span class="tr-arr" aria-hidden="true">→</span><span class="vh">replaced by</span>${decLink(t.replacedBy, t.replacedBy.label ? esc(t.replacedBy.label) : `<span class="tr-cl">${esc(decisionTitle(t.replacedBy))}</span>`, prefix)}</span>`
     : "";
   return `<${tag} class="tr-t">${title}${to}</${tag}>`;
 }
@@ -345,6 +348,8 @@ main.has-trail{padding-bottom:40px}
 .tr-t-a{text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--brand) 45%,transparent);text-underline-offset:.2em}
 .tr-t-a:hover{text-decoration-color:var(--ink)}
 .tr-t-a s{text-decoration-color:var(--graphite)}
+.tr-to.tr-auto a,.tr-t-a.tr-auto{font-weight:400}
+.tr-auto .tr-cl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
 .tr[data-changes] .tr-b::before{background:var(--ink)}
 .tr-chg{color:var(--ink);font-weight:600}
 /* A trail row's meta is one line of words: a dot between items, drawn before each, never at a line's end. */
@@ -438,8 +443,10 @@ body.view-why #doc,body.view-why #slugline,body.view-why #trail,body.view-why #d
 .why-btn{margin-left:0}
 .tr{grid-template-columns:44px minmax(0,1fr);gap:10px}
 .tr-b{padding-left:24px}
+.tr-auto .tr-cl{-webkit-line-clamp:2;line-clamp:2}
 .trail-sec>.sec-head,.why-sec>.sec-head{flex-direction:column;align-items:flex-start;gap:4px}
 }
+@media print{.tr-auto .tr-cl{display:inline;-webkit-line-clamp:none;line-clamp:none;overflow:visible}}
 @media print{.why-btn,.dstrip .go,.tr-open{display:none}.why-sec[hidden]{display:none!important}}
 /* A decision row says its state, who and where in plain words: no outlined pill, no avatar. A pink dot marks decided or proposed (its meaning); a pending decision keeps its dashed amber tag (the approval wall). */
 .tr-meta .dstate,.why-top .dstate{min-height:0;padding:0;border:0;border-radius:0;color:var(--graphite);font:500 var(--t2)/1.3 var(--serif)}

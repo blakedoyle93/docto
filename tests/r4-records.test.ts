@@ -112,3 +112,22 @@ describe("R4-4: the trail says a shared decider and source once, and a day once 
     expect(trail.querySelectorAll(".src-k").length).toBe(2);
   });
 });
+
+describe("R4-5: fallback trail titles are regular weight and clamped", () => {
+  it("only real titles are bold; a first-sentence title is marked and clamped to 1 line (2 under 700px)", () => {
+    const html = renderDoc(example("doctopus-research"));
+    const trail = parseHtml(html).querySelector("#trail")!;
+    const links = trail.querySelectorAll(".tr-t-a");
+    const viewer = links.find((a) => flat(a) === "Viewer stack")!;
+    expect(viewer.classList.contains("tr-auto")).toBe(false);
+    const auto = links.filter((a) => a.classList.contains("tr-auto"));
+    expect(auto.length).toBeGreaterThan(0);
+    expect(auto.every((a) => flat(a).length > 40)).toBe(true);
+    const css = html.replace(/\s+/g, "");
+    expect(css).toMatch(/\.tr-t-a\.tr-auto\{font-weight:400\}/);
+    // The clamp sits on an inner span so the link keeps its phone tap padding.
+    expect(css).toMatch(/\.tr-auto\.tr-cl\{display:-webkit-box;[^}]*-webkit-line-clamp:1/);
+    expect(css).toMatch(/@media\(max-width:699px\)\{[^@]*\.tr-auto\.tr-cl\{-webkit-line-clamp:2/);
+    expect(auto.every((a) => a.querySelector(".tr-cl") !== null)).toBe(true);
+  });
+});
