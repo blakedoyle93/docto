@@ -155,7 +155,10 @@ export function planImport(doc: Doc, file: string, data: unknown, opts: { force?
       skipped++;
       return;
     }
-    if (hashes.get(c.value.anchor.recordId) === c.value.anchor.recordHash) matched++;
+    // A comment with no recordHash (a Slack reply, a note filed by an agent) was written on no one version of its record:
+    // it is unversioned, so it matches as it is and is never "written on an earlier version".
+    const h = c.value.anchor.recordHash;
+    if (h === "" || hashes.get(c.value.anchor.recordId) === h) matched++;
     // Text shown to other people loses control and direction characters (a new line and a tab stay).
     const v = c.value;
     const value = { ...v, text: plainText(v.text), anchor: { ...v.anchor, quote: plainText(v.anchor.quote), prefix: plainText(v.anchor.prefix), suffix: plainText(v.anchor.suffix) } };

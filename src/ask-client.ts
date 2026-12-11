@@ -6,11 +6,11 @@ import { CMD, DOC_HEADER, RAW_ID, META_DOC, META_DOC_KEY, META_DOC_TITLE, STORAG
 
 /** Markup for the popup and live region, built from the ask kind registry. The comments count is added in the bar. */
 export function askHtml(author = false): string {
-  // A reader's one action on a highlight is Comment. The author page adds Simpler and More detail (one click files the note).
-  // The page makes no AI calls.
-  // One verb row, Comment last. There is no Ask: a question is a comment, and its "I need an answer" box ticks itself on a "?"
-  // (Blake, 2026-12-11, P26: Ask filed the same comment with the box pre-ticked). A reader's Simpler needs a server: a static shared page shows Comment only.
-  const kinds = ASK_KINDS.filter((k) => k.pill && (author || k.id !== "more-detail"));
+  // One verb row on both pages: Simpler, More detail, Comment (one click files Simpler or More detail as a note). The page makes no AI calls.
+  // More detail was author-only by accident (Pick 3, 8099513, filtered it with no reason given while giving the reader Simpler): one row for both (coordinator pick, lane r4-reading).
+  // There is no Ask: a question is a comment, and its "I need an answer" box ticks itself on a "?"
+  // (Blake, 2026-12-11, P26: Ask filed the same comment with the box pre-ticked). A reader's one-click asks need a server: a static shared page shows Comment only.
+  const kinds = ASK_KINDS.filter((k) => k.pill);
   const order = [...kinds.filter((k) => k.id !== "comment"), ...kinds.filter((k) => k.id === "comment")];
   const pill = [
     ...order.map(

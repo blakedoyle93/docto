@@ -725,7 +725,7 @@ button,input{font:inherit;color:inherit}
 @media (max-width:699px){.crumb .cr-t{display:none}.crumb{color:var(--ink)}}
 .mark{display:block;width:24px;height:24px;flex:none}.mark svg{display:block;width:100%;height:100%}
 .wm{font-family:"Darumadrop One",var(--serif);font-size:26px;font-weight:400;line-height:1;letter-spacing:0;color:var(--brand)}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer;text-decoration:none;transition:background-color .15s,color .15s}
 .btn:hover{background:var(--brand);color:var(--paper)}
 .tools{display:flex;gap:8px;align-items:center;flex:none}
 .jump{position:relative}
@@ -790,8 +790,18 @@ body{counter-reset:sec}
 .rec.q[open]>summary:focus-visible:not(.jf):not(.jd){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
 .rec.q[open]>summary:focus-visible:not(.jf):not(.jd)>.rtitle{display:block}
 .rec>summary::-webkit-details-marker{display:none}
-.rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
-.rec[open]>summary::after{content:"\\2212"}
+/* R4-11: the label row is the record's toggle. Its one cue is the shared disclosure chevron (reader.ts): right when shut, down when open; never a bare plus or minus glyph.
+   It ends the label line ("Risk" then the chevron); a row with no visible label puts it after the title's last word. An open labelled row is a 44px target without moving the text: 20px of padding reaches up into the gap above (records sit 24px apart), and the row's 4px gap below is padding too.
+   From 1000px on a hover device it shows only on hover or focus (P7). */
+.rec>summary::after,.rec:not([data-dstate="superseded"])>summary:not(:has(>.slug))>.rtitle::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.rec>summary::after{order:2;margin:0 2px}
+.rec>summary:not(:has(>.slug))::after{content:none}
+.rec:not([data-dstate="superseded"])>summary:not(:has(>.slug))>.rtitle::after{margin:0 2px 0 var(--s2);vertical-align:.2em}
+.rec[open]>summary::after,.rec[open]>summary:not(:has(>.slug))>.rtitle::after{transform:rotate(45deg)}
+.rec:not(.q):not([data-dstate="superseded"])[open]>summary{padding-top:20px;padding-bottom:var(--s1);margin-top:-20px;margin-bottom:0}
+@media (prefers-reduced-motion:reduce){.rec>summary::after,.rec>summary>.rtitle::after{transition:none}}
+@media print{.rec>summary>.rtitle::after{display:none}}
+.gd-prev-body .rec>summary>.rtitle::after,.tiles>.rec>summary>.rtitle::after{display:none}
 .slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);min-width:0}
 .chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap}
 .chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
@@ -954,8 +964,8 @@ th,td{border:1px solid var(--hair);padding:.3rem .5rem;text-align:left}
 
 @media (min-width:1000px){
 :root{--pad:40px}
-.rec>summary::after{display:none}
 }
+@media (min-width:1000px) and (hover:hover){.rec:not(:hover):not(:focus-within)>summary::after,.rec:not(:hover):not(:focus-within)>summary>.rtitle::after{visibility:hidden}}
 /* The id is a hover hint in the corner of the record, never a column that moves the text. */
 .rec>summary>.rid{background:var(--paper)}
 /* The author handle (44px, in the same corner) never sits on the id: it steps in by its width. */
@@ -1382,7 +1392,7 @@ export function tidyScript(js: string): string {
 /** The way back to the library, in a library build only. The address is fixed by the build, never taken from a doc. */
 /** Also how a library build knows a page as its own. */
 export const LIBRARY_LINK = `<a class="lib-back" href="index.html">Library</a>`;
-const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-height:44px;margin-left:6px;padding:0 4px;font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;color:var(--blue)}
+const LIBRARY_LINK_CSS = `.lib-back{display:inline-flex;align-items:center;min-height:44px;margin-left:6px;padding:0 4px;font:700 var(--t2)/1 var(--sans);color:var(--blue)}
 @media print{.lib-back{display:none}}
 `;
 
