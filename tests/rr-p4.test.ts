@@ -1,0 +1,180 @@
+// Reader Record P4: transport. A same-machine reader tab posts its recording to the reader route; a static page saves one
+// .docto-rec file that the author brings in with `docto record import`. Both land walkthroughs/<id>/ with role "reader".
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { request, type Server } from "node:http";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startServer } from "../src/server.js";
+import { loadKey, verifyWalkthrough } from "../src/listen-key.js";
+import { WT_READER_MAX_MS, WT_READER_UPLOAD, WalkthroughStore, WtError, cleanDone } from "../src/walkthrough.js";
+
+vi.setConfig({ testTimeout: 30_000 });
+const key = loadKey(true)!;
+
+const DOC = `---
+title: Walk
+sections:
+  - id: a
+    title: Alpha
+---
+
+:::claim{id=c1 section=a depth=detail status=pending}
+Holds expire before a slow bank approval comes back.
+:::
+`;
+
+interface Rig { dir: string; file: string; port: number; token: string }
+const servers: Server[] = [];
+afterAll(() => { for (const s of servers) s.close(); });
+
+function call(port: number, method: string, path: string, body?: Buffer | string, headers: Record<string, string> = {}): Promise<{ status: number; text: string; json: () => any }> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : Buffer.from(body);
+    const h: Record<string, string> = { host: `127.0.0.1:${port}`, ...headers };
+    if (payload) h["content-length"] = String(payload.length);
+    const req = request({ host: "127.0.0.1", port, method, path, headers: h }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => { const text = Buffer.concat(chunks).toString("utf8"); resolve({ status: res.statusCode ?? 0, text, json: () => JSON.parse(text) }); });
+    });
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+async function rig(opts: { author?: boolean; limits?: { walkthroughChunk?: number; walkthroughBytes?: number } } = {}): Promise<Rig> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr4-")));
+  const file = join(dir, "d.md");
+  writeFileSync(file, DOC);
+  const s = await startServer({ file, port: 0, ...(opts.author ? { author: true } : {}), ...(opts.limits ? { limits: opts.limits } : {}) });
+  servers.push(s);
+  const port = (s.address() as { port: number }).port;
+  const html = (await call(port, "GET", "/")).text;
+  return { dir, file, port, token: /<meta name="docto-author" content="([^"]+)">/.exec(html)?.[1] ?? "" };
+}
+
+let n = 0;
+const newId = () => `wt-20261211T11${String(Math.floor(n / 60) % 60).padStart(2, "0")}${String(n++ % 60).padStart(2, "0")}-${(0xcde000 + n).toString(16)}`;
+const bin = { "content-type": "application/octet-stream" };
+const rchunk = (r: Rig, id: string, seq: number, data: Buffer | string, headers: Record<string, string> = {}) =>
+  call(r.port, "POST", `${WT_READER_UPLOAD}${id}/chunk?seq=${seq}`, data, { ...bin, ...headers });
+const rdone = (r: Rig, id: string, body: unknown, headers: Record<string, string> = {}) =>
+  call(r.port, "POST", `${WT_READER_UPLOAD}${id}/done`, JSON.stringify(body), { "content-type": "application/json", ...headers });
+const LOG = [
+  { t: 0, kind: "start", v: 2, role: "author", viewport: { w: 1440, h: 900, dpr: 2 }, hashes: { c1: "abcd1234" } },
+  { t: 120, kind: "move", x: 300, y: 200, recordId: "c1" },
+  { t: 900, kind: "view", ids: ["c1"] },
+  { t: 2000, kind: "stop" },
+];
+const DONE = { mime: "video/webm;codecs=vp9,opus", surface: "browser", hasAudio: true, durationMs: 2000, log: LOG, reader: "Mara" };
+const manifestOf = (r: Rig, id: string) => JSON.parse(readFileSync(join(r.dir, "walkthroughs", id, "manifest.json"), "utf8"));
+
+describe("item 1: the same-machine reader route", () => {
+  it("takes a reader's recording with no author token and lands walkthroughs/<id>/ marked reader, signed", async () => {
+    const r = await rig();
+    const id = newId();
+    expect((await rchunk(r, id, 0, "abc")).status).toBe(200);
+    expect((await rchunk(r, id, 1, "def")).status).toBe(200);
+    const d = await rdone(r, id, DONE);
+    expect(d.status, d.text).toBe(200);
+    expect(d.json()).toMatchObject({ ok: true, id, signed: true });
+    const dir = join(r.dir, "walkthroughs", id);
+    expect(readFileSync(join(dir, "media.webm"), "utf8")).toBe("abcdef");
+    const m = manifestOf(r, id);
+    expect(m.role).toBe("reader");
+    expect(m.reader).toBe("Mara");
+    expect(m.doc).toBe("d.md");
+    expect(verifyWalkthrough(key, m, m.sig)).toBe(true);
+    // The start event says reader whatever the page sent: the route is the reader's.
+    const ev = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(ev[0]).toMatchObject({ kind: "start", v: 2, role: "reader" });
+    expect(ev.find((e) => e.kind === "view")).toBeTruthy();
+    // Nothing is processed here: no transcript, no reviews.
+    expect(readdirSync(dir).sort()).toEqual(["events.jsonl", "manifest.json", "media.webm"]);
+    expect(existsSync(join(r.dir, "reviews"))).toBe(false);
+  });
+
+  it("works on an author server too, and an author token does not make it the author's", async () => {
+    const r = await rig({ author: true });
+    const id = newId();
+    expect((await rchunk(r, id, 0, "abc", { "x-docto-author": r.token })).status).toBe(200);
+    expect((await rdone(r, id, DONE, { "x-docto-author": r.token })).status).toBe(200);
+    expect(manifestOf(r, id).role).toBe("reader");
+  });
+
+  it("needs the reader's name, by the review rule, and frees the place when it is missing", async () => {
+    const r = await rig();
+    for (const bad of [undefined, "", "   ", "​⠀", 7, "x".repeat(65)]) {
+      const id = newId();
+      expect((await rchunk(r, id, 0, "abc")).status).toBe(200);
+      const res = await rdone(r, id, { ...DONE, reader: bad });
+      expect(res.status, String(bad)).toBe(400);
+      expect(res.text).toMatch(/reader/);
+      expect(existsSync(join(r.dir, "walkthroughs", id))).toBe(false);
+    }
+    // A name with hidden characters is kept plain.
+    const id = newId();
+    await rchunk(r, id, 0, "abc");
+    expect((await rdone(r, id, { ...DONE, reader: "Ma‮ra" })).status).toBe(200);
+    expect(manifestOf(r, id).reader).toBe("Mara");
+  });
+
+  it("one reader recording at a time: 409 while one is open", async () => {
+    const r = await rig();
+    const a = newId(), b = newId();
+    expect((await rchunk(r, a, 0, "abc")).status).toBe(200);
+    expect((await rchunk(r, b, 0, "abc")).status).toBe(409);
+    expect((await rdone(r, a, DONE)).status).toBe(200);
+    expect((await rchunk(r, b, 0, "abc")).status).toBe(200);
+  });
+
+  it("refuses a recording over 20 minutes, and drops it", async () => {
+    const r = await rig();
+    const id = newId();
+    await rchunk(r, id, 0, "abc");
+    const res = await rdone(r, id, { ...DONE, durationMs: WT_READER_MAX_MS + 61_000 });
+    expect(res.status).toBe(413);
+    expect(res.text).toMatch(/20 minutes/);
+    expect(existsSync(join(r.dir, "walkthroughs", id))).toBe(false);
+    // Up to the limit (and the minute's grace for a slow stop) is fine.
+    const ok = newId();
+    await rchunk(r, ok, 0, "abc");
+    expect((await rdone(r, ok, { ...DONE, durationMs: WT_READER_MAX_MS + 2000 })).status).toBe(200);
+  });
+
+  it("the chunk clock stops a reader recording at 20 minutes (store level)", async () => {
+    let t = 1_000_000;
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr4s-")));
+    writeFileSync(join(dir, "d.md"), DOC);
+    const s = new WalkthroughStore({ maxMs: WT_READER_MAX_MS, now: () => t });
+    const id = newId();
+    await s.chunk(join(dir, "d.md"), "d", id, 0, Buffer.from("a"));
+    t += WT_READER_MAX_MS + 61_000;
+    await expect(s.chunk(join(dir, "d.md"), "d", id, 1, Buffer.from("b"))).rejects.toThrow(/20 minutes/);
+    await expect(s.chunk(join(dir, "d.md"), "d", id, 1, Buffer.from("b"))).rejects.toBeInstanceOf(WtError);
+  });
+
+  it("same chunk and size limits, same Host and Origin rule, POST only", async () => {
+    const r = await rig({ limits: { walkthroughChunk: 1024, walkthroughBytes: 3000 } });
+    expect((await rchunk(r, newId(), 0, Buffer.alloc(2000, 1))).status).toBe(413);
+    expect((await rchunk(r, newId(), 0, "abc", { host: "evil.test" })).status).toBe(403);
+    expect((await rchunk(r, newId(), 0, "abc", { origin: "http://evil.test" })).status).toBe(403);
+    expect((await rchunk(r, newId(), 0, "abc", { "content-type": "application/json" })).status).toBe(415);
+    expect((await call(r.port, "GET", `${WT_READER_UPLOAD}${newId()}/chunk?seq=0`)).status).toBe(405);
+    expect((await rchunk(r, "wt-bad", 0, "abc")).status).toBe(400);
+    expect(existsSync(join(r.dir, "walkthroughs"))).toBe(false);
+  });
+
+  it("a page showing another doc is refused", async () => {
+    const r = await rig();
+    expect((await rchunk(r, newId(), 0, "abc", { "x-docto-doc": "other" })).status).toBe(409);
+  });
+
+  it("cleanDone still clamps and the reader name is not part of the author's done", () => {
+    const c = cleanDone(DONE);
+    expect(c.ok).toBe(true);
+    if (c.ok) expect((c.value as unknown as Record<string, unknown>).reader).toBeUndefined();
+  });
+});

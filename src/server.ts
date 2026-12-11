@@ -32,7 +32,7 @@ import { blockHashes, changedIds, checkpointBase, listVersions, loadReview, plan
 import { liveWatchDir, makeSay, newestSay, presenceAgeMs, readSays, realFolder, watchTicks, type SayLine } from "./live.js";
 import { loadKey, signNote, signReply } from "./listen-key.js";
 import { startRunner, type Runner } from "./runner.js";
-import { WT_ID, WT_LOG_MAX_BYTES, WalkthroughStore, WtError, cleanDone, readFrame, readReplies, readSpan, sweepOldMedia } from "./walkthrough.js";
+import { WT_ID, WT_LOG_MAX_BYTES, WT_READER_MAX_MS, WalkthroughStore, WtError, cleanDone, readFrame, readReplies, readSpan, sweepOldMedia } from "./walkthrough.js";
 import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { pinnedDay, today } from "./decisions.js";
@@ -200,6 +200,14 @@ export function checkSuggestion(v: unknown, anchorHash: string): Checked<Suggest
   return { ok: true, value: { v: 1, kind: o.kind, base: o.base, before: before.value, after: after.value } };
 }
 
+/** A reader's name, by the rule a review's `reader` follows: a string of at most 64 characters, not blank once hidden characters are out. Returned plain. */
+export function checkReaderName(v: unknown): Checked<string> {
+  const r = str({ reader: v }, "reader", 64, true);
+  if (!r.ok) return r;
+  const name = plainName(r.value);
+  return name ? { ok: true, value: name } : { ok: false, error: "reader is required" };
+}
+
 /** Validates a request body and returns only the known fields. */
 export function validateRequest(
   body: unknown,
@@ -219,9 +227,8 @@ export function validateRequest(
   if (o.lens !== undefined && (typeof o.lens !== "string" || !ID_SHAPE.test(o.lens))) {
     return { ok: false, error: "lens must be a short id (a-z, 0-9, dash)" };
   }
-  const reader = str(o, "reader", 64, true);
+  const reader = checkReaderName(o.reader);
   if (!reader.ok) return reader;
-  if (!plainName(reader.value)) return { ok: false, error: "reader is required" };
   const text = str(o, "text", 2000, false);
   if (!text.ok) return text;
   if (o.fyi !== undefined && typeof o.fyi !== "boolean") return { ok: false, error: "fyi must be true or false" };
@@ -273,7 +280,7 @@ export function validateRequest(
       kind: o.kind,
       ...(suggestion ? { suggestion } : {}),
       ...(typeof o.lens === "string" ? { lens: o.lens } : {}),
-      reader: plainName(reader.value),
+      reader: reader.value,
       text: text.value,
       ...(o.fyi === true ? { fyi: true } : {}),
       ...(typeof o.to === "string" ? { to: o.to } : {}),
@@ -832,6 +839,8 @@ export function createLdocServer(opts: ServeOptions): Server {
    * with the pointer log when it stops. It writes only walkthroughs/<id>/ beside the doc and touches no record.
    */
   const walkthroughs = new WalkthroughStore({ log,...(opts.limits?.walkthroughChunk ? { maxChunk: opts.limits.walkthroughChunk } : {}), ...(opts.limits?.walkthroughBytes ? { maxTotal: opts.limits.walkthroughBytes } : {}) });
+  /** A reader's recording from a tab on this computer (no author token): one at a time, 20 minutes at most, kept apart from the author's. */
+  const readerWalkthroughs = new WalkthroughStore({ log, maxMs: WT_READER_MAX_MS, ...(opts.limits?.walkthroughChunk ? { maxChunk: opts.limits.walkthroughChunk } : {}), ...(opts.limits?.walkthroughBytes ? { maxTotal: opts.limits.walkthroughBytes } : {}) });
   /** The say history, plus the kept reply of each recent walkthrough whose `done` lines the say log has dropped. */
   function historyOf(docFile: string): SayLine[] {
     const says = readSays(docFile, 100);
@@ -863,6 +872,39 @@ export function createLdocServer(opts: ServeOptions): Server {
       const key = loadKey(true);
       if (!key) log(`the listen key in ~/.${STORAGE_PREFIX} is missing or not safe (mode 0600, yours): this walkthrough is saved but ${CMD} listen will not report it`);
       const out = await walkthroughs.finish(cur.file, id, checked.value, key);
+      return { status: 200, body: { ok: true, id, dir: `${basename(dirname(out.dir))}/${id}`, media: out.media, signed: out.signed } };
+    } catch (e) {
+      if (e instanceof WtError) throw new HttpError(e.status, e.message, e.closeAfter);
+      throw e;
+    }
+  }
+
+  /**
+   * Reader Record P4: a reader's recording, posted by a page with no author token. The same chunks, caps and files as the author's, with
+   * the manifest marked role "reader" and the reader's name (required at the end). Signed with the local listen key so the runner picks
+   * it up; nothing is processed here. A recording refused at the end (no name, over 20 minutes) is dropped, and its place freed.
+   */
+  async function readerWalkthrough(req: IncomingMessage, id: string, what: "chunk" | "done"): Promise<{ status: number; body: unknown }> {
+    try {
+      if (what === "chunk") {
+        const q = new URL(req.url ?? "/", "http://local").searchParams;
+        const seq = /^\d{1,9}$/.test(q.get("seq") ?? "") ? Number(q.get("seq")) : -1;
+        const data = await readRawBody(req, opts.limits?.walkthroughChunk ?? 8 * 1024 * 1024, "that chunk is over the 8 MB limit", opts.limits?.bodyIdleMs ?? BODY_IDLE_MS);
+        const got = await readerWalkthroughs.chunk(cur.file, docName(), id, seq, data);
+        return { status: 200, body: { ok: true, seq, bytes: got.bytes } };
+      }
+      let raw: unknown;
+      try { raw = await readBody(req, WT_LOG_MAX_BYTES, `that log is over ${WT_LOG_MAX_BYTES / 1024 / 1024} MB`); } catch (e) { await readerWalkthroughs.abort(id); throw e; }
+      const name = checkReaderName(typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>).reader : undefined);
+      const checked = cleanDone(raw);
+      if (!name.ok || !checked.ok) { await readerWalkthroughs.abort(id); return { status: 400, body: { ok: false, errors: [!name.ok ? name.error : !checked.ok ? checked.error : ""] } }; }
+      if (checked.value.durationMs > WT_READER_MAX_MS + 60_000) {
+        await readerWalkthroughs.abort(id);
+        return { status: 413, body: { ok: false, error: `a reader's recording is limited to ${WT_READER_MAX_MS / 60_000} minutes` } };
+      }
+      const key = loadKey(true);
+      if (!key) log(`the listen key in ~/.${STORAGE_PREFIX} is missing or not safe (mode 0600, yours): this reader's walkthrough is saved but ${CMD} listen will not report it`);
+      const out = await readerWalkthroughs.finish(cur.file, id, checked.value, key, { reader: name.value });
       return { status: 200, body: { ok: true, id, dir: `${basename(dirname(out.dir))}/${id}`, media: out.media, signed: out.signed } };
     } catch (e) {
       if (e instanceof WtError) throw new HttpError(e.status, e.message, e.closeAfter);
@@ -1368,6 +1410,18 @@ export function createLdocServer(opts: ServeOptions): Server {
       checkDoc(req);
       if (!WT_ID.test(id)) throw new HttpError(400, "invalid walkthrough id");
       const out = await authorWalkthrough(req, id, wt[2] as "chunk" | "done");
+      send(res, out.status, out.body);
+      return;
+    }
+
+    // A reader's recording from a tab on this computer: no author token (the loopback Host and Origin checks above still hold).
+    const rwt = /^\/reader\/walkthrough\/([^/]+)\/(chunk|done)$/.exec(path);
+    if (rwt) {
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkDoc(req);
+      const id = rwt[1] as string;
+      if (!WT_ID.test(id)) throw new HttpError(400, "invalid walkthrough id");
+      const out = await readerWalkthrough(req, id, rwt[2] as "chunk" | "done");
       send(res, out.status, out.body);
       return;
     }
