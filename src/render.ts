@@ -53,9 +53,19 @@ const NOTE_TONE_WORDS = { info: "Info", warn: "Caution", tip: "Tip" } as const;
 
 /** The record icon's name: a drawing, image or table is commented on as a whole; a text record as itself. */
 const WHOLE_WORDS: Partial<Record<RecordType, string>> = { flow: "flow", sequence: "sequence", timeline: "timeline", schema: "schema", chart: "chart", mock: "mock", diagram: "diagram", figure: "image", options: "table" };
-function recCommentLabel(t: RecordType): string {
+function recCommentLabel(t: RecordType, source?: string): string {
   const w = WHOLE_WORDS[t];
+  // A source is named for its source (scan, P26): a record with two sources had two "Comment on this evidence" buttons.
+  if (t === "evidence" && source) return `Comment on ${source}`;
   return w ? `Comment on the whole ${w}` : `Comment on this ${t}`;
+}
+/** What a source's own controls call it: its source name, with a number when two sources under one record share that name ("Hacker News 2"). Empty when it names none. */
+function ownSourceName(r: DocRecord, par: DocRecord | undefined, ctx: DrawCtx): string {
+  if (r.type !== "evidence") return "";
+  const name = sourceName(r);
+  if (!name || !par) return name;
+  const same = (ctx.byParent.get(par.id) ?? []).filter((x) => x.type === "evidence" && sourceName(x) === name);
+  return same.length > 1 ? `${name} ${same.indexOf(r) + 1}` : name;
 }
 
 const TYPE_LABELS: Record<RecordType, string> = {
@@ -358,7 +368,10 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
     body = teased ? `${teaserHtml(r)}<div class="body" id="${escapeHtml(teaserBodyId(r.id))}">${bodyHtml()}</div>` : `<div class="body">${bodyHtml()}</div>`;
     // Nested evidence: a tall card is capped at Summary and Detail, and this opens it.
     // The same button for a section's lead, which Summary cuts to a few lines. It shows only where text is cut.
-    if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false" hidden>Show all</button>`;
+    // A source's own opener is named for its source (data-of; reader.ts capSync keeps the name in step with Show all and Show less), so a claim and its
+    // source no longer carry two controls both called "Show all".
+    const of = par ? ownSourceName(r, par, ctx) : "";
+    if (par || LEAD_TYPES.includes(r.type)) body += `<button type="button" class="ev-more" aria-expanded="false"${of ? ` data-of="${escapeHtml(of)}" aria-label="Show all of ${escapeHtml(of)}"` : ""} hidden>Show all</button>`;
     // Where the evidence comes from: outside the capped text, so it is never cut off or folded away.
     if (r.type === "evidence") body += evidenceSourceLine(r, ctx.doc.repoUrls) + (ctx.excerpts?.has(r.id) ? excerptHtml(ctx.excerpts.get(r.id) as Excerpt) : "");
   }
@@ -448,7 +461,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   // (docApprovalLine). The author page keeps the stamp's node, hidden, for the one quiet line in the record's "..." menu; a reader finds it on the id's hover title.
   const foot =
     `<div class="rec-foot">${appr && ctx.author ? `<span class="appr" hidden>${escapeHtml(appr)}</span>` : ""}` +
-    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
+    `${ctx.simple ? "" : `<button class="ask-rec" type="button" aria-label="${escapeHtml(recCommentLabel(r.type, ownSourceName(r, par, ctx)))}" title="Comment on this"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg></button>`}</div>`;
   // The footer stays before the sources, where it always was: scripts that look for a record's own footer or button find it first.
   // The margin notes of the record: connections, sources, pending evidence and (added by the page script) comments. One block, so the rail can stack them beside the record.
   // The rail is one quiet row (relations, code changed) and comments. Sources and pending evidence sit under the text; a nested record draws no rail.
@@ -582,7 +595,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
     const confs = inSec.filter((r) => r.type === "conflict"), nConf = confs.length, cid = escapeHtml(confs[0]?.id ?? "");
     const conf = nConf ? `<a class="sec-conf" href="#rec-${cid}" data-jump="${cid}" title="Two records here say different things. Go to the conflict record: it says how far that is settled.">${nConf} conflict${nConf === 1 ? "" : "s"}</a>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}</div><p class="sec-empty" hidden></p>${drawn}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}</div><p class="sec-empty" hidden></p>${drawn}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}</section>`,
     );
   }
   if (only !== undefined) return parts.join("\n");
@@ -620,6 +633,8 @@ export const DARK_PALETTE = `color-scheme:dark;
  * picks with the Dark/Light button; the pick is kept in localStorage under one key and wins from then on. Print stays light (print.ts).
  */
 export const THEME_KEY = `${STORAGE_PREFIX}-theme`;
+/** The outline rail's hide (F8): "off" while the reader keeps it folded away. Only the hide is kept; showing it again removes the key. */
+export const RAIL_KEY = `${STORAGE_PREFIX}-rail`;
 /** The two palettes. With no data-theme on the root (script off, or before the head script ran) the system setting picks. */
 export const THEME_CSS = `:root,[data-theme="light"]{${LIGHT_PALETTE}}
 [data-theme="dark"]{${DARK_PALETTE}}
@@ -762,13 +777,14 @@ body{counter-reset:sec}
 .rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);padding:0 36px 0 0;cursor:pointer;list-style:none}
 .rec:not([open])>summary{min-height:44px}
 .rec[open]>summary{margin-bottom:var(--s1)}
-/* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus. */
+/* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus.
+   A summary a jump focused (.jd, kept until it blurs) stays flat after its arrival box has gone, so the page does not shift under the reader. */
 .rec.q[open]>summary{position:static;height:0;min-height:0;margin:0;padding:0;overflow:visible}
 .rec.q[open]>summary>:where(:not(.rid):not(.vh)){display:none}
 .rec.q[open]>summary::after{display:none}
-.rec.q[open]>summary:focus-visible:not(.jf)::after{display:block}
-.rec.q[open]>summary:focus-visible:not(.jf){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
-.rec.q[open]>summary:focus-visible:not(.jf)>.rtitle{display:block}
+.rec.q[open]>summary:focus-visible:not(.jf):not(.jd)::after{display:block}
+.rec.q[open]>summary:focus-visible:not(.jf):not(.jd){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
+.rec.q[open]>summary:focus-visible:not(.jf):not(.jd)>.rtitle{display:block}
 .rec>summary::-webkit-details-marker{display:none}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}
@@ -844,7 +860,7 @@ body{counter-reset:sec}
 .rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--graphite);background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 .rec[data-type="note"][data-tone="tip"]>.rbody>.body{border-left-color:var(--brand)}
 .rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:4px;border-left-color:var(--warn);padding-left:10px}
-.rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans)}
 .rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}
 .rbody>.rec-foot{margin-top:0}
@@ -1092,6 +1108,23 @@ function wirePage(){
 export const OUTLINE_JS = `
 const outline=document.querySelector("nav.outline"),outlineList=document.getElementById("outline-list"),crumb=document.querySelector(".bar .crumb");
 let spyCur=null,spyQueued=false;
+// After a #r= jump the rail and the crumb name the record's own section (F2): a record landed in the middle of the screen may sit near the top of its
+// section, where the line the spy reads still falls in the section before. The hold lasts until the reader scrolls: the jump's own scroll is let
+// through until it has been quiet for 250ms; after that any scroll, wheel, touch or scroll key gives the mark back to the spy.
+let spyHold=null,spyHoldArmed=false,spyHoldT=0;
+function spyHoldOn(sec){
+  spyHold=sec||null;spyHoldArmed=false;clearTimeout(spyHoldT);
+  if(spyHold)spyHoldT=setTimeout(()=>{spyHoldArmed=true;},250);
+  spyCur=null;spyRun();
+}
+function spyHoldOff(){if(!spyHold)return;spyHold=null;clearTimeout(spyHoldT);spyQueue();}
+function spyHoldScroll(){
+  if(!spyHold)return;
+  if(spyHoldArmed){spyHoldOff();return;}
+  clearTimeout(spyHoldT);spyHoldT=setTimeout(()=>{spyHoldArmed=true;},250);
+}
+addEventListener("wheel",spyHoldOff,{passive:true});addEventListener("touchmove",spyHoldOff,{passive:true});
+addEventListener("keydown",(e)=>{if(/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key))spyHoldOff();});
 function outlineBuild(){
   if(!outline||!outlineList)return;
   outlineList.replaceChildren();
@@ -1112,18 +1145,26 @@ if(outlineList)outlineList.addEventListener("click",(e)=>{
   const id=el.getAttribute("data-section");
   if(navSection(id))navTarget("s",id);
 });
-// One quiet control folds the section list away. Not stored: every load starts open.
+// One quiet control folds the section list away. The hide is kept like the theme pick (F8): the author's page reloads on every change to the doc, and
+// a rail they hid came back each time. Only the hide is stored; showing the rail again removes the key, so under 1280px it still starts folded.
 const outlineTog=document.getElementById("outline-tog");
+function railKept(){try{return localStorage.getItem("${RAIL_KEY}")==="off";}catch(e){return false;}}
 if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
   const off=!outline.hasAttribute("data-off");
   outline.toggleAttribute("data-off",off);
   outlineTog.setAttribute("aria-expanded",off?"false":"true");
+  try{if(off)localStorage.setItem("${RAIL_KEY}","off");else localStorage.removeItem("${RAIL_KEY}");}catch(e){}
   crumbSync();
 });
 // The crumb is the contents control. From 1100 it opens the column's list (folded under 1280); below, the same list as a sheet or popover (data-pop).
 function wideOutline(){return matchMedia("(min-width: 1100px)").matches;}
 function popOn(){return !!outline&&outline.hasAttribute("data-pop");}
-function crumbSync(){if(crumb)crumb.setAttribute("aria-expanded",String(wideOutline()?!!outline&&!outline.hidden&&!outline.hasAttribute("data-off"):popOn()));}
+function railShown(){return wideOutline()&&!!outline&&!outline.hidden&&!outline.hasAttribute("data-off");}
+function crumbSync(){
+  if(crumb)crumb.setAttribute("aria-expanded",String(wideOutline()?railShown():popOn()));
+  // The Menu's Jump to is the rail's list again: hidden while the rail is on screen (F6, P26), back under 1100px or with the rail folded.
+  if(typeof jump==="object"&&jump)jump.classList.toggle("railed",railShown());
+}
 function outlineFocusCur(){
   if(!outlineList)return;
   const a=outlineList.querySelector("a[aria-current]")||outlineList.querySelector("a");
@@ -1155,8 +1196,8 @@ if(outline)outline.addEventListener("keydown",(e)=>{
 });
 document.addEventListener("pointerdown",(e)=>{if(popOn()&&!outline.contains(e.target)&&!crumb.contains(e.target))setPop(false);});
 addEventListener("resize",()=>{if(popOn()&&wideOutline())setPop(false);crumbSync();});
-// Under 1280px there is no room for the column beside the text: it starts folded and opens over the page.
-if(outlineTog&&outline&&matchMedia("(max-width: 1279px)").matches){outline.setAttribute("data-off","");outlineTog.setAttribute("aria-expanded","false");}
+// Under 1280px there is no room for the column beside the text: it starts folded and opens over the page. A kept hide folds it at every width.
+if(outlineTog&&outline&&(railKept()||matchMedia("(max-width: 1279px)").matches)){outline.setAttribute("data-off","");outlineTog.setAttribute("aria-expanded","false");}
 crumbSync();
 function spyRun(){
   spyQueued=false;
@@ -1167,10 +1208,12 @@ function spyRun(){
   let cur=null;
   for(const s of secs){if(s.getBoundingClientRect().top<=limit)cur=s;}
   if(secs.length&&scrollY+innerHeight>=document.documentElement.scrollHeight-2)cur=secs[secs.length-1];
+  if(spyHold&&secs.includes(spyHold))cur=spyHold;
   const id=cur?cur.id:null;
   if(id!==spyCur){
     spyCur=id;
-    if(outlineList)outlineList.querySelectorAll("a").forEach(a=>{if(cur&&a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});
+    // The rail and the Menu's Jump to mark the same row (F6).
+    for(const list of [outlineList,jumpList])if(list)list.querySelectorAll("a").forEach(a=>{if(cur&&a.getAttribute("href")==="#"+id)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");});
     // Sections only: the comments list marks its open card with data-cur too, and that mark is not this spy's to clear.
     document.querySelectorAll("[data-cur]").forEach(e=>{if(!e.closest("#asks-list"))e.removeAttribute("data-cur");});
     if(cur)cur.setAttribute("data-cur","");
@@ -1193,7 +1236,7 @@ function spyRun(){
   }
 }
 function spyQueue(){if(spyQueued)return;spyQueued=true;requestAnimationFrame(spyRun);}
-addEventListener("scroll",spyQueue,{passive:true});addEventListener("resize",spyQueue);
+addEventListener("scroll",()=>{spyHoldScroll();spyQueue();},{passive:true});addEventListener("resize",spyQueue);
 `;
 const SCRIPT = `
 const main=document.getElementById("doc");

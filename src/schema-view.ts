@@ -39,7 +39,7 @@ const sameWords = (a: ColDef, b: ColDef) => a.type === b.type && colWords(a).joi
 function wasHtml(now: ColDef, was: ColDef): string {
   const differs = colWords(now).join("|") !== colWords(was).join("|");
   const words = differs ? colWords(was).map((w) => (w.startsWith("fk to ") ? `FK &rarr; ${esc(w.slice(6))}` : esc(w))) : [];
-  return `was: ${code(was.type)}${words.length ? ` ${words.join(", ")}` : ""}`;
+  return `was: <code class="sch-was">${esc(was.type)}</code>${words.length ? ` ${words.join(", ")}` : ""}`;
 }
 
 const HEAD = (changes: boolean) => `<thead><tr>${changes ? `<th scope="col">Change</th>` : ""}<th scope="col">Column</th><th scope="col">Type</th><th scope="col">Keys</th><th scope="col">Notes</th></tr></thead>`;
@@ -199,6 +199,7 @@ html:not([data-sch]) .sch-p[data-view="erd"]:not([data-state="changes"]){display
 .sch-tn{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--t2)}
 .sch-tm{margin-left:var(--s2);font:700 var(--t2)/1.3 var(--sans)}
 .sch-t td code{font-size:.92em;overflow-wrap:normal;white-space:nowrap}
+.sch-t td code.sch-was{padding-inline:0}
 .sch-t td{white-space:nowrap}
 .sch-t td:last-child{white-space:normal;min-width:14ch}
 .sch-t .sch-m{min-width:11ch;font-weight:700;border-left:3px solid transparent;padding-left:var(--s2)}

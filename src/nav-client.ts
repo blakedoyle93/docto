@@ -38,13 +38,20 @@ export function navNoteHtml(): string {
 }
 
 export const NAV_CSS = `
+/* The dead-link note (F10): plain words and Dismiss; it also goes on the reader's next scroll or jump, fading out like a toast. */
+.nav-note{transition:opacity 150ms var(--ease)}
+.nav-note.nn-out{opacity:0}
 .nav-note{position:fixed;z-index:9;left:50%;bottom:calc(20px + var(--lift,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 2*var(--pad));margin:0;padding:6px 6px 6px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:500 var(--t2)/1.4 var(--sans);box-shadow:var(--shadow)}
 .nn-t{min-width:0}
 .nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .doc-section>.sec-head>h2:focus{outline:none}
-.doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 /* The #r= box hugs the record's text column (the measure), not the margin-note gutter beside it; drawn (wide) records are boxed across. */
-@supports selector(:has(a)){.rec>summary.jf:focus-visible{outline:none}.rec:has(>summary.jf:focus-visible)::before{content:"";position:absolute;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf:focus-visible)::before{width:auto;right:-8px}}
+/* The arrival mark (F3) is drawn from .jf alone, not :focus-visible (which the browser grants or withholds by how the focus came), so it reads the same
+   at every width; it stays until the reader's next click or scroll. The jump's flash tint is drawn inside the same box, behind the text, so it hugs the
+   measure too and does not run into the margin gutter. */
+@supports selector(:has(a)){.rec>summary.jf{outline:none}.rec:has(>summary.jf){isolation:isolate}.rec.flash:has(>summary.jf){background:none}.rec:has(>summary.jf)::before{content:"";position:absolute;z-index:-1;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec.flash:has(>summary.jf)::before{background:var(--blue-tint);animation:jf-tint 1.8s ease-in both}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf)::before{width:auto;right:-8px}}
+@keyframes jf-tint{0%,40%{background-color:var(--blue-tint)}100%{background-color:transparent}}
 @media print{.nav-note{display:none!important}}
 `;
 
@@ -59,12 +66,24 @@ let navT={r:null,s:null,t:null,a:null};
 let navSeen=location.hash;
 let navAskWait=null;
 const navNote=document.getElementById("nav-note");
+let navNoteT=0,navNoteArmed=false;
 function navTell(text){
   if(!navNote){say(text);return;}
+  clearTimeout(navNoteT);navNote.classList.remove("nn-out");
   navNote.hidden=false;
   const t=navNote.querySelector(".nn-t");if(t)t.textContent=text;
+  // The page's own settling (a load, a restore) is let through: the next scroll after 400ms closes it.
+  navNoteArmed=false;navNoteT=setTimeout(()=>{navNoteArmed=true;},400);
 }
-function navQuiet(){if(navNote)navNote.hidden=true;}
+// Fades out (150ms; at once under reduced motion), then leaves the tree.
+function navQuiet(){
+  if(!navNote||navNote.hidden)return;
+  clearTimeout(navNoteT);navNoteArmed=false;
+  if(reducedMotion()){navNote.hidden=true;return;}
+  navNote.classList.add("nn-out");
+  navNoteT=setTimeout(()=>{navNote.hidden=true;navNote.classList.remove("nn-out");},160);
+}
+addEventListener("scroll",()=>{if(navNote&&!navNote.hidden&&navNoteArmed)navQuiet();},{passive:true});
 if(navNote)navNote.addEventListener("click",(e)=>{if(e.target.closest(".nn-x"))navQuiet();});
 function navState(){
   return {why:typeof whyOn==="function"&&whyOn(),r:navT.r,s:navT.s,t:navT.t,a:navT.a};
@@ -85,6 +104,13 @@ function navTarget(k,v,push){
   navQuiet();
   navWrite(push!==false);
 }
+// A jump glides only when its target is within 2 viewports (F4): a long smooth scroll was still under way 2s later. Farther, it lands at once and
+// the arrival mark carries the continuity. Reduced motion and the first load always land at once.
+function navGlide(el,instant){
+  if(instant||reducedMotion())return false;
+  const r=el.getBoundingClientRect(),vh=innerHeight||800;
+  return Math.abs(r.top+r.height/2-vh/2)<=2*vh;
+}
 // A record: revealed (its folds, its sources chip and the approved-only filter give way), opened, scrolled to, focused and flashed.
 // Returns the record, or null when the doc has no such record: then nothing moves.
 function navShow(id,instant){
@@ -93,18 +119,29 @@ function navShow(id,instant){
   let p=rec.parentElement?rec.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   rec.open=true;
-  rec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"center"});
-  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){s.classList.add("jf");s.addEventListener("blur",()=>s.classList.remove("jf"),{once:true});s.focus({preventScroll:true});}
+  rec.scrollIntoView({behavior:navGlide(rec,instant)?"smooth":"auto",block:"center"});
+  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){navMark(s);s.focus({preventScroll:true});}
   flashOnly(rec);
+  // The rail and the crumb name the record's own section until the reader scrolls (render.ts spyHoldOn).
+  if(typeof spyHoldOn==="function")spyHoldOn(rec.closest(".doc-section,#trail"));
   return rec;
 }
+// The arrival mark (F3): one record at a time, kept until the reader's next click or scroll. The jump's own scroll is let through until it has been
+// quiet for 250ms; a wheel, a touch move or a scroll key clears it at once.
+let navMarked=null,navMarkArmed=false,navMarkT=0;
+function navMarkOff(){if(!navMarked)return;navMarked.classList.remove("jf");navMarked=null;clearTimeout(navMarkT);}
+function navMarkWait(){clearTimeout(navMarkT);navMarkT=setTimeout(()=>{navMarkArmed=true;},250);}
+function navMark(s){navMarkOff();navMarked=s;navMarkArmed=false;s.classList.add("jf","jd");s.addEventListener("blur",()=>s.classList.remove("jd"),{once:true});navMarkWait();}
+addEventListener("scroll",()=>{if(!navMarked)return;if(navMarkArmed)navMarkOff();else navMarkWait();},{passive:true});
+for(const ev of ["pointerdown","wheel","touchmove"])addEventListener(ev,navMarkOff,{passive:true});
+addEventListener("keydown",(e)=>{if(/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key))navMarkOff();});
 function navSecEl(id){return [...main.querySelectorAll(".doc-section")].find(s=>s.getAttribute("data-section")===id)||null;}
 function navSection(id,instant){
   const sec=navSecEl(id);
   if(!sec)return null;
   // A section the approved-only filter emptied gives way to the jump, like a record a jump lands on.
   if(sec.hidden&&approvedOnly())setApprovedOnly(false);
-  sec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"start"});
+  sec.scrollIntoView({behavior:navGlide(sec,instant)?"smooth":"auto",block:"start"});
   const h=sec.querySelector("h2");
   if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true});}
   return sec;

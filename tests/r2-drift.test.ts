@@ -37,15 +37,9 @@ describe("2. schema Changes row at 390 reads '~ total, changed' (LEDGER line 85)
   });
 });
 
-describe("3. .sec-more: a target of 24px or more where it is a control, no visual growth", () => {
-  const rule = (sel: string) => READER_CSS.split("\n").find((l) => l.startsWith(sel + "{")) ?? "";
-  it("the box stays 30px; its ::after hit area makes the target 44px (measured 42px in Chrome, above 24px)", () => {
-    const box = Number(/min-height:(\d+)px/.exec(rule(".sec-more"))?.[1]);
-    const inset = /inset:-(\d+)px 0/.exec(rule(".sec-more::after"));
-    expect(box).toBe(30);
-    expect(rule(".sec-more")).toMatch(/position:relative/);
-    expect(inset).not.toBeNull();
-    expect(box + 2 * Number(inset![1])).toBeGreaterThanOrEqual(44);
+describe("3. .sec-more: cut as dead in r2-chrome 11 (nothing in the page script unhid it)", () => {
+  it("no .sec-more rule is left", () => {
+    expect(READER_CSS).not.toContain(".sec-more");
   });
 });
 

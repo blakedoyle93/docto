@@ -115,11 +115,11 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .launcher-btn .lc-i{display:block;width:44px;height:44px;transform-origin:50% 88%;
   filter:drop-shadow(2px 0 0 var(--paper)) drop-shadow(-2px 0 0 var(--paper)) drop-shadow(0 2px 0 var(--paper)) drop-shadow(0 -2px 0 var(--paper)) drop-shadow(0 6px 6px rgb(20 26 56 / .22));
   transition:transform 220ms cubic-bezier(.34,1.56,.64,1);
-  animation:lc-float 6s ease-in-out infinite,lc-hop 24s linear infinite}
+  animation:lc-float 6s ease-in-out 1,lc-hop 1.1s linear 4.9s 1}
 .launcher-btn .lc-i svg{display:block;width:100%;height:100%}
-@keyframes lc-float{0%,100%{translate:0 0;rotate:-1.5deg}50%{translate:0 -4px;rotate:1.5deg}}
-/* A 24s loop; the hop is the last 1.1s. */
-@keyframes lc-hop{0%,95.4%{scale:1 1}96.2%{scale:1.08 .9}97.4%{scale:.94 1.1}98.6%{scale:1.04 .96}100%{scale:1 1}}
+/* Once after load, then still (P21, ledger R3-E): one 6s float that starts and ends at rest, so nothing snaps when it stops, and one 1.1s hop that lands as the float ends. */
+@keyframes lc-float{0%,100%{translate:0 0;rotate:0deg}25%{translate:0 -2px;rotate:-1.5deg}50%{translate:0 -4px;rotate:0deg}75%{translate:0 -2px;rotate:1.5deg}}
+@keyframes lc-hop{0%{scale:1 1}17%{scale:1.08 .9}43%{scale:.94 1.1}70%{scale:1.04 .96}100%{scale:1 1}}
 .launcher-btn:focus-visible .lc-i{transform:scale(1.18) rotate(-6deg);animation-play-state:paused}
 .launcher-btn:active .lc-i{transform:scale(.94);transition-duration:90ms;transition-timing-function:ease-out}
 .launcher-btn::before,.launcher-btn::after{content:"";position:absolute;opacity:0;pointer-events:none;clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%)}
@@ -132,20 +132,22 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .launcher-btn:hover::before{animation:lc-spark 620ms cubic-bezier(.16,1,.3,1) 60ms 1 both}
 .launcher-btn:hover::after{animation:lc-spark 520ms cubic-bezier(.16,1,.3,1) 200ms 1 both}}
 @keyframes lc-spark{0%{opacity:0;transform:scale(0) rotate(0)}35%{opacity:1;transform:scale(1.15) rotate(45deg)}60%{opacity:1;transform:scale(.9) rotate(70deg)}100%{opacity:0;transform:scale(0) rotate(90deg)}}
-/* Open: the mark holds still and slightly large, no sparkles. */
-.launcher-btn[aria-expanded="true"] .lc-i{animation:none;transform:scale(1.1) rotate(0)}
+/* Open: the mark holds still and slightly large, no sparkles. Paused, not removed, so closing the Menu does not replay the load motion. */
+.launcher-btn[aria-expanded="true"] .lc-i{animation-play-state:paused;transform:scale(1.1) rotate(0)}
 .launcher-btn[aria-expanded="true"]::before,.launcher-btn[aria-expanded="true"]::after{animation:none;opacity:0}
 @media (max-width:699px){:root{--lift:calc(var(--launch) + var(--s3) + env(safe-area-inset-bottom,0px))}
 .launcher-btn .lc-i{width:36px;height:36px}
-/* Phone tuck: while the page scrolls down the mark slides 55% off the right edge, back 400ms after it stops or at once on scroll up (chrome script sets data-tuck). */
+/* Phone tuck (P18, review-IK F1): at rest the mark sits 55% off the right edge at 70%, so it is never on the line being read. It comes out on scroll up
+   (the chrome script clears data-tuck; scrolling down sets it again), while it has focus, while the Menu is open and while a pill sits beside it (data-pill). */
 .launcher{transition:translate 180ms var(--ease),opacity 180ms var(--ease)}
-.launcher[data-tuck]{translate:55% 0;opacity:.7}}
+.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"])){translate:55% 0;opacity:.7}}
 @media (prefers-reduced-motion:reduce){
 .launcher-btn .lc-i{animation:none;transition:none}
 .launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{transform:none}
 .launcher-btn:hover::before,.launcher-btn:focus-visible::before,.launcher-btn:hover::after,.launcher-btn:focus-visible::after{animation:none;opacity:1}
 .launcher-btn[aria-expanded="true"] .lc-i{transform:none}
-.launcher,.launcher[data-tuck]{transition:none;translate:none;opacity:1}}
+/* Reduced motion keeps the tuck's place (it is placement, not decoration) and drops the slide. */
+.launcher{transition:none}}
 .hm-btn:hover,.hm-btn[aria-expanded="true"]{color:var(--ink)}
 .hm-note{margin:0;padding:2px 14px 6px 0;color:var(--graphite);font-size:var(--t1);line-height:1.3}
 .hm-h{margin:0;padding:6px 14px 4px 0;color:var(--graphite);font-size:var(--t1)}
@@ -192,9 +194,13 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 #so-say:empty{min-height:0}
 .hm-more-pop .so-all:disabled{opacity:.5;cursor:default}
 .hm-more-pop .jump-pop,.hm-more-pop .hm-share-pop{position:static;width:auto;max-height:none;padding:0 0 4px 14px;border-left:2px solid var(--hair);margin-left:14px;box-shadow:none;background:none;overflow:visible}
-.hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none}
+.hm-more-pop .jump-pop ol{margin:0;padding:0;list-style:none;counter-reset:jl}
 .hm-more-pop .jump a{padding:4px 12px}
-.hm-more-pop .jump.nosec{display:none}
+/* Numbered and marked like the rail (F6): the section's number in graphite, the one being read in ink and bold with the rail's 2px ink rule. */
+.hm-more-pop .jump a::before{counter-increment:jl;content:counter(jl);flex:none;min-width:1.6em;color:var(--graphite);font-variant-numeric:lining-nums tabular-nums}
+.hm-more-pop .jump a[aria-current]{box-shadow:inset 2px 0 var(--ink);font-weight:700}
+.hm-more-pop .jump a[aria-current]::before{color:var(--ink)}
+.hm-more-pop .jump.nosec,.hm-more-pop .jump.railed,.hm-more-pop #asks-btn[data-none]{display:none}
 .hm-more-pop .why-c{margin-left:auto}
 .hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
 .why-back{margin-left:auto}
@@ -204,6 +210,10 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-share-fb{display:grid;gap:4px;padding:0 14px 8px 0}
 .hm-share-fb label{font-size:var(--t1);color:var(--graphite)}
 .hm-share-fb input{min-height:44px;padding:0 8px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);color:var(--ink);font:400 var(--t2)/1 var(--sans)}
+/* The reader page says its comment count beside the record (the margin line), in the rail badge and in the Menu's Comments row, which opens the same
+   list as the bar's boxed count (ask-client.ts asksBtn and cmChip both call asksOpen). So the bar's box goes on the reader page (F7, P25, P26). The
+   author's bar keeps it: there it is the work left ("N open"). */
+html:not([data-author]) #cm-chip{display:none!important}
 .btn-primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .btn-primary:hover{background:var(--brand);border-color:var(--brand);color:var(--paper)}
 .bar-br{display:none}
@@ -306,9 +316,12 @@ if(chMore){
   // A group with no row to show is hidden, so its hairline never stands alone at the top, the foot or beside another. Read from the rows themselves
   // (a hidden row, a hidden wrapper, a Jump to with no sections), so it is right while the menu is shut too.
   const chGroups=()=>{
+    // The Comments row with none open is a zero, not a control (F9, P6, P23): hidden like "N to review" and History. The row's own script
+    // (ask-client.ts) names it "Comments, none open" then; the open count brings it back.
+    {const ab=document.getElementById("asks-btn");if(ab){const none=/^Comments, none open/.test(ab.getAttribute("aria-label")||"");if(none!==ab.hasAttribute("data-none"))ab.toggleAttribute("data-none",none);}}
     chMore.pop.querySelectorAll(".hm-g").forEach((g)=>{
       const has=[...g.querySelectorAll("button,a[href]")].some((el)=>{
-        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.classList&&p.classList.contains("nosec")))return false;}
+        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.hasAttribute&&p.hasAttribute("data-none"))||(p.classList&&(p.classList.contains("nosec")||p.classList.contains("railed"))))return false;}
         return true;
       });
       if(g.hidden===has)g.hidden=!has;
@@ -316,7 +329,7 @@ if(chMore){
   };
   chGroups();
   chMore.onOpen=()=>{chGroups();};
-  if(typeof MutationObserver==="function")new MutationObserver(chGroups).observe(chMore.pop,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class"]});
+  if(typeof MutationObserver==="function")new MutationObserver(chGroups).observe(chMore.pop,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class","aria-label"]});
   const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop");
   const sb=document.getElementById("share-btn"),sp=document.getElementById("share-pop");
   // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is the Menu.
@@ -326,6 +339,15 @@ if(chMore){
     el.focus=(o)=>{if(chMore.open)own(o);else chMore.btn.focus(o);};
   }
   jb.addEventListener("click",()=>{const on=jp.hidden;jp.hidden=!on;jb.setAttribute("aria-expanded",String(on));chMore.place();});
+  // One fold open at a time (F5, P6): opening Share, Jump to, Write a note, History or the approved list closes the others, each through its own
+  // button so its own script tidies up. Runs after the button's own handler (the click bubbles here), so the one just opened reads expanded.
+  const FOLDS=".jump-b,.hm-share-btn,.so-b";
+  chMore.pop.addEventListener("click",(e)=>{
+    const b=e.target.closest&&e.target.closest(FOLDS);
+    if(!b||b.getAttribute("aria-expanded")!=="true")return;
+    chMore.pop.querySelectorAll(FOLDS).forEach((o)=>{if(o!==b&&o.getAttribute("aria-expanded")==="true")o.click();});
+    chMore.place();
+  });
   // Share: one link, opened inline. The address is this page's, plus the record the reader is on.
   const say=document.getElementById("share-say"),fb=document.getElementById("share-fb"),url=document.getElementById("share-url");
   const note=document.getElementById("share-note");
@@ -421,16 +443,17 @@ if(chMore){
   const lost=()=>setTimeout(()=>{const a=document.activeElement;if(inPanel&&(!a||a===document.body)){inPanel=false;(opener||chMore.btn).focus();}},0);
   addEventListener("hashchange",lost);addEventListener("popstate",lost);
   document.getElementById("jump-list").addEventListener("click",()=>{chMore.close(false);});
-  // Phone tuck: the mark steps aside while the page scrolls down (CSS moves it under 700px), comes back at once on scroll up and 400ms after the scrolling stops. Never while the menu is open.
-  {let ly=typeof scrollY==="number"?scrollY:0,tt=0;
-    const back=()=>{clearTimeout(tt);chMore.host.removeAttribute("data-tuck");};
+  // Phone tuck (F1): under 700px the tucked mark is the rest state. Scroll up brings it out, scroll down tucks it again; focus, an open Menu and data-pill
+  // (a recording, a save or the agent's work: the page scripts set it) keep it out in CSS. 700 and up it never tucks.
+  {let ly=typeof scrollY==="number"?scrollY:0,wide=innerWidth>=700;
+    const out=()=>chMore.host.removeAttribute("data-tuck");
+    const tuck=()=>{if(innerWidth<700&&!chMore.host.hasAttribute("data-pill"))chMore.host.setAttribute("data-tuck","");};
+    tuck();
     addEventListener("scroll",()=>{
       const y=scrollY,d=y-ly;ly=y;
-      // Not while a recording, a save or the agent's work is on (the pill beside it must stay beside it): the page scripts set data-pill.
-      if(innerWidth>=700||chMore.open||chMore.host.hasAttribute("data-pill")){back();return;}
-      if(d>0&&y>0){chMore.host.setAttribute("data-tuck","");clearTimeout(tt);tt=setTimeout(back,400);}
-      else if(d<0)back();
+      if(innerWidth>=700){out();return;}
+      if(d>0)tuck();else if(d<0)out();
     },{passive:true});
-    chMore.btn.addEventListener("click",back);}
+    addEventListener("resize",()=>{const w=innerWidth>=700;if(w)out();else if(wide)tuck();wide=w;});}
 }
 `;

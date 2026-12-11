@@ -10,7 +10,7 @@ export const AGENT_CSS = `
 body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-pill .rec-t{padding:7px 0}
 .ag-main{flex:1 1 auto;min-width:0;min-height:44px;margin:0 -12px;padding:0 12px;border:0;border-radius:var(--round);background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit;overflow-wrap:anywhere}
-.ag-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.ag-main:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 .ag-stop{margin-right:-8px}
 /* The result card: above the octopus where the Menu opens (about 360px), a bottom sheet under 600px. Existing tokens only; the visual designer settles the rest. */
 .ag-card{position:fixed;z-index:7;right:max(var(--s4),env(safe-area-inset-right,0px));bottom:calc(var(--toast-h,0px) + max(var(--s4),env(safe-area-inset-bottom,0px)) + var(--launch,56px) + var(--s3));width:min(360px,calc(100vw - 2*var(--s4)));max-height:min(60dvh,520px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:var(--s3);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);font:400 var(--t2)/1.45 var(--sans)}
@@ -21,21 +21,21 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 /* A recording's plan (U5): the whole text, never clamped, two headed lists, then the question and Go ahead under it. The card is taller for it. */
 .ag-card.ag-plan{max-height:min(80dvh,720px)}
 .ag-card.ag-plan:focus{outline:none}
-.ag-card.ag-plan:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-card.ag-plan:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .ag-card p{overflow-wrap:anywhere}
 .ag-h{color:var(--graphite);font:700 var(--t1)/1.3 var(--sans)}
 .ag-list{margin:calc(-1*var(--s2)) 0 0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);overflow-wrap:anywhere}
 .ag-list:empty{display:none}
 .ag-jump{display:block;width:100%;min-height:44px;margin:0;padding:var(--s2) 0;border:0;border-radius:var(--round);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
 .ag-jump:hover{color:var(--brand)}
-.ag-jump:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-jump:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .ag-n{color:var(--graphite);font:700 var(--t1)/1.3 var(--sans)}
 /* Pick 5: a reply line that starts with m:ss is a press target; its fold (his words, the frame at that time) opens under it. The time is underlined, open or shut: no colour carries it. */
 .ag-lines{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
 .ag-ts{display:block;width:100%;min-height:44px;margin:0;padding:var(--s2) 0;border:0;border-radius:var(--round);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .ag-tsn{text-decoration:underline;text-underline-offset:3px;font-variant-numeric:tabular-nums}
 .ag-ts:hover .ag-tsn,.ag-ts[aria-expanded="true"] .ag-tsn{text-decoration-thickness:2px}
-.ag-ts:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-ts:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .ag-fold{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);margin:0 0 var(--s2);padding-left:var(--s3);border-left:2px solid var(--graphite)}
 .ag-fold[hidden]{display:none}
 .ag-fw{white-space:pre-wrap}
@@ -49,7 +49,7 @@ body:has(#rec-pill:not([hidden])) .ag-pill{display:none}
 .ag-cb.ag-quiet{border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:400}
 .ag-cb.ag-quiet:hover:not(:disabled){background:transparent;color:var(--ink);text-decoration-thickness:2px}
 .ag-cb:disabled{opacity:.4;cursor:default}
-.ag-cb:focus-visible,.ag-tool>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ag-cb:focus-visible,.ag-tool>summary:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .ag-tool>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--graphite);font:600 var(--t1)/1.3 var(--sans)}
 .ag-tool .ag-t{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 var(--s2)}
 .ag-say{font:700 var(--t1)/1.3 var(--sans)}
