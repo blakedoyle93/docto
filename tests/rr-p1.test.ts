@@ -22,12 +22,12 @@ async function postChunk(token?: string) {
 }
 
 describe("item 1: the recorder is on the reader page", () => {
-  it("the reader page carries the recorder once, with no Record row", () => {
+  it("the reader page carries the recorder once, and (since P5) its Record row", () => {
     const html = renderDoc(doc());
     expect(count(html, "function wkStart(")).toBe(1);
     expect(html).toContain("getDisplayMedia");
     expect(html).toContain(WT_READER_UPLOAD);
-    expect(html).not.toContain('id="mi-record"');
+    expect(count(html, 'id="mi-record"')).toBe(1);
   });
   it("the author page carries it once too, and keeps its Record row", () => {
     const html = renderDoc(doc(), { token: "t", base: "b" });

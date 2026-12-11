@@ -242,6 +242,8 @@ export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSign
   const input = inputArgs(inp.media);
   if (!input) return { ok: false, why: "I could not open this recording's files safely, so I left it alone." };
   const deadline = Date.now() + budgetMs;
+  // ffmpeg reads no further than the recording's own length and a minute: a file longer than its claimed duration is never read whole.
+  const cap = ["-t", String(Math.ceil(Math.max(0, inp.durationMs) / 1000) + 60)];
   const tooLong = (): Prepared => ({ ok: false, why: `Getting this recording ready took longer than ${Math.round(budgetMs / 60_000)} minutes, so I stopped. Try a shorter one.` });
   /** One tool run, held to what is left of the budget; false when it failed or there was no time left. */
   const step = (file: string, args: string[], ms: number): Promise<boolean> => {
@@ -254,7 +256,7 @@ export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSign
     rmSync(wav, { force: true });
     try {
       say("audio");
-      const a = await step(ffmpeg, ["-nostdin", "-loglevel", "error", ...input, "-ar", "16000", "-ac", "1", "-y", wav], AUDIO_MS);
+      const a = await step(ffmpeg, ["-nostdin", "-loglevel", "error", ...input, ...cap, "-ar", "16000", "-ac", "1", "-y", wav], AUDIO_MS);
       if (Date.now() >= deadline && !signal.aborted) return tooLong();
       if (!a || !fileOk(wav)) return { ok: false, why: "I could not get the sound out of this recording (ffmpeg failed). Record again, or check ffmpeg runs." };
       say("words");
@@ -287,7 +289,7 @@ export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSign
           if (!fileOk(out)) {
             say(`frames ${i + 1}/${times.length}`);
             clearNonRegular(out);
-            const f = await step(ffmpeg, ["-nostdin", "-loglevel", "error", "-ss", String(s), ...input, "-frames:v", "1", "-vf", "scale=1200:-2", "-y", out], FRAME_MS);
+            const f = await step(ffmpeg, ["-nostdin", "-loglevel", "error", "-ss", String(s), ...input, ...cap, "-frames:v", "1", "-vf", "scale=1200:-2", "-y", out], FRAME_MS);
             if (!f || !fileOk(out)) continue;
             private600(out);
           }

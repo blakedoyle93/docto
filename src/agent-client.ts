@@ -619,7 +619,8 @@ function agFoldToggle(id,st,key){
   agFoldPaint(key,st);
 }
 function agFoldPaint(key,st){
-  const c=document.getElementById("ag-card");if(!c)return;
+  // Anywhere on the page: the agent card's reply, and the held and kept comments placed from a reader's recording.
+  const c=document;
   const f=agFolds.get(key);
   for(const b of c.querySelectorAll("[data-ts]"))if(b.getAttribute("data-ts")===key)b.setAttribute("aria-expanded",String(!!(f&&f.open)));
   for(const d of c.querySelectorAll("[data-fold]"))if(d.getAttribute("data-fold")===key)agFoldFill(d,f,st);
@@ -635,7 +636,7 @@ function agFoldFill(d,f,st){
   const x=f.d;
   if(x.past){say(a+" is past the end of this recording"+(x.len>=0?", which is "+agFmt(x.len)+" long.":"."));return;}
   const b=agFmt(x.len>=0?Math.min(x.to*1000,Math.max(x.len,st.s*1000)):x.to*1000),range=a===b?a:a+" to "+b;
-  if(x.words.length)d.append(el("p","ag-n","You said, "+range),el("p","ag-fw",x.words.join(" ")));
+  if(x.words.length)d.append(el("p","ag-n",(st.who?st.who+" said, ":"You said, ")+range),el("p","ag-fw",x.words.join(" ")));
   else say("No words saved for "+range+".");
   if(f.img){
     const im=el("img","ag-frame");im.alt="The page at "+agFmt(x.frame*1000);im.decoding="async";im.src=f.img;

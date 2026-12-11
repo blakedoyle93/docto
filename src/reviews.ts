@@ -266,21 +266,26 @@ export function loadReviewsCached(file: string): ReviewSet {
   return set;
 }
 
-/** How much the reviews folder holds: files that are reviews, and bytes of everything directly in it. */
-export function reviewsFolderSize(file: string): { files: number; bytes: number } {
+/**
+ * How much the reviews folder holds: files that are reviews, and bytes of everything directly in it. This doc's held comments (from a
+ * reader's recording, not yet kept) are counted apart in `held`, and not in files or bytes: they have their own cap (reader-record.ts HELD_MAX).
+ */
+export function reviewsFolderSize(file: string): { files: number; bytes: number; held: { files: number; bytes: number } } {
   const dir = reviewsDirOf(file);
-  let files = 0, bytes = 0;
+  const heldNames = new Set(loadReviewsCached(file).held.map((r) => `${r.id}.json`));
+  let files = 0, bytes = 0, hf = 0, hb = 0;
   for (const n of namesIn(dir)) {
     try {
       const s = statSync(join(dir, n));
       if (!s.isFile()) continue;
+      if (heldNames.has(n)) { hf++; hb += s.size; continue; }
       bytes += s.size;
       if (n.endsWith(".json")) files++;
     } catch {
       // Gone while we looked.
     }
   }
-  return { files, bytes };
+  return { files, bytes, held: { files: hf, bytes: hb } };
 }
 
 export function loadReviews(file: string): ReviewSet {
@@ -380,15 +385,19 @@ export function writeReview(file: string, review: Review): void {
 
 export type Found = { ok: true; review: Review } | { ok: false; error: string };
 
-/** One of this doc's reviews (or an unassigned one) by its id, or by the end of its id when that names exactly one. */
-export function findReview(file: string, id: string): Found {
+/**
+ * One of this doc's reviews (or an unassigned one) by its id, or by the end of its id when that names exactly one.
+ * `held`: look among the comments held from a reader's recording instead (the author's keep and drop); without it a held id is named as held.
+ */
+export function findReview(file: string, id: string, opts: { held?: boolean } = {}): Found {
   const set = loadReviews(file);
-  const all = [...set.mine, ...set.unassigned];
+  const all = opts.held ? set.held : [...set.mine, ...set.unassigned];
   const exact = all.find((r) => r.id === id);
   if (exact) return { ok: true, review: exact };
   const ends = id.length >= 4 ? all.filter((r) => r.id.endsWith(id)) : [];
   if (ends.length === 1) return { ok: true, review: ends[0] as Review };
   if (ends.length > 1) return { ok: false, error: `"${id}" matches ${ends.length} reviews (${ends.map((r) => r.id).join(", ")}), give the whole id` };
+  if (!opts.held && set.held.some((r) => r.id === id)) return { ok: false, error: `${id} is held from a reader's recording: the author keeps or drops it first` };
   const bad = set.unreadable.find((u) => u.name === `${id}.json`);
   if (bad) return { ok: false, error: `${bad.name} could not be read (${bad.reason})` };
   if (existsSync(join(reviewsDirOf(file), `${id}.json`))) return { ok: false, error: `${id} belongs to another doc, not ${docIdOf(file)}` };
@@ -445,15 +454,29 @@ export function withReviewLock<T>(file: string, id: string, fn: () => T, wait = 
  * now, write it. A change computed from an older copy can therefore never undo one made in between.
  * `who` says whether an unassigned review may be changed (the author) or only this doc's own.
  */
-export function updateReview(file: string, id: string, change: (current: Review) => { ok: true; review: Review } | { ok: false; error: string }, who: "author" | "reader" = "author", wait = LOCK_WAIT_MS): { ok: true; review: Review } | { ok: false; error: string; missing?: true } {
+export function updateReview(file: string, id: string, change: (current: Review) => { ok: true; review: Review } | { ok: false; error: string }, who: "author" | "reader" = "author", wait = LOCK_WAIT_MS, opts: { held?: boolean } = {}): { ok: true; review: Review } | { ok: false; error: string; missing?: true } {
   return withReviewLock(file, id, () => {
     const set = loadReviews(file);
-    const current = set.mine.find((r) => r.id === id) ?? (who === "author" ? set.unassigned.find((r) => r.id === id) : undefined);
+    // `held` (the author's Keep): only a comment still held from a reader's recording. Without it a held one is never reached.
+    const current = opts.held ? (who === "author" ? set.held.find((r) => r.id === id) : undefined) : set.mine.find((r) => r.id === id) ?? (who === "author" ? set.unassigned.find((r) => r.id === id) : undefined);
     if (!current) return { ok: false as const, error: "no such review", missing: true as const };
     const next = change(current);
     if (!next.ok) return next;
     writeReview(file, next.review);
     return next;
+  }, wait);
+}
+
+/**
+ * The author's Drop on a comment held from a reader's recording: its file is removed, under its lock. It was never on a page or in a
+ * count, so this is not a delete of anyone's comment. Anything not held (a kept one, another doc's) is refused.
+ */
+export function dropHeld(file: string, id: string, wait = LOCK_WAIT_MS): { ok: true } | { ok: false; error: string; missing?: true } {
+  if (!isReviewFileId(id)) return { ok: false, error: "invalid review id" };
+  return withReviewLock(file, id, () => {
+    if (!loadReviews(file).held.some((r) => r.id === id)) return { ok: false as const, error: "no such held comment", missing: true as const };
+    unlinkSync(join(reviewsDirOf(file), `${id}.json`));
+    return { ok: true as const };
   }, wait);
 }
 

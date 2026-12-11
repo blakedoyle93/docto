@@ -140,9 +140,13 @@ export function cleanDone(body: unknown): { ok: true; value: WtDone } | { ok: fa
   if (!Array.isArray(o.log)) return { ok: false, error: "log must be a list" };
   if (o.log.length > WT_MAX_EVENTS) return { ok: false, error: `the log has more than ${WT_MAX_EVENTS} events` };
   const events: Record<string, unknown>[] = [];
+  // One start event: a log of repeated starts (each carrying hashes, and a role once written) could pass WT_MAX_EVENTS and still outgrow EVENTS_MAX.
+  let started = false;
   for (const r of o.log) {
     const c = cleanEvent(r);
-    if (c) events.push(c);
+    if (!c) continue;
+    if (c.kind === "start") { if (started) continue; started = true; }
+    events.push(c);
   }
   const surface = typeof o.surface === "string" && (SURFACES as readonly string[]).includes(o.surface) ? o.surface : "none";
   const kind = (m[1] as string).toLowerCase();
