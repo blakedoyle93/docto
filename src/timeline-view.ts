@@ -63,10 +63,14 @@ export const TIMELINE_CSS = `
 .tl-d>summary{display:flex;align-items:center;gap:var(--s2);width:max-content;max-width:100%;list-style:none;cursor:pointer}
 .tl-d>summary::-webkit-details-marker{display:none}
 .tl-d>summary:hover .tl-label{text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}
-.tl-main>.tl-label{padding-left:calc(11px + var(--s1) + var(--s2))}
+/* One left edge for a row's words (R5-12): a label with no fold, and an opened row's text, start where a fold's label does, past the 7px chevron (2px before, --s1 after) and the --s2 gap. */
+.tl-d>.tl-text,.tl-main>.tl-label,.tl-main>.tl-label+.tl-text{padding-left:calc(9px + var(--s1) + var(--s2))}
+/* No hover tint on a row (R5-12): the part tint (elements.ts) ran from between the dot and the date to past the measure. The label's underline and the comment dot say it can be pointed at. */
+.tl>.tl-row[data-el]:hover{background-color:transparent}
 @media (max-width:699px),(pointer:coarse){.tl-d>summary{min-height:44px}}
 .tl-main{min-width:0}
-.tlrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
+/* The caption sits on the text edge (R5-12): back over the figure's 6px pad, which only the rule and its dots need. */
+.tlrec figcaption{margin:8px 0 0 -6px;color:var(--graphite);font-size:var(--t2)}
 @media(min-width:640px){.tl-row{grid-template-columns:120px 1fr;gap:14px}.tl-dc{flex-direction:column;padding-top:2px}}
 @media print{.tl-d::details-content{content-visibility:visible!important;display:block!important;height:auto!important}.tl-d>summary::before{display:none}.tl-row{break-inside:avoid}}`;
 

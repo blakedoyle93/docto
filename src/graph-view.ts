@@ -218,7 +218,7 @@ export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<stri
   const first = items[0] as Item;
   const rest = items.slice(1);
   const more = rest.length
-    ? `<details class="rel-more"><summary aria-label="${rest.length} more related ${rest.length === 1 ? "record" : "records"}">+${rest.length}</summary><ul class="rel-list" aria-label="Related records">${rest
+    ? `<details class="rel-more"><summary aria-label="${rest.length} more related ${rest.length === 1 ? "record" : "records"}">and ${rest.length} more</summary><ul class="rel-list" aria-label="Related records">${rest
         .map((it) => `<li${it.warn ? " data-warn" : ""}>${link(it)}${word(it)}</li>`)
         .join("")}</ul></details>`
     : "";
@@ -262,7 +262,7 @@ ${KCOLOR}
 .rel{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .rel::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--graphite)}
 .rel[data-warn]::before{background:var(--warn)}
-.rel>a,.rel>.rel-t{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rel>a,.rel>.rel-t{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rel a{color:var(--graphite);text-decoration-color:var(--hair);text-underline-offset:.2em}
 .rel a:hover{color:var(--ink);text-decoration-color:var(--ink)}
 .rel-w{flex:none;font:600 var(--t1)/1 var(--sans)}
@@ -272,15 +272,18 @@ ${KCOLOR}
 .rel>a.rel-a{white-space:normal;overflow:visible}
 .rail>.rel:has(>.rel-a){height:auto;min-height:0}
 .rel[data-warn]>.rel-w{color:var(--warn)}
-.rel-more>summary{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 var(--s2);border-radius:var(--round);background:var(--brand-tint);color:var(--ink);font:600 var(--t1)/1 var(--sans);list-style:none;cursor:pointer}
+/* "and N more" (R5-11): plain words at the end of the link, the shared fold chevron after them (P4); no pill, no fill. */
+.rel-more>summary{display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans);white-space:nowrap;list-style:none;cursor:pointer}
 .rel-more>summary::-webkit-details-marker{display:none}
-.rel-more>summary:hover{background:color-mix(in oklch,var(--ink) 8%,var(--brand-tint))}
+.rel-more>summary:hover{color:var(--ink)}
+.rel-more>summary::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.rel-more[open]>summary::after{transform:rotate(45deg)}
 .rel-list{margin:var(--s2) 0 0;padding:0;list-style:none;max-height:min(320px,50vh);overflow:auto;font:500 var(--t2)/1.4 var(--sans)}
 .rel-list li{display:flex;gap:var(--s2);align-items:baseline;padding:var(--s1) 0}
 .rel-list a{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
 .rel-list .rel-w{color:var(--graphite)}
 .rel-list li[data-warn] .rel-w{color:var(--warn)}
-@media(max-width:1099px){.rel-more{display:block;flex:none}.rel{flex-wrap:wrap}.rel-more[open]{flex:1 1 100%;order:9}.rel-more>summary{box-sizing:content-box;border-block:10px solid transparent;background-clip:padding-box}}
+@media(max-width:1099px){.rel-more{display:block;flex:none}.rel{flex-wrap:wrap}.rel-more[open]{flex:1 1 100%;order:9}.rel:has(>.rel-more)>:is(a,.rel-t){max-width:calc(100% - 8.5em)}}
 @media(prefers-reduced-motion:no-preference){.rel-more[open]>.rel-list{animation:rel-in 120ms var(--ease)}@keyframes rel-in{from{opacity:0;transform:translateY(4px)}}}
 @media print{.graph-panel .fl-node rect,.graph-panel .fl-node polygon,.gp-sw{print-color-adjust:exact;-webkit-print-color-adjust:exact}.graph-panel .fl{max-width:560px}.graph-panel .fl-svg{height:auto!important}.rel{display:none}}
 `;
@@ -315,7 +318,7 @@ function graphClick(e){
   flashRecord(id,a);
 }
 main.addEventListener("click",graphClick);
-// The "+N" list: Esc and a click outside close it, and focus goes back to its chip.
+// The "and N more" list: Esc and a click outside close it, and focus goes back to its row.
 function relClose(m,back){m.open=false;if(back){const s=m.querySelector("summary");if(s)s.focus();}}
 document.addEventListener("keydown",e=>{if(e.key!=="Escape"||e.defaultPrevented)return;const m=main.querySelector(".rel-more[open]");if(m&&m.contains(document.activeElement)){e.preventDefault();relClose(m,true);}});
 document.addEventListener("click",e=>{main.querySelectorAll(".rel-more[open]").forEach(m=>{if(!m.contains(e.target))relClose(m,false);});});

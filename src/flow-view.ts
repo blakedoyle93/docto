@@ -32,6 +32,19 @@ export function wrapBoxLabel(label: string): string {
   return best < 0 ? label : label.slice(0, best) + "\n" + label.slice(best + 1);
 }
 const wrapFlow = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.map((n) => ({ ...n, label: wrapBoxLabel(n.label) })) });
+/** The phone drawing's shorter box line, used only when the drawing would not fit a phone frame at its floor scale (R5-2). */
+const PHONE_LINE = 16;
+/** A one-line box label past PHONE_LINE, set on two lines at its most even space: the phone drawing's boxes get narrower, so two columns fit a 390 frame. */
+export function wrapPhoneLabel(label: string): string {
+  if (label.length <= PHONE_LINE || label.indexOf("\n") >= 0) return label;
+  let best = -1, worst = Infinity;
+  for (let i = label.indexOf(" "); i >= 0; i = label.indexOf(" ", i + 1)) {
+    const m = Math.max(i, label.length - i - 1);
+    if (m < worst) { worst = m; best = i; }
+  }
+  return best < 0 ? label : label.slice(0, best) + "\n" + label.slice(best + 1);
+}
+const wrapPhone = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.map((n) => ({ ...n, label: wrapPhoneLabel(n.label) })) });
 /** An arrow's label width before the page measures it: 12.5px Newsreader runs 5.6 to 6.7px a character. */
 const ELABEL_CH = 6.3;
 
@@ -44,6 +57,8 @@ export const FLOW_PHONE_W = 348;
 /** The phone drawing sets its labels larger, so it may be drawn smaller and stay at 11px: 13.75 x 0.8. */
 export const FLOW_PHONE_MIN = 0.8;
 export const FLOW_PHONE_LABEL = 13.75;
+/** A flow record's frame on a 390px phone, measured on the page (the record's padding and the frame's border off). */
+export const FLOW_PHONE_FRAME = 333;
 /**
  * The widest drawing whose smallest label (12.5px) is still 6pt on A4. The sheet is 182mm between its margins and a
  * flow's frame is 646px of that: 646 x 12.5 / 8 = 1009. A wider flow prints its top-to-bottom drawing instead.
@@ -193,13 +208,15 @@ export function flowScrollW(W: number, cw: number, min: number, any = false): nu
 
 /**
  * Where a flow record's scrolling frame opens. At the drawing's left edge when the first box (fx, fw in drawing units,
- * at scale s) is whole in the frame from there. Else with the first box in the middle, moved back so the frame's left
+ * at scale s) is whole in the frame from there, or starts in view from there. Else with the first box in the middle, moved back so the frame's left
  * edge cuts no box (`boxes` are [left, right] in px), as long as the first box stays whole in the frame.
  * Inlined into the page script.
  */
 export function flowStripStart(sw: number, frame: number, fx: number, fw: number, s: number, boxes: number[][]): number {
   const max = Math.max(0, sw - frame), a = fx * s, b = (fx + fw) * s;
-  if (!(fw > 0) || b + 8 <= frame) return 0;
+  // At rest the frame is at its left edge whenever the first box is in view from there (R5-2): it is only moved when
+  // the first box would start in the last 60px of the frame or past it.
+  if (!(fw > 0) || b + 8 <= frame || a + 60 <= frame) return 0;
   const mid = Math.max(0, Math.min(max, (a + b) / 2 - frame / 2));
   let x = mid;
   for (let pass = 0; pass < boxes.length; pass++) {
@@ -211,6 +228,16 @@ export function flowStripStart(sw: number, frame: number, fx: number, fw: number
     if (!moved) break;
   }
   return Math.round(b <= x + frame ? x : mid);
+}
+
+/**
+ * A frame from 700px on that cannot hold a flow record's drawing as written at its natural size shows the record's
+ * top-to-bottom drawing instead, when that one is whole in the frame at the phone floor (FLOW_PHONE_MIN): narrow enough,
+ * and no taller than the 720px frame cap (R5-13: the whole drawing shows at rest, nothing scrolls sideways). `W` is the
+ * drawing as written, `aw` and `ah` the top-to-bottom one, in drawing units. Inlined into the page script.
+ */
+export function flowWideSwap(frame: number, W: number, aw: number, ah: number): boolean {
+  return frame > 0 && W > frame + 1 && aw * 0.8 <= frame && ah * 0.8 <= 720;
 }
 
 /** Where a scrolling frame opens: the first box (fx, fw in drawing units, at scale s) in the middle, as far as the ends allow. Inlined into the page script. */
@@ -367,7 +394,13 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
   if (wide.width * FLOW_MIN_SCALE > FLOW_PHONE_W) {
     // A left-to-right flow goes top to bottom; one that already does is drawn again in the tight phone layout.
     const down = { ...flow, dir: flow.dir === "LR" || flow.dir === "RL" ? ("TD" as const) : flow.dir };
-    const L = layoutFlow(wrapFlow(down), true, true);
+    let L = layoutFlow(wrapFlow(down), true, true);
+    // Two roots side by side are past a phone's frame with the usual box line: set their labels shorter (R5-2), so the
+    // drawing rests whole at its left edge instead of scrolling. Kept only when it is narrower.
+    if (L.width * FLOW_PHONE_MIN > FLOW_PHONE_FRAME) {
+      const T = layoutFlow(wrapPhone(down), true, true);
+      if (T.width < L.width) L = T;
+    }
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
   return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
@@ -411,9 +444,10 @@ ${startX.toString()}
 ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
 ${flowStripStart.toString()}
+${flowWideSwap.toString()}
 ${flowPath.toString()}
 // A screen under 700px. A flow record that carries a top-to-bottom drawing (the fl-alt template) shows that one there,
-// and the drawing as written from 700px (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
+// and the drawing as written from 700px unless that is past its frame and the top-to-bottom one is whole (R5-13) (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
 // arrowhead id (one inside a hidden drawing gives none); playback is told to light whichever drawing is shown.
 function flowNarrow(root){
   const mq=typeof matchMedia==="function"?matchMedia("(max-width:699px)"):null;
@@ -438,8 +472,13 @@ function flowNarrow(root){
       if(narrow){wide.setAttribute("hidden","");alt.removeAttribute("hidden");}else{alt.setAttribute("hidden","");wide.removeAttribute("hidden");}
       if(typeof fig.dispatchEvent==="function"&&typeof Event==="function")fig.dispatchEvent(new Event("fl-swap"));
     };
-    set(!!mq.matches);
-    if(mq.addEventListener)mq.addEventListener("change",e=>{set(!!e.matches);wireFlows(fig);});
+    // From 700px a drawing past its frame at its natural size shows the top-to-bottom one when that one is whole (R5-13).
+    const aw=+src.getAttribute("data-w")||0,ah=+src.getAttribute("data-h")||0,W=+wide.getAttribute("data-w")||0;
+    const want=()=>!!mq.matches||flowWideSwap(fig.getBoundingClientRect().width,W,aw,ah);
+    let was=want();
+    set(was);
+    if(mq.addEventListener)mq.addEventListener("change",()=>{was=want();set(was);wireFlows(fig);});
+    if(typeof ResizeObserver==="function"){const ro=new ResizeObserver(()=>{const now=want();if(now!==was){was=now;set(now);wireFlows(fig);}});ro.observe(fig);}
   });
 }
 function wireFlows(root){
