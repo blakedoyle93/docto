@@ -192,3 +192,19 @@ describe("item 3: a kept comment says it came from a recording", () => {
     expect(s).toContain("delete out.held;");
   });
 });
+
+describe("item 4: the reader's prompt", () => {
+  it("a voice-only turn's rules never say it has a tool; a turn with frames says Read only", async () => {
+    const { readerRules } = await import("../src/reader-record.js");
+    expect(readerRules(false)).not.toMatch(/one tool|Read,/);
+    expect(readerRules(false)).toMatch(/no tools/i);
+    expect(readerRules(true)).toMatch(/one tool, Read/);
+  });
+  it("a plain remark, praise included, gets a line without ask", async () => {
+    const { readerPrompt } = await import("../src/reader-record.js");
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr5p-")));
+    const { prompt } = readerPrompt({ doc, docName: "d.md", id: "wt-20261211T100000-aaaaaa", durationMs: 10_000, dir, segments: [{ startMs: 1000, endMs: 3000, text: "That part is really clear." }] as any, frames: [], canReadFrames: false, reader: "Mara" });
+    expect(prompt).toMatch(/praise included/);
+    expect(prompt).toMatch(/"that part is really clear"[^\n]*without ask|without ask[^\n]*"that part is really clear"/i);
+  });
+});

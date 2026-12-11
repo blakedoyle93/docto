@@ -17,7 +17,7 @@ import { BACKLOG_MAX, unanswered, type Unanswered } from "./listen.js";
 import { loadDocConfig } from "./doc-config.js";
 import { MEDIA_FILE, findTools, pointedAt, prepare, resolveMedia, walkPrompt, windows, type Frame, type Segment, type Window } from "./transcribe.js";
 import { WT_ID, readReplies, writeReply } from "./walkthrough.js";
-import { READER_RULES, parseAnswer, placeComments, readLog, readerArgs, readerOf, readerPrompt, writeHeld, type PlaceContext } from "./reader-record.js";
+import { parseAnswer, placeComments, readLog, readerArgs, readerOf, readerPrompt, readerRules, writeHeld, type PlaceContext } from "./reader-record.js";
 import { parseDoc } from "./parse.js";
 import { keyDir, loadKey } from "./listen-key.js";
 import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, readSays, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
@@ -573,7 +573,7 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     const wordAsk = it.review !== undefined && it.review !== null && ASK_WORDS[it.review.kind] !== undefined;
     const extra = it.walk ? WALK_RULES : it.last ? (it.last.plan ? GO_RULES : ANSWER_RULES) : "";
     // Order: our flags, then the variadic lists last. --strict-mcp-config: only our docto server. --setting-sources user: the doc folder's own settings never widen anything.
-    const args = it.reader ? readerArgs({ system: READER_RULES, framesRules: it.reader.framesRules, keyDenied: keyDenied() }) : [
+    const args = it.reader ? readerArgs({ system: readerRules(it.reader.framesRules.length > 0), framesRules: it.reader.framesRules, keyDenied: keyDenied() }) : [
       "-p", "--output-format", "stream-json", "--verbose",
       "--mcp-config", mcpFile, "--strict-mcp-config", "--setting-sources", "user",
       "--append-system-prompt", extra ? `${system}\n\n${extra}` : system, "--permission-mode", "dontAsk",
