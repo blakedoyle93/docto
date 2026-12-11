@@ -336,7 +336,7 @@ export function flowStepsHtml(f: Flow, title: string, elements?: Map<string, Ele
 /** A standalone flow record body: drawing, step list (the playback), caption. The record's title row already says the caption, so the figcaption is kept for a screen reader and the ask script but not shown (said once). */
 export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: Map<string, ElementRef>): string {
   // A left-to-right flow too wide for paper at a readable size also carries a top-to-bottom drawing of itself, which is
-  // the one printed (flowPrintOn). Same boxes, arrows and keys. On a screen the drawing as written is always the one shown.
+  // the one printed (flowPrintOn) and the one shown under 700px (flowNarrow). Same boxes, arrows and keys.
   const decor: FlowDecor = elements ? { elements } : {};
   const wide = layoutFlow(flow, false, true);
   let alt = "";
@@ -359,7 +359,7 @@ function flowPrintOn(){
   flowPaper=[];
   document.querySelectorAll(".flowrec").forEach(fig=>{
     if(fig.closest("[hidden]"))return;
-    const kids=[...fig.children],fl=kids.find(c=>c.classList.contains("fl")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
+    const kids=[...fig.children],fl=kids.find(c=>c.classList.contains("fl")&&!c.hasAttribute("hidden")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
     const alt=t&&t.content?t.content.querySelector(".fl"):null;
     if(!fl||!alt||fl.classList.contains("fl-phone")||!(+fl.dataset.w>${FLOW_PAPER_W}))return;
     const c=alt.cloneNode(true);
@@ -388,7 +388,38 @@ ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
 ${flowStripStart.toString()}
 ${flowPath.toString()}
+// A screen under 700px. A flow record that carries a top-to-bottom drawing (the fl-alt template) shows that one there,
+// and the drawing as written from 700px (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
+// arrowhead id (one inside a hidden drawing gives none); playback is told to light whichever drawing is shown.
+function flowNarrow(root){
+  const mq=typeof matchMedia==="function"?matchMedia("(max-width:699px)"):null;
+  if(!mq)return;
+  root.querySelectorAll(".flowrec").forEach(fig=>{
+    if(fig.getAttribute("data-narrow"))return;
+    const kids=[...fig.children],wide=kids.find(c=>c.classList.contains("fl")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
+    const src=t&&t.content?t.content.querySelector(".fl"):null;
+    if(!wide||!src)return;
+    fig.setAttribute("data-narrow","1");
+    let alt=null;
+    const set=(narrow)=>{
+      if(narrow&&!alt){
+        alt=src.cloneNode(true);alt.classList.add("fl-narrow");
+        alt.querySelectorAll("marker").forEach(m=>{
+          const was=m.getAttribute("id"),now=was+"-narrow";m.setAttribute("id",now);
+          alt.querySelectorAll("[marker-end]").forEach(p=>{if(p.getAttribute("marker-end")==="url(#"+was+")")p.setAttribute("marker-end","url(#"+now+")");});
+        });
+        wide.before(alt);
+      }
+      if(!alt)return;
+      if(narrow){wide.setAttribute("hidden","");alt.removeAttribute("hidden");}else{alt.setAttribute("hidden","");wide.removeAttribute("hidden");}
+      if(typeof fig.dispatchEvent==="function"&&typeof Event==="function")fig.dispatchEvent(new Event("fl-swap"));
+    };
+    set(!!mq.matches);
+    if(mq.addEventListener)mq.addEventListener("change",e=>{set(!!e.matches);wireFlows(fig);});
+  });
+}
 function wireFlows(root){
+  flowNarrow(root);
   // A flow record shows the drawing as it was written at every width: where it is wider than its frame at a readable
   // size, the frame is a strip that scrolls sideways and the step list under it brings each hop into view.
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
@@ -398,7 +429,7 @@ function wireFlows(root){
     let pinned=null;
     // In a flow record the list view sits beside the drawing; a mock trace panel delegates its own clicks.
     const fig=fl.parentElement;
-    if(fig&&fig.classList.contains("flowrec"))fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
+    if(fig&&fig.classList.contains("flowrec")&&!fl.classList.contains("fl-narrow"))fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
     // A flow record traces the whole path through a box: everything that leads to it and everything it leads to.
     // The record graph and a mock trace keep the one-hop neighbour highlight.
     const trace=!!fig&&fig.classList.contains("flowrec");

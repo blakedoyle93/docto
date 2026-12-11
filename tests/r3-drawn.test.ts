@@ -36,3 +36,43 @@ describe("1. a drawn record's step list folds to Steps · N under its player", (
     expect(SEQ_CSS).toMatch(/@media \(max-width:479px\)\{[^@]*\.seqrec\[data-narrow-list\] \.pb-fold::details-content\{content-visibility:visible/);
   });
 });
+
+import { FLOW_SCRIPT } from "../src/flow-view.js";
+import { SEQ_SCRIPT } from "../src/sequence-view.js";
+import { PLAYBACK_SCRIPT } from "../src/playback.js";
+import type { El } from "./fake-dom.js";
+
+/** A flow record wired in the fake page with the viewport `narrow` (max-width:699px) or not. */
+function wired(html: string, narrow: boolean) {
+  const root = parseHtml(html);
+  const env: Record<string, unknown> = {
+    flashRecord: () => {}, reducedMotion: () => true, addEventListener: () => {},
+    matchMedia: (q: string) => ({ matches: q.includes("699") ? narrow : false, addEventListener() {} }),
+    ResizeObserver: class { observe() {} disconnect() {} }, setTimeout: () => 0, clearTimeout: () => {},
+  };
+  const names = Object.keys(env);
+  const api = new Function(...names, `${FLOW_SCRIPT}${SEQ_SCRIPT}${PLAYBACK_SCRIPT}\nreturn {wireFlows,wirePlayback};`)(...names.map((k) => env[k])) as Record<string, (r: El) => void>;
+  api.wireFlows!(root); api.wirePlayback!(root);
+  return root;
+}
+
+describe("2. under 700px a flow record shows its top-to-bottom drawing", () => {
+  const html = flowRecordHtml(flow(CHECKOUT), "Checkout", "f1");
+  it("narrow: the top-to-bottom drawing is shown with its own arrowhead, the wide one hidden, and playback lights the shown one", () => {
+    const root = wired(html, true);
+    const fls = root.querySelectorAll(".flowrec > .fl");
+    expect(fls.length).toBe(2);
+    const shown = fls.filter((f) => !f.hasAttribute("hidden"));
+    expect(shown.length).toBe(1);
+    expect(shown[0]!.className).toContain("fl-phone");
+    const ids = root.querySelectorAll("marker").map((m) => m.getAttribute("id"));
+    expect(new Set(ids).size).toBe(ids.length);
+    (root.querySelector(".fl-step[data-i=\"1\"]") as El).click();
+    expect(shown[0]!.className).toContain("play");
+  });
+  it("wide: the drawing as written, no copy", () => {
+    const root = wired(html, false);
+    expect(root.querySelectorAll(".flowrec > .fl").length).toBe(1);
+    expect(root.querySelector(".flowrec > .fl")!.className).not.toContain("fl-phone");
+  });
+});

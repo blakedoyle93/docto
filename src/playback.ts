@@ -154,14 +154,19 @@ function wirePlayback(root){
     if(pb.getAttribute("data-wired"))return;
     pb.setAttribute("data-wired","1");
     let steps;try{steps=JSON.parse(pb.getAttribute("data-steps")||"[]");}catch(e){steps=[];}
-    const fig=pb.parentElement,fl=fig?fig.querySelector(".fl"):null;
+    const fig=pb.parentElement;
+    // The drawing shown: a flow record under 700px shows its top-to-bottom copy (flowNarrow), which says "fl-swap".
+    const shown=()=>fig?fig.querySelector(".fl:not([hidden])")||fig.querySelector(".fl"):null;
+    let fl=shown();
     if(!fl||!Array.isArray(steps)||!steps.length)return;
     const isSeq=pb.getAttribute("data-pb")==="sequence";
-    const nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")],edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];
+    let nodes=[],edges=[];
+    const parts=()=>{nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")];edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];};
+    parts();
     // A flow or sequence record's step list is the control itself (flowStepsHtml, sequenceStepsHtml): a row a step, in
     // the order of the walk, and no caption strip, arrows or dots. A mock trace keeps those, with its list beside it.
     const list=pb.classList.contains("pb-list");
-    const rows=list?[...pb.querySelectorAll(".fl-steps>li:not(.hop-note)")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    const rows=[...(list?pb.querySelectorAll(".fl-steps > li"):fig.querySelectorAll(".hops li"))].filter(li=>!li.classList.contains("hop-note"));
     const btns=list?rows.map(r=>r.querySelector(".fl-step")):[];
     const cap=pb.querySelector(".pb-t"),count=pb.querySelector(".pb-k"),play=pb.querySelector(".pb-play"),prev=pb.querySelector(".pb-prev"),next=pb.querySelector(".pb-next");
     if(!play||(!list&&(!cap||!count||!prev||!next)))return;
@@ -228,6 +233,7 @@ function wirePlayback(root){
       timer=setTimeout(tick,PB_MS);
     };
     draw();
+    if(typeof fig.addEventListener==="function")fig.addEventListener("fl-swap",()=>{const was=fl;fl=shown();if(fl===was)return;was.classList.remove("play");parts();draw();});
     if(list){
       // A press anywhere on a row shows its hop; a press on the row being shown lets it go. A linked box and a
       // comment mark in a row keep their own press, and so does text the reader has just selected.
@@ -235,7 +241,7 @@ function wirePlayback(root){
         const t=e.target;if(!t||!t.closest)return;
         if(t.closest(".pb-play")){toggle();return;}
         if(t.closest(".hop-link,.el-n,a"))return;
-        const li=t.closest(".fl-steps>li"),k=li?rows.indexOf(li):-1;if(k<0)return;
+        const li=t.closest(".fl-steps > li"),k=li?rows.indexOf(li):-1;if(k<0)return;
         const onBtn=!!t.closest(".fl-step"),sel=typeof getSelection==="function"?getSelection():null;
         if(!onBtn&&sel&&!sel.isCollapsed)return;
         stop();
