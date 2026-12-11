@@ -5,6 +5,7 @@ import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
 import { flowStripStart, flowWideSwap, FLOW_PHONE_MIN } from "../src/flow-view.js";
 import { GRAPH_CSS } from "../src/graph-view.js";
+import { TIMELINE_CSS } from "../src/timeline-view.js";
 import { El, parseHtml } from "./fake-dom.js";
 
 const page = (f: string) => parseHtml(renderLens(parseDoc(readFileSync(`examples/${f}`, "utf8"), f).doc, "eng"));
@@ -73,5 +74,17 @@ describe("R5-11: the related-records fold under a drawing is words, not a pill",
     // The shared fold chevron: a 7px graphite mark drawn with two borders, right when shut, down when open.
     expect(GRAPH_CSS).toContain(".rel-more>summary::after{");
     expect(GRAPH_CSS).toContain(".rel-more[open]>summary::after{transform:rotate(45deg)}");
+  });
+});
+
+describe("R5-12: timeline caption, hover and opened body sit on their edges", () => {
+  it("the caption is pulled back over the figure's 6px pad, onto the text edge", () => {
+    expect(TIMELINE_CSS).toContain(".tlrec figcaption{margin:8px 0 0 -6px;");
+  });
+  it("hovering a row tints nothing (the elements.ts part tint is overridden with higher specificity)", () => {
+    expect(TIMELINE_CSS).toContain(".tl>.tl-row[data-el]:hover{background-color:transparent}");
+  });
+  it("an opened row's text starts under its title, past the chevron and the gap", () => {
+    expect(TIMELINE_CSS).toContain(".tl-d>.tl-text,.tl-main>.tl-label,.tl-main>.tl-label+.tl-text{padding-left:calc(9px + var(--s1) + var(--s2))}");
   });
 });
