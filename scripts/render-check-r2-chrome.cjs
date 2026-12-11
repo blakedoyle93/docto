@@ -74,6 +74,24 @@ ITEMS[2] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// F3: the arrival mark stays until the next click or scroll.
+const boxed = (p, id) => p.evaluate((id) => { const r = document.querySelector(`[data-record-id="${id}"]`), c = getComputedStyle(r, "::before"); return c.content !== "none" && c.borderTopWidth === "2px"; }, id);
+ITEMS[3] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `3-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port, "#r=c-cost-personal");
+    await wait(p, 600);
+    await shot(p, `${tag}-flash`);
+    await wait(p, 2600);
+    check(`${tag} still boxed 3s after landing`, await boxed(p, "c-cost-personal"));
+    await shot(p, `${tag}-settled`);
+    await p.mouse.move(w / 2, h / 2); await p.mouse.wheel(0, 200); await wait(p, 400);
+    check(`${tag} a scroll clears the box`, !(await boxed(p, "c-cost-personal")));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

@@ -759,13 +759,14 @@ body{counter-reset:sec}
 .rec>summary{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);padding:0 36px 0 0;cursor:pointer;list-style:none}
 .rec:not([open])>summary{min-height:44px}
 .rec[open]>summary{margin-bottom:var(--s1)}
-/* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus. */
+/* A quiet record has no label, no status and no ring: its summary row is kept for the keyboard (Tab, Enter, a jump) and takes no room until it has focus.
+   A summary a jump focused (.jd, kept until it blurs) stays flat after its arrival box has gone, so the page does not shift under the reader. */
 .rec.q[open]>summary{position:static;height:0;min-height:0;margin:0;padding:0;overflow:visible}
 .rec.q[open]>summary>:where(:not(.rid):not(.vh)){display:none}
 .rec.q[open]>summary::after{display:none}
-.rec.q[open]>summary:focus-visible:not(.jf)::after{display:block}
-.rec.q[open]>summary:focus-visible:not(.jf){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
-.rec.q[open]>summary:focus-visible:not(.jf)>.rtitle{display:block}
+.rec.q[open]>summary:focus-visible:not(.jf):not(.jd)::after{display:block}
+.rec.q[open]>summary:focus-visible:not(.jf):not(.jd){height:auto;min-height:32px;margin-bottom:var(--s1);padding:0 36px 0 0;display:flex;align-items:center}
+.rec.q[open]>summary:focus-visible:not(.jf):not(.jd)>.rtitle{display:block}
 .rec>summary::-webkit-details-marker{display:none}
 .rec>summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;text-align:center;color:var(--graphite);font:700 var(--t3)/1 var(--sans)}
 .rec[open]>summary::after{content:"\\2212"}

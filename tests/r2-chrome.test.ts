@@ -87,6 +87,29 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       } finally { await ctx.close(); }
     }
   }, 90000);
+  it("F3: the arrival box stays on a pasted #r= record at every width until the next click or scroll; the tint hugs the box", async () => {
+    for (const w of [1440, 390]) {
+      const { ctx, page } = await open(READER, w, { hash: "#r=c-cost-personal" });
+      try {
+        const box = () => page.evaluate(() => { const r = document.querySelector('[data-record-id="c-cost-personal"]')!, c = getComputedStyle(r, "::before"); return { on: c.content !== "none" && c.borderTopWidth === "2px", w: parseFloat(c.width), bg: getComputedStyle(r).backgroundColor }; });
+        await page.waitForTimeout(2600);
+        const b = await box();
+        expect(b.on, `${w}: still boxed after the flash`).toBe(true);
+        const measure = await page.evaluate(() => { const r = document.querySelector('[data-record-id="c-cost-personal"]')!; const p = document.createElement("div"); p.style.width = "var(--measure)"; r.appendChild(p); const x = p.getBoundingClientRect().width; p.remove(); return x; });
+        expect(b.w, `${w}: box is the measure`).toBeLessThanOrEqual(measure + 17);
+        await page.mouse.click(5, 300); await page.waitForTimeout(200);
+        expect((await box()).on, `${w}: a click clears it`).toBe(false);
+      } finally { await ctx.close(); }
+    }
+    const { ctx, page } = await open(READER, 1440, { hash: "#r=c-cost-personal" });
+    try {
+      await page.waitForTimeout(1200);
+      const flash = await page.evaluate(() => { const r = document.querySelector('[data-record-id="c-cost-personal"]')!; return { bg: getComputedStyle(r).backgroundColor, tint: getComputedStyle(r, "::before").backgroundColor }; });
+      expect(flash.bg, "no full-width tint on the record").toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+      await page.mouse.move(700, 450); await page.mouse.wheel(0, 300); await page.waitForTimeout(400);
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-record-id="c-cost-personal"]')!, "::before").content), "a scroll clears it").toBe("none");
+    } finally { await ctx.close(); }
+  }, 90000);
 });
 
 export { AUTHOR };

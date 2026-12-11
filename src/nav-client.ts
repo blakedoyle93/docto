@@ -44,7 +44,11 @@ export const NAV_CSS = `
 .doc-section>.sec-head>h2:focus{outline:none}
 .doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 /* The #r= box hugs the record's text column (the measure), not the margin-note gutter beside it; drawn (wide) records are boxed across. */
-@supports selector(:has(a)){.rec>summary.jf:focus-visible{outline:none}.rec:has(>summary.jf:focus-visible)::before{content:"";position:absolute;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf:focus-visible)::before{width:auto;right:-8px}}
+/* The arrival mark (F3) is drawn from .jf alone, not :focus-visible (which the browser grants or withholds by how the focus came), so it reads the same
+   at every width; it stays until the reader's next click or scroll. The jump's flash tint is drawn inside the same box, behind the text, so it hugs the
+   measure too and does not run into the margin gutter. */
+@supports selector(:has(a)){.rec>summary.jf{outline:none}.rec:has(>summary.jf){isolation:isolate}.rec.flash:has(>summary.jf){background:none}.rec:has(>summary.jf)::before{content:"";position:absolute;z-index:-1;top:-8px;bottom:-8px;left:-8px;width:calc(min(100%,var(--measure)) + 16px);border:2px solid var(--brand-pink);border-radius:4px;pointer-events:none}.rec.flash:has(>summary.jf)::before{background:var(--blue-tint);animation:jf-tint 1.8s ease-in both}.rec:is([data-type="flow"],[data-type="sequence"],[data-type="timeline"],[data-type="mock"],[data-type="schema"],[data-type="chart"],[data-type="diagram"],[data-type="problem"],[data-type="options"],[data-type="figure"]):has(>summary.jf)::before{width:auto;right:-8px}}
+@keyframes jf-tint{0%,40%{background-color:var(--blue-tint)}100%{background-color:transparent}}
 @media print{.nav-note{display:none!important}}
 `;
 
@@ -94,12 +98,21 @@ function navShow(id,instant){
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   rec.open=true;
   rec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"center"});
-  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){s.classList.add("jf");s.addEventListener("blur",()=>s.classList.remove("jf"),{once:true});s.focus({preventScroll:true});}
+  const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){navMark(s);s.focus({preventScroll:true});}
   flashOnly(rec);
   // The rail and the crumb name the record's own section until the reader scrolls (render.ts spyHoldOn).
   if(typeof spyHoldOn==="function")spyHoldOn(rec.closest(".doc-section,#trail"));
   return rec;
 }
+// The arrival mark (F3): one record at a time, kept until the reader's next click or scroll. The jump's own scroll is let through until it has been
+// quiet for 250ms; a wheel, a touch move or a scroll key clears it at once.
+let navMarked=null,navMarkArmed=false,navMarkT=0;
+function navMarkOff(){if(!navMarked)return;navMarked.classList.remove("jf");navMarked=null;clearTimeout(navMarkT);}
+function navMarkWait(){clearTimeout(navMarkT);navMarkT=setTimeout(()=>{navMarkArmed=true;},250);}
+function navMark(s){navMarkOff();navMarked=s;navMarkArmed=false;s.classList.add("jf","jd");s.addEventListener("blur",()=>s.classList.remove("jd"),{once:true});navMarkWait();}
+addEventListener("scroll",()=>{if(!navMarked)return;if(navMarkArmed)navMarkOff();else navMarkWait();},{passive:true});
+for(const ev of ["pointerdown","wheel","touchmove"])addEventListener(ev,navMarkOff,{passive:true});
+addEventListener("keydown",(e)=>{if(/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key))navMarkOff();});
 function navSecEl(id){return [...main.querySelectorAll(".doc-section")].find(s=>s.getAttribute("data-section")===id)||null;}
 function navSection(id,instant){
   const sec=navSecEl(id);
