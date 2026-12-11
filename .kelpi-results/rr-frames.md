@@ -1,6 +1,6 @@
 # Lane rr-frames (Reader Record P2) results
 
-Items 1-3 are done. Item 4 is done except the agent step with frames (see below). Tests: `tests/rr-frames.test.ts` has 17 passing. `npx tsc -p .` is green. Full suite skipped (tests deferred). `grep -c rolldown/binding package-lock.json` = 48 (`npm ci`).
+Items 1-4 are done. Tests: `tests/rr-frames.test.ts` has 17 passing. `npx tsc -p .` is green. Full suite skipped (tests deferred). `grep -c rolldown/binding package-lock.json` = 48 (`npm ci`).
 
 ## 1. frameTimes across the whole recording: 1f77167
 - The rule is unchanged while the gap-filtered segment starts fit in 30 and no silence is over 60 s, so short recordings get the same frames as before.
@@ -31,9 +31,12 @@ Items 1-3 are done. Item 4 is done except the agent step with frames (see below)
 | whisper small.en (142 cues) | 100.4 s (the coordinator measured 74.8 s at lower load) |
 | 30 frame seeks, keyframe every 10 s | **2.1 s total** |
 | 30 frame seeks, only one keyframe (worst case) | 165 s total (0.5 s at 1:00, 5.9 s at 7:30, 11.7 s at 14:40) |
-| Agent step (`claude -p`, frames denied, see below) | 31 s, 8 turns, $0.42, 44k cache-create + 79k cache-read tokens |
+| Agent step (`claude -p`, all 30 frames Read) | **46 s wall** (duration_ms 45,653), 32 turns, $0.70, 71k cache-create + 294k cache-read + 3.9k output tokens |
+| Agent step, first run with frames denied (for comparison) | 31 s, 8 turns, $0.42 |
 
 - **Seeks:** fast for real Chrome recordings, because keyframes come every 100 frames. Slow only with a single keyframe, which Chrome does not produce. A one-line arg cannot help that case: `-noaccurate_seek` would return frame 0. No fix made.
-- **Agent step: frames not measured.** My allow rule was `Read(/private/tmp/...)`, but absolute paths need `Read(//private/tmp/...)`. So all 6 frame Reads were denied, and the agent stopped and went by the transcript. It did Read part 1's frames in order (f-18 ... f-165), which supports the progress design.
-- **Next:** rerun with the `//` rule to time the turn with 30 images.
-- Scripts and media are in the session scratchpad `perf/` (time-prepare.mjs, mr-keyframes.cjs, agent.jsonl).
+- **Agent step with frames:** rerun with `Read(//private/tmp/...)`. All 30 frame Reads succeeded, 0 errors, one Read per frame in order. Frames add about 15 s and $0.28 over the transcript-only run. The synthetic frames are `testsrc2` test patterns, so the agent said they do not show the page and proposed no edits, ending on "Go ahead with these?" as asked.
+- **15-min total, real Chrome recording:** about 0.7 + 75-100 + 2 + 46 s, so **2-2.5 min**, dominated by whisper.
+- Scripts and media are in the session scratchpad `perf/` (time-prepare.mjs, mr-keyframes.cjs, agent.jsonl, agent2.jsonl).
+
+LANE DONE
