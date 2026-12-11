@@ -107,12 +107,22 @@ interface SignedWalkthrough {
   hasVideo: boolean;
   hasAudio: boolean;
   eventCount: number;
+  /** "reader" on a reader's recording (Reader Record), with the reader's name. Absent on the author's. */
+  role?: unknown;
+  reader?: unknown;
 }
 
-/** The same kind of signature for a finished walkthrough: every field `docto listen` prints is in it, under its own version tag (so a note's signature never fits a walkthrough). */
+/**
+ * The same kind of signature for a finished walkthrough: every field `docto listen` prints is in it, under its own version tag (so a
+ * note's signature never fits a walkthrough). A reader's recording (role "reader") is signed under v3, which also covers the role and
+ * the reader's name: a role stripped from the manifest leaves a v2 check that fails, so it can never pass as the author's.
+ * An author's recording stays v2, so the ones already on disk still verify.
+ */
 export function signWalkthrough(key: Buffer, m: SignedWalkthrough): string {
   const h = createHmac("sha256", key);
-  for (const f of [`${CMD}-listen-walkthrough-v2`, m.id, m.doc, m.created, m.durationMs, m.mime, m.media, m.bytes, m.hasVideo, m.hasAudio, m.eventCount]) {
+  const base = [m.id, m.doc, m.created, m.durationMs, m.mime, m.media, m.bytes, m.hasVideo, m.hasAudio, m.eventCount];
+  const fields = m.role === "reader" ? [`${CMD}-listen-walkthrough-v3`, ...base, "reader", m.reader] : [`${CMD}-listen-walkthrough-v2`, ...base];
+  for (const f of fields) {
     const b = Buffer.from(String(f ?? ""), "utf8");
     h.update(`${b.length}:`);
     h.update(b);

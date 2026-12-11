@@ -366,3 +366,76 @@ describe("item 3: Save recording on a page with no server", () => {
     expect(a.wkDoneBody(1000, "")).not.toHaveProperty("reader");
   });
 });
+
+// ---- from rr-p3: (a) a reader's role and name are under the manifest signature; (b) listen never prints a reader's recording to the author's agent.
+import { unanswered, startListen } from "../src/listen.js";
+
+async function landed() {
+  const p = place();
+  const r = await importRecording(p.doc, p.rec, { reader: "Ana" });
+  if (!r.ok) throw new Error(r.error);
+  return { ...p, mf: join(p.dir, "walkthroughs", HEADER.id, "manifest.json"), ev: join(p.dir, "walkthroughs", HEADER.id, "events.jsonl") };
+}
+
+describe("rr-p3 follow-ups: role is signed, listen keeps quiet", () => {
+  it("(a) a reader's recording verifies with its role and name, and reaches the runner marked reader", async () => {
+    const p = await landed();
+    const got = unanswered(p.dir, key).filter((u) => u.kind === "walkthrough");
+    expect(got).toHaveLength(1);
+    expect(got[0]!.line).toMatchObject({ role: "reader", reader: "Ana" });
+  });
+
+  it("(a) a stripped role, or a changed name, no longer verifies: it never reaches the author path", async () => {
+    for (const edit of [
+      (m: Record<string, unknown>) => { delete m.role; delete m.reader; },
+      (m: Record<string, unknown>) => { delete m.role; },
+      (m: Record<string, unknown>) => { m.reader = "Blake"; },
+    ]) {
+      const p = await landed();
+      const m = JSON.parse(readFileSync(p.mf, "utf8"));
+      edit(m);
+      writeFileSync(p.mf, JSON.stringify(m));
+      // The log's start event says author too: still refused.
+      writeFileSync(p.ev, readFileSync(p.ev, "utf8").replace('"role":"reader"', '"role":"author"'));
+      expect(verifyWalkthrough(key, m, m.sig)).toBe(false);
+      expect(unanswered(p.dir, key).filter((u) => u.kind === "walkthrough")).toEqual([]);
+    }
+  });
+
+  it("(a) an author's recording is still signed v2: the ones already on disk keep verifying", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr4a-")));
+    writeFileSync(join(dir, "d.md"), DOC);
+    const s = new WalkthroughStore();
+    await s.chunk(join(dir, "d.md"), "d.md", HEADER.id, 0, WEBM);
+    const done = cleanDone({ ...DONE, reader: undefined });
+    if (!done.ok) throw new Error(done.error);
+    const out = await s.finish(join(dir, "d.md"), HEADER.id, done.value, key);
+    expect(out.manifest).not.toHaveProperty("role");
+    expect(verifyWalkthrough(key, out.manifest as never, out.manifest.sig)).toBe(true);
+    const got = unanswered(dir, key).filter((u) => u.kind === "walkthrough");
+    expect(got).toHaveLength(1);
+    expect(got[0]!.line).not.toHaveProperty("role");
+  });
+
+  it("(b) listen prints neither a reader's recording in the backlog nor a new one; the author's still prints", async () => {
+    const p = await landed();
+    const lines: string[] = [];
+    const l = startListen(p.dir, (x) => lines.push(x), () => undefined, { pollMs: 50 });
+    try {
+      const q = place({ ...HEADER, id: "wt-20261211T120002-a1b2c5" });
+      // A second reader recording, landing while listen runs, in the same folder.
+      const r = await importRecording(p.doc, q.rec, { reader: "Ana" });
+      expect(r.ok).toBe(true);
+      const s = new WalkthroughStore();
+      const aid = "wt-20261211T120003-a1b2c6";
+      await s.chunk(p.doc, "d.md", aid, 0, WEBM);
+      const done = cleanDone(DONE);
+      if (!done.ok) throw new Error(done.error);
+      await s.finish(p.doc, aid, done.value, key);
+      await new Promise((res) => setTimeout(res, 400));
+    } finally { l.close(); }
+    const ev = lines.map((x) => JSON.parse(x));
+    expect(ev.filter((e) => e.event === "walkthrough").map((e) => e.id)).toEqual(["wt-20261211T120003-a1b2c6"]);
+    expect(lines.join("\n")).not.toMatch(/"role":"reader"/);
+  });
+});

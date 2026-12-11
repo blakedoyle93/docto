@@ -258,18 +258,19 @@ export interface WtReader { reader: string }
 
 /**
  * Writes events.jsonl and manifest.json into a recording folder whose media is already in place. The one writer for both the
- * routes and `docto record import`. A reader's recording is marked role "reader" with the reader's name, and its start event
- * says reader whatever was sent: neither is under the signature (like thread), and each only narrows what the runner may do.
+ * routes and `docto record import`. A reader's recording is marked role "reader" with the reader's name, both under the signature
+ * (listen-key v3), and its start event says reader whatever was sent.
  */
 export function writeRecording(dir: string, r: { id: string; doc: string; done: WtDone; bytes: number; media: string; key: Buffer | null; who?: WtReader; created?: string }): Record<string, unknown> {
   const evs = r.who ? r.done.events.map((e) => (e.kind === "start" ? { ...e, role: "reader" } : e)) : r.done.events;
   writeFileSync(join(dir, "events.jsonl"), evs.map((e) => JSON.stringify(e)).join("\n") + (evs.length ? "\n" : ""), { flag: "wx", mode: 0o600 });
   const d = r.done;
   const manifest: Record<string, unknown> = { id: r.id, doc: r.doc, created: r.created ?? new Date().toISOString(), durationMs: d.durationMs, mime: d.mime, media: r.media, bytes: r.bytes, hasVideo: d.hasVideo, hasAudio: d.hasAudio, surface: d.surface, events: "events.jsonl", eventCount: evs.length };
+  // A reader's role and name are under the signature (v3): a manifest with them stripped no longer verifies, so it never passes as the author's.
+  if (r.who) { manifest.role = "reader"; manifest.reader = r.who.reader; }
   if (r.key) manifest.sig = signWalkthrough(r.key, manifest as never);
   // After the signature, which does not cover it: the thread only names a saved session to resume, it widens nothing.
   if (!r.who && d.thread && d.thread !== r.id) manifest.thread = d.thread;
-  if (r.who) { manifest.role = "reader"; manifest.reader = r.who.reader; }
   const tmp = join(dir, `manifest.json.${process.pid}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   try { writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`); } finally { closeSync(fd); }

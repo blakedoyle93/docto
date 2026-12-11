@@ -16,7 +16,7 @@ import { BEAT_FRESH_MS, beatInfo, sayHistory, startBeat, type SayHistory } from 
 const MAX_REVIEW_BYTES = 64 * 1024;
 const clip = (s: string, n: number): string => plainMsg(s).slice(0, n);
 
-export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file, and each walkthrough you record, from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. On start it first prints what you filed while it was not running and no agent has answered yet (newest 20, last 7 days, marked "backlog":true, after one {"event":"backlog","count":n} line, with "more":k when k older ones were left out; what an agent is on now is left out too). Notes from readers or imported from GitHub are never printed. Runs no model`;
+export const LISTEN_HELP = `${CMD} listen <folder>   Print one JSON line for each new note you file, and each walkthrough you record, from the page in serve --author, and keep running (Ctrl-C stops it). Run it under Monitor in Claude Code: each line wakes your agent. On start it first prints what you filed while it was not running and no agent has answered yet (newest 20, last 7 days, marked "backlog":true, after one {"event":"backlog","count":n} line, with "more":k when k older ones were left out; what an agent is on now is left out too). Notes from readers or imported from GitHub, and readers' recordings, are never printed. Runs no model`;
 
 /** A review file read once: plain file, parsable, a review. Says nothing about who wrote it. */
 function parseReview(reviewsDir: string, name: string): Review | null {
@@ -215,7 +215,8 @@ function walkthroughChecked(root: string, id: string, key: Buffer, docs: Set<str
   const { id: mid, doc, created, durationMs, mime, media, bytes: size, hasVideo, hasAudio, eventCount, events } = m;
   if (mid !== id || typeof doc !== "string" || typeof created !== "string" || typeof durationMs !== "number" || typeof mime !== "string" || typeof media !== "string" || typeof size !== "number" || typeof hasVideo !== "boolean" || typeof hasAudio !== "boolean" || typeof eventCount !== "number" || events !== "events.jsonl") return null;
   if (!MEDIA_NAME.test(media) || !docs.has(doc)) return null;
-  if (!verifyWalkthrough(key, { id, doc, created, durationMs, mime, media, bytes: size, hasVideo, hasAudio, eventCount }, m.sig)) return null;
+  const reader = m.role === "reader" ? { role: m.role, reader: m.reader } : {};
+  if (!verifyWalkthrough(key, { id, doc, created, durationMs, mime, media, bytes: size, hasVideo, hasAudio, eventCount, ...reader }, m.sig)) return null;
   try {
     const st = lstatSync(join(dir, media));
     if (!st.isFile() || st.size !== size) return null;
@@ -238,6 +239,8 @@ function walkthroughChecked(root: string, id: string, key: Buffer, docs: Set<str
       hasVideo,
       hasAudio,
       created: clip(created, 40),
+      // A reader's recording (signed as one): the runner gives it a reader's turn. listen never prints it to the author's agent.
+      ...(m.role === "reader" ? { role: "reader", reader: clip(typeof m.reader === "string" ? m.reader : "", 80) } : {}),
       // What was said and shown is the person's own, but it is data: it never widens what the agent may do (an agent never approves).
       untrusted: true,
     },
@@ -349,7 +352,8 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
       const v = walkthrough(wdir, n, key, docs);
       if (v === null && !walkSettled(n)) continue;
       walkSeen.add(n);
-      if (v) out(JSON.stringify(v));
+      // A reader's recording is the runner's (a reader's turn, sandboxed), never a wake-up for the author's agent.
+      if (v && v.role !== "reader") out(JSON.stringify(v));
     }
   };
   // A test writes here, between the first look and the backlog read: the start race.
@@ -358,7 +362,7 @@ export function startListen(folder: string, out: (line: string) => void, err: (l
   // Printed once, before anything new, after one count line. Everything else already here stays old news.
   const startKey = loadKey(false);
   if (startKey) {
-    const all = unanswered(folder, startKey);
+    const all = unanswered(folder, startKey).filter((b) => !(b.kind === "walkthrough" && b.line.role === "reader"));
     const back = all.slice(-BACKLOG_MAX);
     if (back.length) {
       out(JSON.stringify({ event: "backlog", count: back.length, ...(all.length > back.length ? { more: all.length - back.length } : {}) }));
