@@ -169,3 +169,29 @@ describe("R6-3: Menu fold rows and 'Log a decision' use the shared chevron, neve
     expect(READER_CSS).toMatch(/:is\([^)]*\.qlog>summary[^)]*\)::before\{content:""/);
   });
 });
+
+describe("R6-4: the timeline takes the trail's anatomy; one hollow-dot stroke (P2, P3)", () => {
+  it("each row: date column, then the dot and title, the state word under the title", () => {
+    const doc = parseHtml(renderDoc(example("doctopus-research")));
+    const rows = doc.querySelectorAll(".tl > .tl-row");
+    expect(rows.length).toBe(3);
+    for (const r of rows) {
+      const kids = r.children;
+      expect(kids[0]!.tagName).toBe("TIME");
+      expect(kids[1]!.classList.contains("tl-b")).toBe(true);
+      const b = kids[1]!;
+      // the title (label or its fold) first, then the state word
+      expect(b.children[0]!.classList.contains("tl-main")).toBe(true);
+      expect(b.querySelector(".tl-st")).not.toBeNull();
+    }
+    expect(flat(rows[0]!.querySelector("time"))).toBe("5 Dec 2026");
+    expect(rows[0]!.querySelector("time .tl-y")).not.toBeNull();
+  });
+  it("the timeline grid and dot match the trail's (56px date column, 13px dot, 2px stroke); the trail's proposed dot is not thinner", async () => {
+    const { TIMELINE_CSS } = await import("../src/timeline-view.js");
+    const s = css(renderDoc(example("doctopus-research")));
+    expect(TIMELINE_CSS).toMatch(/\.tl-row\{[^}]*grid-template-columns:56px minmax\(0,1fr\)/);
+    expect(TIMELINE_CSS).toMatch(/\.tl-b::before\{[^}]*width:13px;height:13px;[^}]*border:2px solid/);
+    expect(s).not.toMatch(/\.tr\[data-state="proposed"\] \.tr-b::before\{[^}]*border-width:1\.5px/);
+  });
+});
