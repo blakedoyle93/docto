@@ -420,7 +420,9 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .dec-meta .tr-meta>time{font-weight:500}
 .dec-rel{min-width:0;overflow-wrap:anywhere}
 .dec-rel a{color:inherit}
-.rec[data-dstate="superseded"]>summary .rtitle,.rec[data-dstate="superseded"]>.rbody>.body{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
+.rec[data-dstate="superseded"]>summary .rtitle{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px;color:var(--graphite)}
+/* R5-10 (P1, P11): a reader who opens it chose to read the old statement: graphite, not struck. The struck title already says it no longer holds. */
+.rec[data-dstate="superseded"]>.rbody>.body{color:var(--graphite)}
 /* R4-3: the superseded decision's one line. Title, "Superseded 6 Dec" and the arrow to its replacement on one row, each cut
    with an ellipsis rather than wrapped; the shared disclosure chevron (reader.ts) at its start; the old body folds under it. */
 .rec[data-dstate="superseded"]>summary{flex-wrap:nowrap;gap:0 var(--s3);min-height:44px;max-width:var(--measure);padding-right:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
@@ -449,7 +451,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .why-i .body>:first-child{margin-top:0}
 .why-i .body p{margin:.6em 0 0}
 .why-i[data-state="superseded"] .body,.why-i[data-state="rejected"] .body{color:var(--graphite)}
-.why-i[data-state="superseded"] .body,.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}
+.why-i[data-state="superseded"] h3{text-decoration:line-through;text-decoration-color:var(--graphite);text-decoration-thickness:1px}.why-i[data-state="superseded"] .body{color:var(--graphite)}
 .why-ev{display:grid;gap:4px;margin:10px 0 0;padding-left:12px;border-left:1px solid var(--ink);max-width:65ch;font:500 var(--t2)/1.45 var(--sans)}
 .why-ev-k,.why-ev-s{margin-right:8px;color:var(--graphite);font-size:var(--t2);font-weight:600}
 .why-ev-k{font-weight:700}

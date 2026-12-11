@@ -172,3 +172,13 @@ describe.skipIf(!canRun)("R5-9: the launcher starts tucked on every load and ign
     } finally { await ctx.close(); }
   }, 30000);
 });
+
+describe("R5-10: an opened superseded decision's body is graphite, not struck; the strike stays on the title (P1, P11)", () => {
+  it("strike on the title only", () => {
+    const s = css(renderDoc(example("doctopus-research")));
+    expect(s).not.toMatch(/\.rec\[data-dstate="superseded"\]>\.rbody>\.body\{[^}]*line-through/);
+    expect(s).not.toMatch(/,\.rec\[data-dstate="superseded"\]>\.rbody>\.body\{text-decoration:line-through/);
+    expect(s).toMatch(/\.rec\[data-dstate="superseded"\]>summary \.rtitle\{text-decoration:line-through;/);
+    expect(s).toMatch(/\.rec\[data-dstate="superseded"\]>\.rbody>\.body\{color:var\(--graphite\)\}/);
+  });
+});
