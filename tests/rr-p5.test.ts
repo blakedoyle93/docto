@@ -66,3 +66,115 @@ describe("item 1: Record on a reader's page", () => {
     expect(walkScript()).toContain('"Sent to the author."');
   });
 });
+
+// ---- Item 2: the author keeps or drops each held comment.
+import { request, type Server } from "node:http";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll } from "vitest";
+import { startServer } from "../src/server.js";
+import { dropHeld, findReview, loadReviews, updateReview } from "../src/reviews.js";
+import { writeHeld } from "../src/reader-record.js";
+import { agentScript } from "../src/agent-client.js";
+
+const servers: Server[] = [];
+afterAll(() => { for (const s of servers) s.close(); });
+function call(port: number, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; text: string; json: () => any }> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+    const h: Record<string, string> = { host: `127.0.0.1:${port}`, ...(payload ? { "content-type": "application/json", "content-length": String(payload.length) } : {}), ...headers };
+    const req = request({ host: "127.0.0.1", port, method, path, headers: h }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => { const text = Buffer.concat(chunks).toString("utf8"); resolve({ status: res.statusCode ?? 0, text, json: () => JSON.parse(text) }); });
+    });
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+const anchor = { recordId: "c1", quote: "slow bank approval", prefix: "", suffix: "", scope: "phrase", recordHash: "abcd1234" };
+function heldDoc(): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr5-")));
+  const file = join(dir, "d.md");
+  writeFileSync(file, DOC);
+  writeHeld(file, [
+    { kind: "comment", reader: "Mara", text: "Why does the hold expire?", anchor, from: { walkthrough: "wt-20261211T110000-abc123", t: 4 } },
+    { kind: "comment", reader: "Mara", text: "That part is really clear.", fyi: true, anchor, from: { walkthrough: "wt-20261211T110000-abc123", t: 19 } },
+  ] as any);
+  return file;
+}
+async function heldServer(author = true) {
+  const file = heldDoc();
+  const s = await startServer({ file, port: 0, ...(author ? { author: true } : {}) });
+  servers.push(s);
+  const port = (s.address() as { port: number }).port;
+  const html = (await call(port, "GET", "/")).text;
+  const token = /<meta name="docto-author" content="([^"]+)">/.exec(html)?.[1] ?? "";
+  return { file, port, token, au: { "x-docto-author": token } };
+}
+
+describe("item 2: keep or drop a held comment", () => {
+  it("findReview says a held id is held, and finds it when asked for held; updateReview reaches it with held", () => {
+    const file = heldDoc();
+    const [h] = loadReviews(file).held;
+    const plain = findReview(file, h!.id);
+    expect(plain.ok).toBe(false);
+    expect(!plain.ok && plain.error).toMatch(/held from a reader's recording/);
+    expect(findReview(file, h!.id, { held: true })).toMatchObject({ ok: true, review: { id: h!.id, held: true } });
+    expect(updateReview(file, h!.id, (c) => ({ ok: true, review: c })).ok).toBe(false);
+    expect(updateReview(file, h!.id, (c) => ({ ok: true, review: c }), "author", undefined, { held: true }).ok).toBe(true);
+  });
+
+  it("dropHeld removes a held file and refuses anything that is not held", () => {
+    const file = heldDoc();
+    const [h, k] = loadReviews(file).held.sort((x, y) => x.from!.t - y.from!.t);
+    expect(dropHeld(file, h!.id)).toEqual({ ok: true });
+    expect(existsSync(join(file, "..", "reviews", `${h!.id}.json`))).toBe(false);
+    expect(dropHeld(file, h!.id).ok).toBe(false);
+    updateReview(file, k!.id, (c) => { const r = { ...c }; delete r.held; return { ok: true, review: r }; }, "author", undefined, { held: true });
+    expect(dropHeld(file, k!.id).ok).toBe(false);
+    expect(loadReviews(file).mine.map((r) => r.id)).toEqual([k!.id]);
+  });
+
+  it("GET /author/held lists them for the author only; GET /reviews never has them", async () => {
+    const r = await heldServer();
+    expect((await call(r.port, "GET", "/author/held")).status).toBe(403);
+    const g = await call(r.port, "GET", "/author/held", undefined, r.au);
+    expect(g.status, g.text).toBe(200);
+    expect(g.json().held.map((x: any) => [x.reader, x.from.t, x.held]).sort((x: any, y: any) => x[1] - y[1])).toEqual([["Mara", 4, true], ["Mara", 19, true]]);
+    const pub = (await call(r.port, "GET", "/reviews", undefined, r.au)).json();
+    expect(pub.reviews).toHaveLength(0);
+    const reader = await heldServer(false);
+    expect((await call(reader.port, "GET", "/author/held")).status).toBe(404);
+  });
+
+  it("Keep makes it that reader's pending comment (fyi and from kept); Drop removes it", async () => {
+    const r = await heldServer();
+    const [a, b] = (await call(r.port, "GET", "/author/held", undefined, r.au)).json().held.sort((x: any, y: any) => x.from.t - y.from.t);
+    expect((await call(r.port, "POST", `/author/held/${a.id}`, { action: "keep" })).status).toBe(403);
+    expect((await call(r.port, "POST", `/author/held/${a.id}`, { action: "nope" }, r.au)).status).toBe(400);
+    const k = await call(r.port, "POST", `/author/held/${b.id}`, { action: "keep" }, r.au);
+    expect(k.status, k.text).toBe(200);
+    const d = await call(r.port, "POST", `/author/held/${a.id}`, { action: "drop" }, r.au);
+    expect(d.status, d.text).toBe(200);
+    const pub = (await call(r.port, "GET", "/reviews", undefined, r.au)).json().reviews;
+    expect(pub).toHaveLength(1);
+    expect(pub[0]).toMatchObject({ id: b.id, reader: "Mara", status: "pending", fyi: true, from: { t: 19 } });
+    expect(pub[0].held).toBeUndefined();
+    expect((await call(r.port, "GET", "/author/held", undefined, r.au)).json().held).toHaveLength(0);
+    expect((await call(r.port, "POST", `/author/held/${a.id}`, { action: "keep" }, r.au)).status).toBe(404);
+  });
+
+  it("the Comments panel has one held group the author's page fills, with Keep, Drop and the m:ss fold-out", () => {
+    const s = askScript();
+    expect(s).toContain('fetch("/author/held"');
+    expect(s).toContain("'s recording");
+    expect(s).toMatch(/"Keep"/);
+    expect(s).toMatch(/"Drop"/);
+    expect(renderDoc(doc, { token: "t".repeat(32), base: "b" })).toContain('id="asks-held"');
+    // The fold-out names who spoke when it is not the author's own recording.
+    expect(agentScript()).toMatch(/st\.who\?st\.who\+" said, "/);
+  });
+});

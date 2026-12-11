@@ -65,6 +65,7 @@ ${pill}
 <div class="imp-act"><button type="button" class="imp-apply">Apply</button><button type="button" class="imp-cancel">Cancel</button></div>
 </div>
 </section>
+<section class="ap-import ap-held" id="asks-held" aria-label="From a recording" hidden></section>
 <div class="ap-export" id="asks-export" hidden>
 <p id="asks-export-say"></p>
 <div class="ap-export-act"><button type="button" class="ap-copy">Copy</button><button type="button" class="ap-download">Download JSON</button></div>
@@ -304,6 +305,13 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .imp-drop{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 .ap-import[data-drag="1"]{outline:2px dashed var(--blue);outline-offset:-4px}
 .imp-prev{display:grid;gap:8px}
+.ap-held{max-height:min(45vh,420px);overflow-y:auto}
+.held-g{display:grid;gap:6px}
+.held-g ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.held-i{display:grid;gap:4px;padding:8px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper);font:500 var(--t1)/1.4 var(--sans)}
+.held-i .imp-on{color:var(--graphite)}
+.held-i .held-t{margin:0;font:500 var(--t2)/1.4 var(--sans)}
+.held-i .ag-ts{width:auto;justify-self:start}
 #imp-list{margin:0;padding:0;list-style:none;max-height:min(30vh,260px);overflow-y:auto;display:grid;gap:6px}
 #imp-list li{padding:6px 8px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper);font:500 var(--t1)/1.4 var(--sans);overflow-wrap:anywhere}
 #imp-list .imp-by{font-weight:700}
@@ -560,6 +568,10 @@ function cleanAsk(a){
     anchor:Object.assign({},an,{quote:s(an.quote),prefix:s(an.prefix),suffix:s(an.suffix),recordHash:s(an.recordHash)})});
   if(typeof an.element!=="string")delete out.anchor.element;
   if(a.fyi===true&&a.kind==="comment")out.fyi=true;else delete out.fyi;
+  // Placed from a reader's recording: the recording's id and the second it was said at, or nothing.
+  const fr=a.from;
+  if(fr&&typeof fr==="object"&&typeof fr.walkthrough==="string"&&/^wt-[A-Za-z0-9-]{1,80}$/.test(fr.walkthrough)&&Number.isInteger(fr.t)&&fr.t>=0)out.from={walkthrough:fr.walkthrough,t:fr.t};else delete out.from;
+  delete out.held;
   const sgc=sgKind(a.kind)?cleanSug(a.suggestion):null;
   if(sgc)out.suggestion=sgc;else delete out.suggestion;
   out.replies=Array.isArray(a.replies)?a.replies.filter(r=>r&&typeof r==="object"&&typeof r.text==="string").map(r=>({ts:s(r.ts),by:s(r.by)||"author",text:r.text})):[];
@@ -585,6 +597,8 @@ function cleanAsk(a){
   });
 })();
 let agReplies=[];
+// Comments placed from a reader's recording, held for the author (Reader Record P5; filled by heldLoad, author page only).
+let heldList=[];
 let asks=[],serverUp=location.protocol==="http:"?null:false,busy=false,cur=null,popState="hidden",selTimer=0;
 const pop=document.getElementById("ask-pop"),slotsEl=pop.querySelector(".slots"),moreForm=document.getElementById("ask-more");
 const askChip=document.getElementById("ask-chip"),askAs=document.getElementById("ask-as");
@@ -1338,6 +1352,7 @@ async function probe(){
   // An address that points at a comment waited for the comments to be on the page.
   if(typeof navAsks==="function")navAsks();
   if(serverUp===true)syncLocal();
+  if(serverUp===true&&impAuthorOn())heldLoad();
 }
 // The server is back: comments that were kept on the page while it was away are sent now, one at a time. Each goes
 // with the id it had here, so one that did arrive before (the answer was lost, not the comment) is not saved twice.
@@ -2342,8 +2357,10 @@ function applyAsks(){
   const cnt=isAuthor()?say(open,fyi):placed+(placed===1?" open comment":" open comments")+" on this page: "+say(placed-pFyi,pFyi);
   cmChip.setAttribute("title",cnt);
   cmChip.setAttribute("aria-label",cnt+(items.length-open-fyi?", "+(items.length-open-fyi)+" more":"")+". Open the comments list");
-  asksBtn.textContent=shown?shown+(isAuthor()?" open":"")+(shown===1?" comment":" comments"):"Comments";
-  asksBtn.setAttribute("aria-label",(shown?shown+" open "+(shown===1?"comment":"comments"):"Comments, none open")+", show the list");
+  // Held comments from a reader's recording are the author's to keep or drop: the Comments row says how many, so it shows while any wait.
+  const hn=heldList.length,hs=hn?hn+" from a recording":"";
+  asksBtn.textContent=(shown?shown+(isAuthor()?" open":"")+(shown===1?" comment":" comments"):"Comments")+(hn?" · "+hs:"");
+  asksBtn.setAttribute("aria-label",(shown?shown+" open "+(shown===1?"comment":"comments"):hn?"Comments":"Comments, none open")+(hn?", "+hs+" to keep or drop":"")+", show the list");
   // The author is told what the folder holds that is not shown. A reader is not: it is not theirs to fix.
   const note=document.getElementById("asks-note"),lines=[];
   const bad=revNotes.unreadable+undrawn;
@@ -2361,7 +2378,7 @@ function applyAsks(){
   }
   // Import comments is one Menu row, on the author's own page only.
   {const mi=document.getElementById("mi-import");if(mi)mi.hidden=!impAuthorOn();}
-  asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn();
+  asksBtn.hidden=!items.length&&!lines.length&&!impAuthorOn()&&!heldList.length;
   // A page with no server (a built copy, or the server gone) says what it cannot do, and offers the export in its place.
   const ro=document.getElementById("asks-ro");
   ro.hidden=serverUp!==false;
@@ -2762,6 +2779,80 @@ if(impBox){
   ["dragenter","dragover"].forEach(t=>asksPanel.addEventListener(t,(e)=>{if(!impAuthorOn())return;e.preventDefault();asksPanel.dataset.drag="1";}));
   ["dragleave","drop"].forEach(t=>asksPanel.addEventListener(t,(e)=>{if(!impAuthorOn())return;e.preventDefault();delete asksPanel.dataset.drag;}));
   asksPanel.addEventListener("drop",(e)=>{if(!impAuthorOn())return;const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)impLoad(f);});
+}
+// ---- Reader Record P5: comments placed from a reader's recording wait here, for the author only, until each is kept or dropped. One group
+// per recording ("From Mara's recording"); each item says what it is on, the words, the m:ss that opens what was said and seen then (the
+// agent card's fold-out), and Keep and Drop. Keep makes it that reader's comment on the page; Drop removes it (it was never shown to anyone).
+const heldBox=document.getElementById("asks-held");
+async function heldLoad(){
+  if(!heldBox||!impAuthorOn())return;
+  try{
+    const r=await fetch("/author/held",{headers:Object.assign({[AU_HDR]:AU_TOKEN},DOC_HDR),cache:"no-store"});
+    if(!r.ok)return;
+    const j=await r.json();
+    heldList=(Array.isArray(j.held)?j.held:[]).map(cleanAsk).filter(a=>a&&a.kind==="comment"&&a.from);
+  }catch(e){return;}
+  heldPaint();
+  applyAsks();
+}
+function heldAbout(a){
+  if(a.anchor.element){const q0=elFor(a).shown;return q0?elLabel(q0):"a part of a drawing";}
+  return a.anchor.quote?"“"+(a.anchor.quote.length>40?a.anchor.quote.slice(0,37)+"...":a.anchor.quote)+"”":"the whole record";
+}
+function heldPaint(focusId){
+  if(!heldBox)return;
+  heldBox.replaceChildren();
+  heldBox.hidden=!heldList.length;
+  if(!heldList.length)return;
+  const groups=new Map();
+  for(const a of heldList){const k=a.from.walkthrough;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(a);}
+  const names=[...groups.values()].map(g=>g[0].reader||"A reader");
+  for(const [wt,list] of groups){
+    list.sort((x,y)=>x.from.t-y.from.t);
+    const who=list[0].reader||"A reader",g=el("div","held-g");
+    // Two recordings by the same reader are told apart by when they were made.
+    const w=names.filter(n=>n===who).length>1?fmtWhen(list[0].created||"",Date.now()):null;
+    g.append(el("h3","","From "+(list[0].reader?who+"'s":"a reader's")+" recording"+(w?", "+w.abs:"")));
+    const ul=el("ul");
+    list.forEach((a,i)=>{
+      const li=el("li","held-i");li.dataset.heldId=a.id;
+      const on=el("span","imp-on","On "+heldAbout(a));
+      if(a.fyi===true)on.append(" ",el("span","ai-fyi","FYI"));
+      li.append(on,el("p","held-t",a.text));
+      if(typeof agTs==="function"){
+        const t=a.from.t,nx=list.slice(i+1).find(b=>b.from.t>t);
+        agTs(li,wt,{s:t,to:nx?Math.min(nx.from.t,t+AG_SPAN):t+AG_SPAN,end:false,pre:"",time:agFmt(t*1000),rest:"",who:a.reader||"The reader"});
+      }
+      const act=el("div","imp-act");
+      const k=el("button","held-keep","Keep"),d=el("button","imp-cancel held-drop","Drop");
+      k.type="button";d.type="button";
+      k.setAttribute("aria-label","Keep "+(a.reader||"the reader")+"'s comment: "+a.text.slice(0,80));
+      d.setAttribute("aria-label","Drop "+(a.reader||"the reader")+"'s comment: "+a.text.slice(0,80));
+      k.addEventListener("click",()=>{heldAct(a,"keep",k);});
+      d.addEventListener("click",()=>{heldAct(a,"drop",d);});
+      act.append(k,d);li.append(act);ul.append(li);
+    });
+    g.append(ul);heldBox.append(g);
+  }
+  if(focusId){const b=heldBox.querySelector('li[data-held-id="'+CSS.escape(focusId)+'"] .held-keep');(b||document.getElementById("asks-h")||asksPanel).focus({preventScroll:true});}
+}
+async function heldAct(a,action,btn){
+  const row=btn.closest("li"),acts=row?row.querySelectorAll(".imp-act button"):[];
+  acts.forEach(b=>{b.disabled=true;});
+  let ok=false,err="";
+  try{
+    const r=await fetch("/author/held/"+encodeURIComponent(a.id),{method:"POST",headers:Object.assign({[AU_HDR]:AU_TOKEN},DOC_HDR,JSON_HDR),body:JSON.stringify({action:action})});
+    const j=await r.json().catch(()=>({}));
+    ok=r.ok||r.status===404;err=j.error||("Server said "+r.status);
+  }catch(e){err=e.message;}
+  if(!ok){acts.forEach(b=>{b.disabled=false;});say((action==="keep"?"Not kept: ":"Not dropped: ")+err);return;}
+  // Focus goes to the next one still waiting (or the panel's heading), never to a button that is gone.
+  const i=heldList.indexOf(a),next=heldList[i+1]||heldList[i-1];
+  heldList=heldList.filter(x=>x.id!==a.id);
+  heldPaint(next&&next.id);
+  if(!next)(document.getElementById("asks-h")||asksPanel).focus({preventScroll:true});
+  say(action==="keep"?"Kept. It is on the page as "+(a.reader||"the reader")+"'s comment.":"Dropped.");
+  if(action==="keep")await probe();else applyAsks();
 }
 asksPanel.querySelector(".ap-download").addEventListener("click",()=>{
   const url=URL.createObjectURL(new Blob([document.getElementById("asks-export-text").value],{type:"application/json"}));

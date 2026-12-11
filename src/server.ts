@@ -37,7 +37,7 @@ import { loadDocConfig } from "./doc-config.js";
 import { approver, gitUserName } from "./approval.js";
 import { pinnedDay, today } from "./decisions.js";
 import { envVar } from "./env.js";
-import { MAX_REPLIES, REVIEW_STATUSES, SUGGEST_KINDS, docIdOf, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review, type Suggestion } from "./reviews.js";
+import { MAX_REPLIES, REVIEW_STATUSES, SUGGEST_KINDS, docIdOf, dropHeld, isReviewFileId, loadReviews, loadReviewsCached, patchReview, reviewsDirOf, reviewsFolderSize, updateReview, type Review, type Suggestion } from "./reviews.js";
 
 export { MAX_REPLIES, REVIEW_STATUSES, type Review };
 
@@ -1434,6 +1434,42 @@ export function createLdocServer(opts: ServeOptions): Server {
       checkDoc(req);
       const out = await authorSuggest(req, suggest[1] as "accept" | "decline");
       send(res, out.status, out.body);
+      return;
+    }
+
+    // Reader Record P5: the comments placed from a reader's recording and held until the author keeps or drops each. Author only, and never
+    // in GET /reviews (that is served to readers on an author server too). Keep takes off `held` (it stays pending, fyi and from kept); Drop removes the file.
+    if (path === "/author/held") {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "GET") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      checkDoc(req);
+      send(res, 200, { ok: true, held: loadReviews(cur.file).held });
+      return;
+    }
+    const held = /^\/author\/held\/([^/]+)$/.exec(path);
+    if (held) {
+      if (!authorToken) throw new HttpError(404, "author mode is off, start with --author");
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      checkAuthorToken(req);
+      checkDoc(req);
+      const id = held[1] as string;
+      if (!isReviewFileId(id)) throw new HttpError(400, "invalid review id");
+      const action = ((await readBody(req)) as { action?: unknown } | null)?.action;
+      if (action !== "keep" && action !== "drop") throw new HttpError(400, "action must be keep or drop");
+      let out: { ok: true; review?: Review } | { ok: false; error: string; missing?: true };
+      try {
+        if (action === "drop") out = dropHeld(cur.file, id);
+        else {
+          if (loadReviewsCached(cur.file).mine.length >= maxReviews) throw new HttpError(507, `this doc already has ${maxReviews} reviews; resolve and clear some out of reviews/ before keeping more`);
+          out = updateReview(cur.file, id, (c) => { const r = { ...c }; delete r.held; return { ok: true, review: r }; }, "author", undefined, { held: true });
+        }
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
+        throw new HttpError(503, (e as Error).message);
+      }
+      if (!out.ok) throw new HttpError(out.missing ? 404 : 409, out.error);
+      send(res, 200, { ok: true, ...(out.review ? { review: out.review } : {}) });
       return;
     }
 
