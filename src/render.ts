@@ -1390,7 +1390,7 @@ export function renderDoc(doc: Doc, author?: { token: string; base: string; undo
   doc = imageChangedView(doc, assets?.figures);
   const model = decisionModel(doc);
   const trail = trailHtml(doc, model, !!author);
-  // "Approved by NAME, DAY" in the meta line, said once: the status line then drops its "All records approved" (P25).
+  // "Approved by NAME, DAY", said once: folded into the status slot's all-clear (R4-1, P25).
   const approvedLine = needsAttention(doc) ? "" : docApprovalLine(doc, (d) => shortDate(d, true));
   const script = tidyScript((assets?.standalone ? fileOnly : (x: string) => x)(SCRIPT.replace("/*ASK*//*AUTHOR*/", () => askScript() + READER_SCRIPT + MOCK_SCRIPT + GRAPH_SCRIPT + SEQ_SCRIPT + PLAYBACK_SCRIPT + CHART_SCRIPT + TIMELINE_SCRIPT + SCHEMA_SCRIPT + TRAIL_SCRIPT + (assets?.changes?.commits.length ? CHANGELOG_SCRIPT : "") + NAV_SCRIPT + PRINT_SCRIPT + A11Y_SCRIPT + (author ? authorScript() : "") + CHROME_SCRIPT)));
   // Each mock frame runs one small script of its own, inside a sandboxed srcdoc frame that inherits this page's policy.
@@ -1416,7 +1416,7 @@ ${SKIP_HTML}
     `<div class="tools"></div></div></header>
 <nav class="outline" aria-label="On this page" hidden><button type="button" class="ol-tog" id="outline-tog" aria-expanded="true" aria-controls="outline-list" aria-label="Section list"></button><ol id="outline-list"></ol></nav>
 <div class="doc-head"><h1>${escapeHtml(doc.title)}</h1></div>
-${statusLineHtml(doc, true, !!approvedLine)}${docMetaHtml(doc, model, "", approvedLine, doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined)}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
+${docMetaHtml(doc, model, "", "", statusLineHtml(doc, approvedLine, doc.verified ? { text: verifiedLine(doc.verified, assets?.today), due: reviewDue(doc.verified, assets?.today) } : undefined))}<p class="slugline vh" id="slugline"><span class="rl" id="readline" aria-live="off"></span></p>
 <main id="doc"${trail ? ' class="has-trail"' : ""}>
 ${renderBody(doc, assets)}
 </main>

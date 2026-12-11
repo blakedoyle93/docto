@@ -75,7 +75,7 @@ export function withoutApprovers(source: string): string {
   if (!source.includes(`${APPROVED_BY}=`) && !/^verified_by:/m.test(source)) return source;
   const nl = source.includes("\r\n") ? "\r\n" : "\n";
   let lines = source.split(/\r?\n/);
-  // The doc's verifier is a name too: its frontmatter line goes, the days stay ("Verified 9 Dec 2026. Review by ...").
+  // The doc's verifier is a name too: its frontmatter line goes, the days stay ("Checked 9 Dec 2026, review by ...").
   const fmEnd = lines[0]?.trim() === "---" ? lines.indexOf("---", 1) : -1;
   if (fmEnd > 0) lines = lines.filter((l, i) => !(i > 0 && i < fmEnd && /^verified_by:/.test(l)));
   const { inside } = fenceMap(lines);

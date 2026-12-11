@@ -1,0 +1,58 @@
+// Review R4 (docs/research/2026-12-11-iterative-review/review-R4.md), lane r4-records: one test per item.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { renderDoc } from "../src/render.js";
+import { parseDoc } from "../src/parse.js";
+import { statusCounts } from "../src/po-kit-view.js";
+import { parseHtml, type El } from "./fake-dom.js";
+import { parse } from "./honest-page.js";
+
+const example = (name: string) => {
+  const res = parseDoc(readFileSync(`examples/${name}.md`, "utf8"), `${name}.md`);
+  if (res.errors.length) throw new Error(res.errors.map((e) => e.message).join("; "));
+  return res.doc;
+};
+const AUTHOR = { token: "t".repeat(32), base: "b" };
+const flat = (e: El | null | undefined) => (e?.textContent ?? "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
+
+describe("R4-1: one status slot under the meta row, one vocabulary", () => {
+  const head = (html: string) => {
+    const root = parseHtml(html);
+    const meta = root.querySelector(".doc-meta")!;
+    return { root, meta, kids: meta.kids.filter((k): k is El => typeof (k as El).tagName === "string"), slot: root.querySelector("#doc-sl") };
+  };
+  for (const mode of ["reader", "author"] as const) {
+    it(`a verified doc with records to review (${mode})`, () => {
+      const doc = example("why-doctopus");
+      const n = statusCounts(doc).pending;
+      expect(n).toBeGreaterThan(0);
+      const { root, meta, kids, slot } = head(mode === "author" ? renderDoc(doc, AUTHOR) : renderDoc(doc));
+      // The slot sits inside the header group, right under the meta row.
+      expect(slot).not.toBeNull();
+      const i = kids.findIndex((k) => k.classList.contains("meta"));
+      expect(kids[i + 1]).toBe(slot);
+      expect(meta.contains(slot!)).toBe(true);
+      const t = flat(slot);
+      expect(t).toContain(`${n} to review`);
+      expect(t).toContain("Checked by Sam 9 Dec 2026, review by 9 Mar 2027");
+      // The doc-level stamp never reads as record approval.
+      expect(flat(root)).not.toMatch(/Verified by/);
+    });
+    it(`an all-approved doc says it in the same place and words (${mode})`, () => {
+      const doc = example("doctopus-research");
+      const c = statusCounts(doc);
+      expect(c.pending).toBe(0);
+      const { root, kids, slot } = head(mode === "author" ? renderDoc(doc, AUTHOR) : renderDoc(doc));
+      const i = kids.findIndex((k) => k.classList.contains("meta"));
+      expect(kids[i + 1]).toBe(slot);
+      expect(flat(slot)).toMatch(new RegExp(`^All ${c.records} approved`));
+      expect(flat(root)).not.toContain("All records approved");
+    });
+  }
+  it("a past review day says so in the stamp, with one approver folded into the all-clear", () => {
+    const doc = parse(":::claim{id=c-a section=s status=approved approved_by=Ana approved_on=2026-12-02}\nA.\n:::", "verified_by: Sam\nverified_on: 2026-01-01\nreview_by: 2026-02-01\nsections:\n  - id: s\n    title: S\n");
+    const { root, slot } = head(renderDoc(doc, undefined, { today: "2026-12-11" }));
+    expect(flat(slot)).toBe("All 1 approved by Ana, 2 Dec 2026 · Checked by Sam 1 Jan 2026, review was due 1 Feb 2026");
+    expect(root.querySelector(".doc-appr")).toBeNull();
+  });
+});

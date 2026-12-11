@@ -198,10 +198,10 @@ export function sinceText(since: number, changing: number): string {
 /**
  * Under the title: the one meta line. Items in this order: `pend` (empty since wave 2: Review N in the top bar is the
  * one pending readout, reader.ts reviewButtonHtml), the lifecycle word, the date, "Approved by NAME, DAY"
- * (`approval`, the doc header rule: only when every visible record is approved), the reading time (filled in by the page
+ * (`approval`; the page now folds it into the status slot instead), the reading time (filled in by the page
  * script) and the link to the decisions made since. "Decided" is not said while any record is still pending.
  */
-export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 (Review N is in the bar); kept so callers need not change. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = "", /** "Verified by NAME, DAY. Review by DAY." (refresh.ts verifiedLine), and whether the review day has passed. */ verified?: { text: string; due: boolean }): string {
+export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 (Review N is in the bar); kept so callers need not change. */ pend = "", /** "Approved by NAME, DAY" (approval.ts docApprovalLine), said once here instead of on every record. */ approval = "", /** The header's status slot (po-kit-view.ts statusLineHtml): drawn right under the meta row (R4-1). */ slot = ""): string {
   const row: string[] = [];
   if (pend) row.push(pend);
   const pending = reviewCounts(doc).unapproved;
@@ -212,9 +212,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 
   const n = m.since.length;
   // `ask:` is one quiet line above the meta row, for every reader, hidden when the doc has none.
   const ask = doc.ask ? `<p class="doc-ask">${esc(doc.ask)}</p>` : "";
-  // One quiet line under the meta row; past the review day the words say so ("Review was due"), the warn colour only repeats it.
-  const ver = verified ? `<p class="doc-ver${verified.due ? " doc-ver-due" : ""}">${esc(verified.text)}</p>` : "";
-  if (!row.length && !n && !ask && !ver) return "";
+  if (!row.length && !n && !ask && !slot) return "";
   row.push(`<span class="meta-min" id="meta-min" hidden></span>`);
   if (n) {
     const latest = m.since[n - 1]?.r.decision?.date as string;
@@ -224,7 +222,7 @@ export function docMetaHtml(doc: Doc, m: DecisionModel, /** Unused since wave 2 
     const pr = props ? ` ${props} more ${props === 1 ? "is" : "are"} still proposed.` : "";
     row.push(`<a class="dstrip" id="dstrip" href="#trail" data-goto="trail" title="${n} decision${n === 1 ? "" : "s"} since this doc. Latest ${shortDate(latest)}.${ch}${pr} See the trail.">${`<span class="ds-t">${sinceText(n, m.changing)}</span>`}</a>`);
   }
-  return `<div class="doc-meta">${ask}<div class="meta">${row.join("")}</div>${ver}</div>\n`;
+  return `<div class="doc-meta">${ask}<div class="meta">${row.join("")}</div>${slot}</div>\n`;
 }
 
 /** Chip for a record that a later decision superseded or pointed at. */
@@ -266,7 +264,8 @@ export function decisionPartners(m: DecisionModel, r: DocRecord): DocRecord[] {
 export const TRAIL_CSS = `
 /* The meta line: one flex row under the title, 14px graphite. Each item is on one line and carries its own separator dot, drawn in the gap before it, so a dot never ends a line; a dot that would start a line falls outside the clip and is not seen. */
 .doc-meta{margin:0;padding:var(--s4) calc(var(--edge) + var(--comp) - var(--measure)) var(--s5) var(--edge)}
-.doc-ver{margin:4px 0 0;font:500 var(--t2)/1.5 var(--sans);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}
+/* The check stamp in the status slot: it may wrap (its days hold together); past the review day the words say so, the warn colour only repeats it. */
+.sl-p.doc-ver{white-space:normal;overflow-wrap:anywhere}
 .doc-ver-due{color:var(--warn)}
 .doc-ask{margin:0 0 var(--s3);font:500 var(--t2)/1.55 var(--serif);color:var(--graphite);max-width:var(--measure);overflow-wrap:anywhere}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s4);margin:-12px -4px;padding:12px 4px;overflow:clip;font:500 var(--t2)/1.55 var(--serif);color:var(--graphite)}
