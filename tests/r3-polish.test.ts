@@ -68,3 +68,9 @@ describe("4. a mock's step list folds like a flow's: a closed Steps · N row und
     expect(PLAYBACK_CSS).toMatch(/@media print,\(scripting:none\)\{[^}]*\.pb-fold::details-content\{content-visibility:visible/);
   });
 });
+
+describe("5. at 390 a drawn record's frame is as wide on the reader page as on the author's (P18, P19)", () => {
+  it("the reader's phone gutter for the floating mark (render.ts) is given back to every drawn figure", () => {
+    expect(READER_CSS).toMatch(/@media \(max-width:699px\)\{html:not\(\[data-author\]\) \.rec>\.rbody>figure\{margin-right:-44px\}\}/);
+  });
+});

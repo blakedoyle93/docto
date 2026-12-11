@@ -501,6 +501,8 @@ export const READER_CSS = `
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
 .ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
 .ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
+/* A reader on a phone: main stops 44px short on the right for the floating mark (render.ts). A drawn record's frame takes that gutter back, so it is as wide as on the author's page (r3-polish 5); its text and notes keep the inset. */
+@media (max-width:699px){html:not([data-author]) .rec>.rbody>figure{margin-right:-44px}}
 /* One disclosure glyph (P4): a small graphite chevron drawn with two borders, right when shut and down when open, on every fold row (source chips, folds, a chart's data table, a drawn record's or mock's Steps · N). */
 :is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary)::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
 :is(.ev-chip[aria-expanded="true"],.fold[open]>summary,.rec .ch-data[open]>summary,.pb-fold[open]>summary)::before{transform:rotate(45deg)}
