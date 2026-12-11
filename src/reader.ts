@@ -433,14 +433,14 @@ export function contraPanelHtml(doc: Doc): string {
 }
 
 export const READER_CSS = `
-.contra-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--k-conflict);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+.contra-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--k-conflict);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer;white-space:nowrap}
 .contra-btn:hover,.contra-btn[aria-expanded="true"]{background:var(--k-conflict);color:var(--paper)}
 .contra-btn+.why-btn{margin-left:0}
 .contra{position:fixed;z-index:7;top:76px;right:max(var(--pad),calc((100vw - 1180px)/2));width:min(420px,calc(100vw - 2*var(--pad)));max-height:calc(100dvh - 96px);overflow-y:auto;padding:14px 16px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);box-shadow:var(--shadow)}
 .cx-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .cx-head h2{font:600 var(--t4)/1.2 var(--serif)}
 .cx-count{color:var(--graphite);font:500 var(--t2)/1.3 var(--sans);font-variant-numeric:lining-nums}
-.cx-close{min-height:44px;min-width:44px;margin:-8px -8px -8px auto;padding:0 8px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
+.cx-close{min-height:44px;min-width:44px;margin:-8px -8px -8px auto;padding:0 8px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
 .cx-lede{margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
 .cx-list{display:grid;gap:14px;margin-top:12px}
 .cx{min-width:0}
@@ -488,7 +488,7 @@ export const READER_CSS = `
 .rec[data-tzc="1"]>.rbody>.body{display:none}
 .tz-btn{display:flex;align-items:baseline;gap:6px 14px;width:100%;min-height:44px;padding:8px 0;border:0;border-bottom:1px dashed var(--hair);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
 .tz-t{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite)}
-.tz-n{flex:none;color:var(--blue);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;white-space:nowrap}
+.tz-n{flex:none;color:var(--blue);font:700 var(--t2)/1.3 var(--sans);white-space:nowrap}
 .tz-btn:hover .tz-n{text-decoration:underline;text-underline-offset:.2em}
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
@@ -496,13 +496,15 @@ export const READER_CSS = `
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
 .ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
 .ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
-/* One disclosure glyph (P4): a small graphite chevron drawn with two borders, right when shut and down when open, on every fold row (source chips, folds, a chart's data table). */
-:is(.ev-chip,.fold>summary,.rec .ch-data>summary)::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
-:is(.ev-chip[aria-expanded="true"],.fold[open]>summary,.rec .ch-data[open]>summary)::before{transform:rotate(45deg)}
+/* A reader on a phone: main stops 44px short on the right for the floating mark (render.ts). A drawn record's frame takes that gutter back, so it is as wide as on the author's page (r3-polish 5); its text and notes keep the inset. A stacked mock does not scroll on its own, so the side panel's fade mask (render.ts), which would clip it to the record's box, is off. */
+@media (max-width:699px){html:not([data-author]) .rec>.rbody>figure{margin-right:-44px}html:not([data-author]) .doc-section>.rec[data-type="mock"]{-webkit-mask-image:none;mask-image:none}}
+/* One disclosure glyph (P4): a small graphite chevron drawn with two borders, right when shut and down when open, on every fold row (source chips, folds, a chart's data table, a drawn record's or mock's Steps · N). */
+:is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary)::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+:is(.ev-chip[aria-expanded="true"],.fold[open]>summary,.rec .ch-data[open]>summary,.pb-fold[open]>summary)::before{transform:rotate(45deg)}
 .rec .ch-data>summary{display:flex;align-items:center;gap:var(--s1);list-style:none}
 .rec .ch-data>summary::-webkit-details-marker{display:none}
 .ev-chip:hover{color:var(--ink)}
-@media (prefers-reduced-motion:reduce){:is(.ev-chip,.fold>summary,.rec .ch-data>summary)::before{transition:none}}
+@media (prefers-reduced-motion:reduce){:is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary)::before{transition:none}}
 /* What backs a claim: secondary type, one hairline hanging in the gutter so the text keeps the edge. Evidence a conflict names is the same shape in amber and is never tucked. */
 .evidence,.ev-pending{margin:var(--s1) 0 var(--s4) -14px;padding-left:12px;border-left:2px solid var(--hair);font-size:var(--t2);line-height:1.55;color:var(--graphite);max-width:62ch}
 .ev-pending{border-left:2px dashed var(--warn)}
@@ -514,12 +516,12 @@ export const READER_CSS = `
 .evidence .refs,.ev-pending .refs{margin-top:var(--s2)}
 .evidence[data-chip="1"]{display:none}
 .rbody>.evidence:not([data-chip]),.rbody>.ev-pending{margin-top:var(--s2)}
-.dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;text-align:left;cursor:pointer}
+.dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);text-align:left;cursor:pointer}
 .dec-stub:hover{border-bottom-style:solid}
 @media print{.dec-stub[aria-expanded="true"]{display:none!important}}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 /* Show all / Show less sits at the end of the words it opens or closes, on the text's left edge, as wide as its words. */
-.ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 /* The read line is not drawn: it is a live region for a screen reader. */
 .rl-short{display:none}
 @media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}

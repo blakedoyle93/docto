@@ -104,7 +104,7 @@ export function flowPath(pairs: [string, string][], id: string): { up: string[];
 export const PLAYBACK_CSS = `
 .pb{position:relative;margin-top:10px;display:grid;gap:10px}
 .pb-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.pb:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+.pb:focus-visible{outline:2px solid var(--brand-pink);outline-offset:4px}
 .rbody .pb-cap,.pb-cap{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:0;padding:10px 14px;min-height:44px;border-radius:8px;background:var(--blue-tint);color:var(--ink);font:500 var(--t2)/1.45 var(--sans)}
 .pb-k{flex:none;color:var(--graphite);font:600 var(--t2)/1.45 var(--sans);font-variant-numeric:lining-nums tabular-nums}
 .pb-t{flex:1 1 12em;min-width:0}
@@ -131,13 +131,10 @@ export const PLAYBACK_CSS = `
 .sq.play .sq-msg.pb-now{color:var(--blue)}.sq.play .sq-msg.pb-now line{stroke-width:2.5}
 .sq.play .sq-part.pb-now rect{stroke:var(--blue);stroke-width:2.5;fill:var(--blue-tint)}
 .hops li.pb-now{background:var(--blue-tint);box-shadow:-6px 0 0 var(--blue-tint),6px 0 0 var(--blue-tint)}
-/* The step list's fold row: the fold pattern (44px, graphite, one chevron). */
+/* The step list's fold row: the fold pattern (44px, graphite). Its chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .pb-fold>summary{display:flex;align-items:center;gap:var(--s2);width:fit-content;min-height:44px;padding:0 4px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);font-variant-numeric:lining-nums tabular-nums;cursor:pointer;list-style:none}
 .pb-fold>summary::-webkit-details-marker{display:none}
 .pb-fold>summary:hover{color:var(--ink)}
-.pb-fold>summary::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
-.pb-fold[open]>summary::before{transform:rotate(45deg)}
-@media (prefers-reduced-motion:reduce){.pb-fold>summary::before{transition:none}}
 @media print,(scripting:none){.pb-fold::details-content{content-visibility:visible!important;display:block!important;height:auto!important}.pb-fold>summary{display:none}.pb-list>.pb-head{display:none}}
 .fl-node,.fl-edge,.sq-msg,.sq-part{transition:opacity .25s var(--ease)}
 @media print{.pb{display:none}.fl.play .fl-node,.fl.play .fl-edge,.sq.play .sq-msg,.sq.play .sq-note,.sq.play .sq-part{opacity:1!important}}

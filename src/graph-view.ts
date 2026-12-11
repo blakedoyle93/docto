@@ -239,7 +239,7 @@ const KCOLOR = RECORD_TYPES.map((t) => `.gk-${t}{--k:var(${GRAPH_KIND_TOKEN[t]})
 export const GRAPH_CSS = `
 ${KCOLOR}
 .graph-panel{margin:8px 0 4px;border-top:1px solid var(--hair);padding-top:4px}
-.graph-panel>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;min-height:44px;padding:6px 0;cursor:pointer;list-style:none;font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em}
+.graph-panel>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;min-height:44px;padding:6px 0;cursor:pointer;list-style:none;font:700 var(--t2)/1.3 var(--sans)}
 .graph-panel>summary::-webkit-details-marker{display:none}
 .graph-panel>summary::before{content:"+";width:20px;color:var(--graphite)}
 .graph-panel[open]>summary::before{content:"\\2212"}

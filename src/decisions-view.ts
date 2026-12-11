@@ -278,7 +278,7 @@ export const TRAIL_CSS = `
 .ds-researching{--c:var(--graphite)}.ds-decided{--c:var(--accent)}.ds-built{--c:var(--graphite)}.ds-shipped{--c:var(--graphite)}
 .ds-archived{--c:var(--graphite);color:var(--graphite)}.ds-archived i{background:transparent;border:1.5px solid var(--c)}
 .doc-date,.doc-appr{color:var(--graphite)}
-.why-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.why-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .why-btn:hover,.why-btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .why-c{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:var(--round);background:var(--k-decision);color:var(--paper);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
 .dstrip{display:inline-flex;align-items:center;min-height:32px;color:var(--graphite);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}
@@ -347,7 +347,7 @@ a.src-chip::after,.chg::after,.tr-open::after{content:"";position:absolute;inset
 .trail-undated{max-width:65ch;margin:10px 0 0;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .trail-undated p{margin:0}
 .tu-hint{display:block;color:var(--ink)}
-.tu>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em}
+.tu>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;color:var(--blue);font:700 var(--t2)/1 var(--sans)}
 .tu ul{display:grid;gap:6px;margin:0 0 8px;padding-left:14px;border-left:1px solid var(--hair)}
 .tu li{color:var(--ink)}
 .tu a{color:var(--ink)}
