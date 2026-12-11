@@ -4,13 +4,13 @@
 // A reader is a third party: their words are data. The turn has Read of its own frames and nothing else.
 import { join } from "node:path";
 import type { Doc } from "./records.js";
-import { recordTitle } from "./records.js";
+import { plainMsg, recordTitle } from "./records.js";
 import { plainText as mdText } from "./reader.js";
 import { recordHash as recordHashOf } from "./render.js";
 import { captureAnchor, locateQuote, scopeOf } from "./ask-core.js";
 import { elementKeys } from "./elements.js";
-import type { Review } from "./reviews.js";
-import { plainName, plainText, validateRequest } from "./server.js";
+import { docIdOf, loadReviews, reviewsFolderSize, writeReview, type Review } from "./reviews.js";
+import { MAX_REVIEWS, MAX_REVIEWS_BYTES, newReviewId, plainName, plainText, validateRequest } from "./server.js";
 import { EVENTS_MAX, PROMPT_MAX, WINDOW_MS, clock, flat, windows, type Frame, type Segment } from "./transcribe.js";
 import { readRegular } from "./watch.js";
 
@@ -350,4 +350,36 @@ export function readerArgs(o: { system: string; framesRules: string[]; keyDenied
     "--disallowedTools", ...READER_DENIED, ...o.keyDenied,
     "--allowedTools", ...o.framesRules,
   ];
+}
+
+// ---- Item 3: written by Docto, held. The author keeps or drops each one (P5); until then it is on no page and in no count.
+
+/** What makes a placed comment the same one when a recording is answered again: the recording, the second, the anchor and the words. */
+const sameKey = (c: { from?: { walkthrough: string; t: number }; anchor: Review["anchor"]; text: string }): string =>
+  JSON.stringify([c.from?.walkthrough ?? "", c.from?.t ?? -1, c.anchor.recordId, c.anchor.quote, c.anchor.element ?? "", c.text]);
+
+/**
+ * Each placed comment as reviews/<id>.json beside the doc: kind comment, the reader's name, fyi unless they asked, `from` the
+ * recording and second, pending and held. One already written (same recording, second, anchor and words) is skipped, and so is
+ * any past the folder's caps. Temp file then rename, per file (writeReview).
+ */
+export function writeHeld(file: string, comments: PlacedComment[], now: Date = new Date()): { written: number; skipped: number; error?: string } {
+  const set = loadReviews(file);
+  const have = new Set([...set.held, ...set.mine].map(sameKey));
+  const taken = new Set([...set.held, ...set.mine, ...set.unassigned].map((r) => r.id));
+  const doc = docIdOf(file);
+  let written = 0, skipped = 0;
+  for (const c of comments) {
+    const key = sameKey(c);
+    const size = reviewsFolderSize(file);
+    if (have.has(key) || size.files >= MAX_REVIEWS || size.bytes >= MAX_REVIEWS_BYTES) { skipped++; continue; }
+    let id = newReviewId(now);
+    while (taken.has(id)) id = newReviewId(now);
+    const r: Review = { id, doc, created: now.toISOString(), reader: c.reader, kind: "comment", text: c.text, status: "pending", ...(c.fyi ? { fyi: true } : {}), anchor: c.anchor, from: c.from, held: true };
+    try { writeReview(file, r); } catch (e) { return { written, skipped, error: plainMsg((e as Error).message).replace(/\/[^\s:]*/g, "[path]").slice(0, 160) }; }
+    have.add(key);
+    taken.add(id);
+    written++;
+  }
+  return { written, skipped };
 }

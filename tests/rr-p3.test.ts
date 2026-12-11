@@ -1,13 +1,15 @@
 // Reader Record P3: the comment writer. A reader's recording becomes held comments, placed by the pointer log (v2, v1 too),
 // written by Docto after its own checks, never by the model.
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseAnswer, placeComments, readerArgs, readerPrompt, readerOf, vague } from "../src/reader-record.js";
+import { parseAnswer, placeComments, readerArgs, readerPrompt, readerOf, vague, writeHeld } from "../src/reader-record.js";
+import { loadReviews, readReview, savedForBuild } from "../src/reviews.js";
+import { readInbox } from "../src/lint.js";
 import { parseDoc } from "../src/parse.js";
 import type { Frame, Segment } from "../src/transcribe.js";
-import { DOC } from "./review-fixtures.js";
+import { DOC, folder, raw, serve } from "./review-fixtures.js";
 
 const doc = parseDoc(DOC("one.md"), "one.md").doc;
 
@@ -201,5 +203,64 @@ describe("item 2: the answer is checked by Docto, field by field", () => {
     for (const t of ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Glob", "Grep", "Read(//k/**)"]) expect(deny).toContain(t);
     expect(a.slice(a.indexOf("--allowedTools") + 1)).toEqual(["Read(//tmp/r/frames/**)"]);
     expect(a).not.toContain("--resume");
+  });
+});
+
+describe("item 3: written as held comments, off the page and out of counts", () => {
+  const W = "wt-20261211T100000-aaaaaa";
+  const setup = () => {
+    const dir = folder(["one.md"]);
+    const file = join(dir, "one.md");
+    const d = parseDoc(readFileSync(file, "utf8"), file).doc;
+    const ctx = { doc: d, docName: "one.md", walkthrough: W, durationMs: 30_000, reader: "Mara", hashes: new Map<string, string>() };
+    return { dir, file, ctx };
+  };
+
+  it("each lands as reviews/<id>.json: reader, kind comment, fyi unless ask, from, pending, held", () => {
+    const { dir, file, ctx } = setup();
+    const { comments } = placeComments([{ t: 1, recordId: "c-window", text: "Short?" }, { t: 4, recordId: "ch", text: "Explain the jump.", ask: true }], ctx);
+    const w = writeHeld(file, comments);
+    expect(w).toMatchObject({ written: 2, skipped: 0 });
+    const names = readdirSync(join(dir, "reviews"));
+    expect(names).toHaveLength(2);
+    const got = names.map((n) => JSON.parse(readFileSync(join(dir, "reviews", n), "utf8"))).sort((a, b) => a.from.t - b.from.t);
+    expect(got[0]).toMatchObject({ doc: "one.md", reader: "Mara", kind: "comment", text: "Short?", fyi: true, status: "pending", held: true, from: { walkthrough: W, t: 1 } });
+    expect(got[1]).toMatchObject({ kind: "comment", held: true, from: { walkthrough: W, t: 4 } });
+    expect(got[1].fyi).toBeUndefined();
+    expect(got[0].id).toMatch(/^ask-\d{8}T\d{6}-[a-z0-9]+$/);
+    expect(got[0].approved).toBeUndefined();
+  });
+
+  it("held comments are kept apart by loadReviews: not in mine, not in the inbox, not in the open count", () => {
+    const { file, ctx } = setup();
+    writeHeld(file, placeComments([{ t: 1, recordId: "c-window", text: "Short?", ask: true }], ctx).comments);
+    const set = loadReviews(file);
+    expect(set.mine).toHaveLength(0);
+    expect(set.held).toHaveLength(1);
+    expect(readInbox(file)).toHaveLength(0);
+    expect(savedForBuild(file, ctx.doc)).toHaveLength(0);
+  });
+
+  it("the served page's GET /reviews leaves them out (reader and author)", async () => {
+    const { file, ctx } = setup();
+    writeHeld(file, placeComments([{ t: 1, recordId: "c-window", text: "Short?" }], ctx).comments);
+    const { call } = await serve(file);
+    const r = await call("GET", "/reviews?doc=one.md");
+    expect(r.status).toBe(200);
+    expect(r.json.reviews).toHaveLength(0);
+  });
+
+  it("the same recording answered twice writes each comment once", () => {
+    const { dir, file, ctx } = setup();
+    const { comments } = placeComments([{ t: 1, recordId: "c-window", text: "Short?" }], ctx);
+    writeHeld(file, comments);
+    expect(writeHeld(file, comments)).toMatchObject({ written: 0, skipped: 1 });
+    expect(readdirSync(join(dir, "reviews"))).toHaveLength(1);
+  });
+
+  it("held must be true or false, and from must be {walkthrough, t}: else the file is unreadable", () => {
+    expect(readReview(raw("ask-20261206T100001-aaaa01", { held: "yes" }), "ask-20261206T100001-aaaa01")).toBe("held is not true or false");
+    expect(readReview(raw("ask-20261206T100001-aaaa01", { from: { walkthrough: 3 } }), "ask-20261206T100001-aaaa01")).toBe("from has the wrong shape");
+    expect((readReview(raw("ask-20261206T100001-aaaa01", { held: true, from: { walkthrough: W, t: 3 } }), "ask-20261206T100001-aaaa01") as { held?: boolean }).held).toBe(true);
   });
 });

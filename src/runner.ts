@@ -17,7 +17,7 @@ import { BACKLOG_MAX, unanswered, type Unanswered } from "./listen.js";
 import { loadDocConfig } from "./doc-config.js";
 import { MEDIA_FILE, findTools, pointedAt, prepare, resolveMedia, walkPrompt, windows, type Frame, type Segment, type Window } from "./transcribe.js";
 import { WT_ID, readReplies, writeReply } from "./walkthrough.js";
-import { READER_RULES, parseAnswer, placeComments, readLog, readerArgs, readerOf, readerPrompt, type PlaceContext } from "./reader-record.js";
+import { READER_RULES, parseAnswer, placeComments, readLog, readerArgs, readerOf, readerPrompt, writeHeld, type PlaceContext } from "./reader-record.js";
 import { parseDoc } from "./parse.js";
 import { keyDir, loadKey } from "./listen-key.js";
 import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, readSays, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
@@ -835,10 +835,14 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     const rd = it.reader;
     if (!rd) return;
     const { comments, dropped } = placeComments(parseAnswer(text), rd.place);
-    const n = comments.length;
-    const lines = [n ? `Placed ${n} comment${n === 1 ? "" : "s"} from ${rd.name}'s recording.` : `I found nothing in ${rd.name}'s recording to comment on.`];
+    const w = writeHeld(docFile(it), comments);
+    if (w.error) log(`${CMD} runner: a comment from a recording was not written: ${w.error}`);
+    const n = w.written;
+    // Held (pick 2): they wait for the author to keep or drop each one, so none shows on the page yet.
+    const lines = [n ? `Placed ${n} comment${n === 1 ? "" : "s"} from ${rd.name}'s recording. They wait for you to keep or drop each one.` : comments.length ? `The comments from ${rd.name}'s recording were already placed.` : `I found nothing in ${rd.name}'s recording to comment on.`];
     if (dropped) lines.push(`Left out ${dropped} that did not fit the doc.`);
-    reply(it, lines.join("\n"));
+    if (w.error) lines.push(`${comments.length - w.written - w.skipped} could not be written.`);
+    reply(it, lines.join("\n"), n === 0 && w.error !== undefined);
   };
 
   let working = false;
