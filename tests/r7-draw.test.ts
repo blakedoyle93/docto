@@ -131,3 +131,35 @@ describe("3. a narrow drawing's frame fits it, from the text measure up", () => 
   });
 });
 
+describe("4. a long box label wraps, then the box grows to 280, then it is cut", () => {
+  const LONG = "flowchart LR\nA[Supercalifragilisticexpialidocious] --> B[Reviewer confirms every source cited in the body]\nB --> C[The author reads every comment the reader left, then answers each in the body]";
+  const lay = async () => {
+    const { parseFlow } = await import("../src/flow.js");
+    const { layoutFlow } = await import("../src/flow-layout.js");
+    const { flowRecordHtml } = await import("../src/flow-view.js");
+    const r = parseFlow(LONG);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return { svg: flowRecordHtml(r.flow, "Long labels", "long"), boxes: layoutFlow(r.flow, false, true).nodes };
+  };
+  it("a 34-character word is drawn whole in a box up to 280 wide", async () => {
+    const { svg, boxes } = await lay();
+    expect(svg).toContain(">Supercalifragilisticexpialidocious</tspan>");
+    const a = boxes.find((n) => n.id === "A")!;
+    expect(a.w).toBeGreaterThan(210);
+    expect(a.w).toBeLessThanOrEqual(280);
+  });
+  it("a label past one line wraps to two before anything is cut", async () => {
+    const { svg } = await lay();
+    expect(svg).toContain(">Reviewer confirms every</tspan>");
+    expect(svg).toContain(">source cited in the body</tspan>");
+  });
+  it("only a line still past 34 characters after the wrap is cut, and no box is wider than 280", async () => {
+    const { svg, boxes } = await lay();
+    const lines = [...svg.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((m) => m[1]!);
+    const cut = lines.filter((l) => l.endsWith("…"));
+    expect(cut.length).toBeGreaterThan(0);
+    for (const l of cut) expect(l.length).toBe(34);
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(34);
+    for (const n of boxes) expect(n.w).toBeLessThanOrEqual(280);
+  });
+});

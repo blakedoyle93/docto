@@ -16,8 +16,10 @@ function shapeEl(n: PlacedNode): string {
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
 }
 
-/** The longest box line drawn whole: a longer line is cut with an ellipsis. */
+/** A one-line box label past this many characters is wrapped to two lines (wrapBoxLabel). */
 const BOX_LINE = 28;
+/** The longest box line drawn whole, once wrapped: a box grows to 280 units for it ((280 - 24) / 7.4), and a longer line is cut with an ellipsis (R7-4). */
+const BOX_CUT = 34;
 /**
  * A one-line box label longer than a box line is set on two lines, broken at the space that leaves the two halves most even (R4-7, P1): it is
  * wrapped before it is cut. A label the author already broke is left as written. Plain index scans, no pattern over the text.
@@ -145,7 +147,7 @@ export function flowSvg(flow: Flow, title: string, uid = "", decor: FlowDecor = 
     .map((n) => {
       const lines = n.label.split("\n");
       const cy = n.y + n.h / 2 - ((lines.length - 1) * 9);
-      const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2 + (n.kind ? (ICON_W - 6) / 2 : 0)}" y="${cy + i * 18 + 5}">${esc(l.length > BOX_LINE ? l.slice(0, BOX_LINE - 1) + "…" : l)}</tspan>`).join("");
+      const text = lines.map((l, i) => `<tspan x="${n.x + n.w / 2 + (n.kind ? (ICON_W - 6) / 2 : 0)}" y="${cy + i * 18 + 5}">${esc(l.length > BOX_CUT ? l.slice(0, BOX_CUT - 1) + "…" : l)}</tspan>`).join("");
       const ref = decor.elements?.get(n.id);
       const name = (written.get(n.id) ?? n.label).replace(/\n/g, ", ");
       const jump = n.link

@@ -27,7 +27,8 @@ const RANKDIR: Record<FlowDir, "LR" | "RL" | "TB" | "BT"> = { LR: "LR", RL: "RL"
 const size = (label: string, shape: FlowShape): { w: number; h: number } => {
   const lines = label.split(/\n/);
   const text = Math.max(...lines.map((l) => l.length)) * CHAR_W;
-  const w = Math.min(210, Math.max(72, Math.round(text + PAD * 2)));
+  // A box grows to 280 for a long line (R7-4): wrapped to two lines first (wrapBoxLabel), cut past 34 characters after.
+  const w = Math.min(280, Math.max(72, Math.round(text + PAD * 2)));
   const h = 36 + (lines.length - 1) * 18;
   // Diamonds need room for their corners.
   return shape === "diamond" ? { w: Math.round(w * 1.4), h: Math.round(h * 1.5) } : { w, h };
