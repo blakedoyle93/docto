@@ -147,7 +147,7 @@ export const CODE_CSS = `
 .cb-lang{flex:none}
 .cb-note{flex:1;min-width:0;font-weight:500}
 .cb-head .cb-copy{margin-left:auto}
-.cb-copy{flex:none;min-height:44px;min-width:44px;padding:0 var(--s4);border:0;border-left:1px solid var(--hair);background:transparent;color:var(--brand);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.cb-copy{flex:none;min-height:44px;min-width:44px;padding:0 var(--s4);border:0;border-left:1px solid var(--hair);background:transparent;color:var(--brand);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .cb-copy:hover{background:var(--brand-tint)}
 .cb-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cb-scroll{overflow-x:auto;max-width:100%;overscroll-behavior-x:contain}
@@ -174,7 +174,7 @@ export const CODE_CSS = `
 .cl-del .tk-m{color:var(--red)}
 .tk-x{outline:1px solid var(--graphite);outline-offset:-1px;color:var(--ink);background:var(--paper);font-size:.85em}
 .xc{margin:var(--s2) 0 0}
-.xc>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;cursor:pointer;color:var(--brand);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em}
+.xc>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;cursor:pointer;color:var(--brand);font:700 var(--t2)/1.3 var(--sans)}
 .xc>summary:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .xc-where{color:var(--graphite);font-weight:500;letter-spacing:0;overflow-wrap:anywhere}
 .xc .codeblock{margin-top:0}

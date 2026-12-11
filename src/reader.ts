@@ -433,14 +433,14 @@ export function contraPanelHtml(doc: Doc): string {
 }
 
 export const READER_CSS = `
-.contra-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--k-conflict);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+.contra-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 14px;border:1px solid var(--k-conflict);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer;white-space:nowrap}
 .contra-btn:hover,.contra-btn[aria-expanded="true"]{background:var(--k-conflict);color:var(--paper)}
 .contra-btn+.why-btn{margin-left:0}
 .contra{position:fixed;z-index:7;top:76px;right:max(var(--pad),calc((100vw - 1180px)/2));width:min(420px,calc(100vw - 2*var(--pad)));max-height:calc(100dvh - 96px);overflow-y:auto;padding:14px 16px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);box-shadow:var(--shadow)}
 .cx-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .cx-head h2{font:600 var(--t4)/1.2 var(--serif)}
 .cx-count{color:var(--graphite);font:500 var(--t2)/1.3 var(--sans);font-variant-numeric:lining-nums}
-.cx-close{min-height:44px;min-width:44px;margin:-8px -8px -8px auto;padding:0 8px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
+.cx-close{min-height:44px;min-width:44px;margin:-8px -8px -8px auto;padding:0 8px;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);cursor:pointer;text-decoration:underline;text-underline-offset:.2em}
 .cx-lede{margin:4px 0 0;color:var(--graphite);font:500 var(--t2)/1.45 var(--sans)}
 .cx-list{display:grid;gap:14px;margin-top:12px}
 .cx{min-width:0}
@@ -489,7 +489,7 @@ export const READER_CSS = `
 .rec[data-tzc="1"]>.rbody>.body{display:none}
 .tz-btn{display:flex;align-items:baseline;gap:6px 14px;width:100%;min-height:44px;padding:8px 0;border:0;border-bottom:1px dashed var(--hair);background:none;color:var(--ink);text-align:left;font:inherit;cursor:pointer}
 .tz-t{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--graphite)}
-.tz-n{flex:none;color:var(--blue);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;white-space:nowrap}
+.tz-n{flex:none;color:var(--blue);font:700 var(--t2)/1.3 var(--sans);white-space:nowrap}
 .tz-btn:hover .tz-n{text-decoration:underline;text-underline-offset:.2em}
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
@@ -519,13 +519,13 @@ export const READER_CSS = `
 .evidence .refs,.ev-pending .refs{margin-top:var(--s2)}
 .evidence[data-chip="1"]{display:none}
 .rbody>.evidence:not([data-chip]),.rbody>.ev-pending{margin-top:var(--s2)}
-.dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;text-align:left;cursor:pointer}
+.dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);text-align:left;cursor:pointer}
 .dec-stub:hover{border-bottom-style:solid}
 @media print{.dec-stub[aria-expanded="true"]{display:none!important}}
 .sec-more:hover{border-color:var(--ink);background:color-mix(in oklch,var(--ink) 6%,var(--paper))}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 /* Show all / Show less sits at the end of the words it opens or closes, on the text's left edge, as wide as its words. */
-.ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 /* The read line is not drawn: it is a live region for a screen reader. */
 .rl-short{display:none}
 @media (max-width:699px){.rl-long{display:none}.rl-short{display:inline}}

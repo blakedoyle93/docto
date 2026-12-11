@@ -20,3 +20,12 @@ describe("1. focus rings are brand pink, never the old blue pencil (DESIGN.md Ru
     }
   });
 });
+
+const OWNED = ["ask-client.ts", "author-client.ts", "elements.ts", "playback.ts", "reader.ts", "decisions-view.ts", "code-block.ts", "guide-client.ts", "graph-view.ts", "start-page.ts", "mock-view.ts", "diagram.ts", "flow-layout.ts"];
+
+describe("2. no tracking on labels and buttons (DESIGN.md Tokens: sentence case, no tracking)", () => {
+  it("no positive letter-spacing in any file this lane owns (nav-client.ts and render.ts belong to r2-chrome)", () => {
+    const hits = OWNED.flatMap((f) => [...src(f).matchAll(/letter-spacing:\s*\+?\.?0*[.]?[1-9][^;}]*/g)].filter((m) => !/^letter-spacing:\s*-/.test(m[0])).map((m) => `${f}: ${m[0]}`));
+    expect(hits).toEqual([]);
+  });
+});

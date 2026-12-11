@@ -269,7 +269,7 @@ svg .el-flash>rect,svg .el-flash>polygon,svg .el-flash>path:not(.fl-ehit),svg .e
 .el-on{outline:3px solid var(--ink);outline-offset:3px}
 svg .el-on{outline:none}
 svg .el-on>rect,svg .el-on>polygon,svg .el-on>path:not(.fl-ehit),svg .el-on>line,svg .el-on>circle{stroke:var(--ink)!important;stroke-width:4!important}
-.ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--ink);border-radius:var(--round);background:var(--hair-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);letter-spacing:.02em;text-align:left;text-transform:none}
+.ask-chip,.q-el{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 8px;padding:3px 10px;border:1px solid var(--ink);border-radius:var(--round);background:var(--hair-soft);color:var(--ink);font:600 var(--t1)/1.3 var(--sans);text-align:left;text-transform:none}
 .pop .ask-chip{background:var(--paper)}
 .query .q-el{margin:6px 0 0;cursor:pointer}
 .query button.q-el{min-height:32px}

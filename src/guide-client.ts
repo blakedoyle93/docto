@@ -10,11 +10,11 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .au-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:8px 12px;border:1px solid var(--hair);border-left:3px solid var(--blue);border-radius:var(--r);font:400 var(--t2)/1.4 var(--sans)}
 .au-bar>b{margin-right:auto;font:600 var(--t2)/1 var(--sans);color:var(--graphite)}
 .au-bar .au-panel{flex:1 1 100%;margin:0}
-.au-bar button.au-do,.gd button.au-do,.au-inline button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
+.au-bar button.au-do,.gd button.au-do,.au-inline button.au-do{min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer}
 .au-bar button.au-do:hover:not(:disabled),.gd button.au-do:hover:not(:disabled),.au-inline button.au-do:hover:not(:disabled){background:var(--ink);color:var(--paper)}
 .gd button.au-do:disabled,.au-inline button.au-do:disabled{opacity:.4;cursor:default}
 .gd button.au-go,.au-inline button.au-go,.au-bar button.au-go{background:var(--ink);color:var(--paper)}
-.au-lnk{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
+.au-lnk{min-height:44px;min-width:44px;padding:0 4px;background:none;border:0;color:var(--graphite);font:700 var(--t2)/1 var(--sans);text-decoration:underline;text-underline-offset:.22em;cursor:pointer}
 .au-lnk:hover{color:var(--ink)}
 .au-rm:hover{color:var(--red)}
 .au-inline{position:relative;margin:0;padding:0;border:0;display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0;color:var(--ink)}

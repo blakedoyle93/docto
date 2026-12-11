@@ -69,7 +69,7 @@ button,input{font:inherit;color:inherit}
 .st-row{display:flex;gap:var(--s2);align-items:stretch}
 .st-row input{flex:1 1 auto;min-width:0;min-height:44px;padding:0 var(--s3);border:1px solid var(--ink);border-radius:var(--r);background:var(--surface);color:var(--ink);font:400 var(--t3)/1.3 var(--sans)}
 .st-row input[aria-invalid="true"]{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
-.btn{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer;transition:background-color .15s,color .15s}
+.btn{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r);background:transparent;color:var(--ink);font:700 var(--t2)/1 var(--sans);cursor:pointer;transition:background-color .15s,color .15s}
 .btn-primary{background:var(--ink);color:var(--paper)}
 .btn[aria-disabled="true"]{opacity:.6;cursor:default}
 /* Hover only where there is a pointer that hovers: a tapped button on a phone does not stay filled. */
