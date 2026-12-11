@@ -115,3 +115,13 @@ describe("reviews import: an empty recordHash is unversioned", () => {
     expect(gather).not.toContain("--force");
   });
 });
+
+describe("docs/guide/mcp.md lists every MCP tool", () => {
+  it("the Tools line names each registered tool, say included", () => {
+    const tools = [...readFileSync("src/mcp.ts", "utf8").matchAll(/registerTool\("([a-z_]+)"/g)].map((m) => m[1]);
+    const line = readFileSync("docs/guide/mcp.md", "utf8").split("\n").find((l) => l.startsWith("Tools:"))!;
+    const listed = line.slice(0, line.indexOf(".")).match(/`([a-z_]+)`/g)!.map((s) => s.slice(1, -1));
+    expect(listed).toContain("say");
+    expect([...listed].sort()).toEqual([...tools].sort());
+  });
+});
