@@ -305,6 +305,8 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .imp-drop{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 .ap-import[data-drag="1"]{outline:2px dashed var(--blue);outline-offset:-4px}
 .imp-prev{display:grid;gap:8px}
+.q-from{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
+.q-from .ag-ts{width:auto;min-height:32px;padding:2px 0;color:var(--graphite)}
 .ap-held{max-height:min(45vh,420px);overflow-y:auto}
 .held-g{display:grid;gap:6px}
 .held-g ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
@@ -1986,7 +1988,15 @@ function buildCard(a,n,outdated){
     const gone=el("p","qquote");gone.append(el("span","vh","No longer in the text: "),el("s","",a.anchor.quote));q.append(gone);
   }
   if(a.text)q.append(el("p","qtext",a.text));
-  else if(askSay)q.append(el("p","qtext",askSay+(a.anchor.quote?" on these words.":".")));
+  // Placed from a reader's recording and kept: one quiet line. The author's opens what was said and seen then (the same fold-out); a reader's is words only.
+  if(a.from){
+    const fr=el("div","q-from");
+    if(isAuthor()&&typeof agTs==="function"&&typeof AU_TOKEN==="string"&&AU_TOKEN&&serverUp===true){
+      const t=a.from.t;agTs(fr,a.from.walkthrough,{s:t,to:t+AG_SPAN,end:false,pre:"from a recording · ",time:agFmt(t*1000),rest:"",who:a.reader||"The reader"});
+    }else fr.append(el("span","q-from","from a recording"));
+    q.append(fr);
+  }
+  if(!a.text&&askSay)q.append(el("p","qtext",askSay+(a.anchor.quote?" on these words.":".")));
   if(sgc)q.append(sgc);
   if(sgOld)q.append(el("p","qnote sg-stale","Text changed since this was suggested."));
   if(a.replies&&a.replies.length){

@@ -178,3 +178,17 @@ describe("item 2: keep or drop a held comment", () => {
     expect(agentScript()).toMatch(/st\.who\?st\.who\+" said, "/);
   });
 });
+
+describe("item 3: a kept comment says it came from a recording", () => {
+  it("the card gets one quiet cue: the author's opens the m:ss fold-out, a reader's is plain words", () => {
+    const s = askScript();
+    expect(s).toContain('"from a recording · "');
+    expect(s).toMatch(/el\("span","q-from","from a recording"\)/);
+    expect(renderDoc(doc)).toMatch(/\.q-from\{[^}]*color:var\(--graphite\)/);
+  });
+  it("cleanAsk keeps from only in its own shape, and never held", () => {
+    const s = askScript();
+    expect(s).toContain("out.from={walkthrough:fr.walkthrough,t:fr.t}");
+    expect(s).toContain("delete out.held;");
+  });
+});
