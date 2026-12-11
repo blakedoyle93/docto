@@ -69,3 +69,42 @@ describe("1. edge labels never overlap each other", () => {
     for (const lb of labelBoxes(phone!)) for (const nb of boxes) expect(meets(lb, nb), lb.s).toBe(false);
   });
 });
+
+describe("2. a back edge's label keeps clear of its own line", () => {
+  /** Labels of arrows routed down a side lane (four points) that a line of the drawing runs through. */
+  const onALine = (fl: El) => {
+    const edges = fl.querySelectorAll(".fl-edge").map((g) => ({ pts: points((g.querySelector("path") as El).getAttribute("d")!), label: g.querySelector("text.fl-elabel") }));
+    const bs = labelBoxes(fl), out: string[] = [];
+    for (const e of edges) {
+      if (!e.label || e.pts.length < 4) continue;
+      const b = bs.find((x) => x.s === e.label!.textContent)!;
+      for (const o of edges) for (let k = 1; k < o.pts.length; k++) if (through(o.pts[k - 1]!, o.pts[k]!, b)) out.push(`${b.s} on ${o === e ? "its own line" : "another arrow"}`);
+    }
+    return [...new Set(out)];
+  };
+  it("doctopus-research d-context: \"author approves\" sits beside the left lane, not on it", () => {
+    const { phone } = drawings("doctopus-research.md", "d-context");
+    expect(phone).not.toBeNull();
+    const lane = phone!.querySelectorAll(".fl-edge").filter((g) => points((g.querySelector("path") as El).getAttribute("d")!).length === 4 && g.querySelector("text.fl-elabel"));
+    expect(lane.length).toBe(1);
+    expect(onALine(phone!)).toEqual([]);
+  });
+  it("the label stays inside the drawing and off every box", () => {
+    const { phone } = drawings("doctopus-research.md", "d-context");
+    const W = Number(phone!.getAttribute("data-w"));
+    const b = labelBoxes(phone!).find((x) => x.s === "author approves")!;
+    expect(b.l).toBeGreaterThanOrEqual(0);
+    expect(b.r).toBeLessThanOrEqual(W);
+    for (const n of phone!.querySelectorAll(".fl-node rect")) {
+      const x = Number(n.getAttribute("x")), y = Number(n.getAttribute("y"));
+      expect(meets(b, { l: x, r: x + Number(n.getAttribute("width")), t: y, b: y + Number(n.getAttribute("height")), s: "" })).toBe(false);
+    }
+  });
+  it("every lane label in the example docs is off every line", () => {
+    const bad: string[] = [];
+    for (const [f, ids] of [["everything.md", ["dg-states", "f-offer"]], ["doctopus-research.md", ["d-context", "f-ask"]], ["why-doctopus.md", ["f-review"]]] as const) {
+      for (const id of ids) { const { phone } = drawings(f, id); if (phone) bad.push(...onALine(phone).map((s) => `${id}: ${s}`)); }
+    }
+    expect(bad).toEqual([]);
+  });
+});

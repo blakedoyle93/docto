@@ -14,6 +14,8 @@ const PAIR_GAP = 6;
 const PARALLEL_GAP = 14;
 /** The phone drawing's side lanes: the gap from the node column to the first lane, and between lanes. */
 const LANE_GAP = 14;
+/** The gap between a lane's line and the box of the label that sits beside it (the words start 4 units further in). */
+const LANE_LABEL_GAP = 4;
 export interface PlacedGroup { id: string; title: string; x: number; y: number; w: number; h: number }
 export interface FlowLayout { width: number; height: number; nodes: PlacedNode[]; edges: PlacedEdge[]; groups: PlacedGroup[] }
 
@@ -102,6 +104,8 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     if (n > 1 && !back) below = k % 2 === 1;
     return { from: e.from, to: e.to, ...(e.label ? { label: e.label } : {}), style: e.style, d: `M${r1(p.x)} ${r1(p.y)}L${r1(q.x)} ${r1(q.y)}`, lx: r1((p.x + q.x) / 2), ly: r1((p.y + q.y) / 2), ...(below ? { below: true as const } : {}) };
   });
+  /** Arrows routed down a side lane: which side, and the lane's x. */
+  const laneAt = new Map<number, { side: "l" | "r"; x: number }>();
   const nodeBoxes: Box[] = nodes.map((n) => ({ l: n.x, r: n.x + n.w, t: n.y, b: n.y + n.h }));
   // The phone's top-to-bottom drawing: an arrow that goes back up, or one whose straight line would run through a box,
   // leaves its box from the side, runs along a lane outside the node column and comes in from the side, so it crosses
@@ -144,6 +148,7 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
         const p = { x: side === "l" ? a.x : a.x + a.w, y: ay }, q = { x: side === "l" ? b.x : b.x + b.w, y: by };
         pts[l.i] = [p, { x, y: ay }, { x, y: by }, q];
         ends[l.i] = { p, q };
+        laneAt.set(l.i, { side, x });
         const ed = edges[l.i]!;
         ed.d = pathOf(pts[l.i]!, 0, 0);
         delete ed.below;
@@ -184,7 +189,7 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
   const boxes = new Map<number, Box>();
   const moving: number[] = [];
   edges.forEach((e, i) => {
-    if (!e.label) return;
+    if (!e.label || laneAt.has(i)) return;
     const c = at(i, 0.5);
     e.lx = r1(c.x); e.ly = r1(c.y);
     const b = labelBox(e.label, c.x, c.y, !!e.below);
@@ -207,10 +212,6 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     const best = pick ?? nodesOnly;
     if (best) { e.lx = r1(best.x); e.ly = r1(best.y); boxes.set(i, best.b); }
   }
-  // Two labels never share a place (r7-draw 1): arrows that leave one box close together put their midpoints, and so their
-  // labels, side by side. Of the labels that meet another, the one with the shortest way to a free place slides there
-  // along its own arrow: clear of every box, every other label and every other arrow's line (failing that, of boxes and
-  // labels). One with no free place on its arrow is stacked: it steps a line up or down from its midpoint.
   const LINE_H = 15 + HALO * 2;
   /** Does a line of any arrow but `skip` run through the box? Sampled every 3 units. */
   const onLine = (b: Box, skip: number) => pts.some((ps, j) => j !== skip && ps.slice(1).some((q, k) => {
@@ -221,8 +222,32 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     }
     return false;
   }));
+  // A lane arrow's label keeps clear of its own line (r7-draw 2): centred on the lane it had the line running through
+  // its words. It sits beside the lane's long run instead, LANE_LABEL_GAP off it: on the column side where that place is
+  // clear of every box, label and line, else on the outer side (the crop takes it into the width).
   const othersOf = (i: number) => [...boxes].filter(([j]) => j !== i).map(([, b]) => b);
-  const clash = () => [...boxes.keys()].filter((i) => othersOf(i).some((o) => meets(boxes.get(i)!, o)));
+  for (const [i, lane] of laneAt) {
+    const e = edges[i]!;
+    if (!e.label) continue;
+    const ps = pts[i]!, y0 = ps[1]!.y, y1 = ps[2]!.y, off = LANE_LABEL_GAP + (e.label.length * LABEL_CH) / 2 + 4;
+    const inward = lane.side === "l" ? 1 : -1, others = othersOf(i);
+    const spot = (dir: number, t: number) => { const x = lane.x + dir * off, y = y0 + (y1 - y0) * t + 10.5; return { x, y, b: labelBox(e.label!, x, y, false) }; };
+    const free = (b: Box, lines: boolean) => !onBox(b) && !others.some((o) => meets(b, o)) && !(lines && onLine(b, -1));
+    let pick: { x: number; y: number; b: Box } | undefined;
+    for (const [dir, lines] of [[inward, true], [-inward, true], [inward, false]] as const) {
+      for (let d = 0; d <= 0.451 && !pick; d += 0.05) {
+        for (const t of d ? [0.5 - d, 0.5 + d] : [0.5]) { const c = spot(dir, t); if (free(c.b, lines)) { pick = c; break; } }
+      }
+      if (pick) break;
+    }
+    pick ??= spot(-inward, 0.5);
+    e.lx = r1(pick.x); e.ly = r1(pick.y); boxes.set(i, pick.b);
+  }
+  // Two labels never share a place (r7-draw 1): arrows that leave one box close together put their midpoints, and so their
+  // labels, side by side. Of the labels that meet another, the one with the shortest way to a free place slides there
+  // along its own arrow: clear of every box, every other label and every other arrow's line (failing that, of boxes and
+  // labels). One with no free place on its arrow is stacked: it steps a line up or down from its midpoint.
+  const clash = () => [...boxes.keys()].filter((i) => !laneAt.has(i) && othersOf(i).some((o) => meets(boxes.get(i)!, o)));
   type Spot = { x: number; y: number; b: Box; d: number };
   /** The nearest free place on the label's own arrow; `lines` also asks that no other arrow runs through it. */
   const slide = (i: number, lines: boolean): Spot | undefined => {

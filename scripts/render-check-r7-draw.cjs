@@ -28,15 +28,19 @@ const measure = (id) => {
     const a = labels[i], b = labels[j];
     if (a.r > b.l + 0.5 && a.l < b.r - 0.5 && a.b > b.t + 0.5 && a.t < b.b - 0.5) meet.push(a.s + " / " + b.s);
   }
-  // A label on its own arrow's line: a vertical or horizontal run of the path passing through the words' box.
+  // A lane arrow (one routed down a side: three runs) whose label has a line of the drawing running through its words.
   const onLine = [];
+  const paths = [...fl.querySelectorAll(".fl-edge>path:first-child")];
   fl.querySelectorAll(".fl-edge").forEach((g) => {
-    const t = g.querySelector(".fl-elabel"), p = g.querySelector("path");
-    if (!t || !p) return;
-    const r = t.getBoundingClientRect(), len = p.getTotalLength(), m = svg.getScreenCTM();
-    for (let k = 0; k <= 200; k++) {
-      const q = p.getPointAtLength((len * k) / 200), x = q.x * m.a + m.e, y = q.y * m.d + m.f;
-      if (x > r.left + 1 && x < r.right - 1 && y > r.top + 2 && y < r.bottom - 2) { onLine.push(t.textContent); break; }
+    const t = g.querySelector(".fl-elabel"), own = g.querySelector("path");
+    if (!t || !own || (own.getAttribute("d").match(/L/g) || []).length < 3) return;
+    const r = t.getBoundingClientRect(), m = svg.getScreenCTM();
+    for (const p of paths) {
+      const len = p.getTotalLength();
+      for (let k = 0; k <= 400; k++) {
+        const q = p.getPointAtLength((len * k) / 400), x = q.x * m.a + m.e, y = q.y * m.d + m.f;
+        if (x > r.left + 1 && x < r.right - 1 && y > r.top + 2 && y < r.bottom - 2) { onLine.push(t.textContent); break; }
+      }
     }
   });
   const cut = [...fl.querySelectorAll(".fl-node tspan")].filter((t) => t.textContent.endsWith("…")).map((t) => t.textContent);
@@ -65,7 +69,7 @@ const measure = (id) => {
         const m = await p.evaluate(measure, id);
         if (scheme === "light") console.log("   ", tag, JSON.stringify({ frame: m.frame, colL: m.colL, units: m.units, phone: m.phone, cut: m.cut }));
         check(tag + " no two arrow labels meet " + JSON.stringify(m.meet), m.meet.length === 0);
-        check(tag + " no label on its own line " + JSON.stringify(m.onLine), m.onLine.length === 0);
+        check(tag + " no lane label on a line " + JSON.stringify(m.onLine), m.onLine.length === 0);
         check(tag + " frame starts on the text column", Math.abs(m.frame.l - m.colL) <= 1);
         check(tag + " drawing does not scroll sideways in its frame", !m.scroll || w < 700);
         const rec = p.locator(`[data-record-id="${id}"]`);
