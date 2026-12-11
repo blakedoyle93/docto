@@ -244,6 +244,9 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .rec>.rbody>.qcol[data-abs="1"]{grid-column:3;grid-row:1}
 .qcol[data-abs="1"]>.query,.qcol[data-abs="1"]>.q-count{position:absolute;right:0;left:auto;margin:0;width:min(100%,var(--rail))}
 .qcol[data-abs="1"]>.query[data-open="1"]{z-index:3;background:var(--paper);box-shadow:0 0 0 6px var(--paper)}
+/* A text record with cards in its margin: the mark frames the text column only. Round the whole record it ran through the cards (an open card's paper halo cut it) and stopped short of a thread taller than the record. */
+.rec.q-rec-on:has(>.rbody:not([data-qside])>.qcol[data-abs="1"]){outline:0}
+.rec.q-rec-on:has(>.rbody:not([data-qside])>.qcol[data-abs="1"])::after{content:"";position:absolute;top:-5px;bottom:-5px;left:-5px;width:calc(min(var(--measure),100%) + 10px);border:2px solid var(--blue);pointer-events:none}
 /* A drawn record with comments: the drawing keeps the left column and takes the page's spare right margin too; the cards use the right column beside it (a chart keeps its own caption column and the cards hang under it). */
 .rec[data-type]>.rbody[data-qside]{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);column-gap:var(--gap);max-width:none;margin-right:calc(-1*max(0px,(100vw - var(--lead) - var(--comp))/2 - var(--pad) - 16px))}
 .rec>.rbody[data-qside]>*{grid-column:1;min-width:0}
