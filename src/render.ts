@@ -748,8 +748,6 @@ button,input{font:inherit;color:inherit}
 @media (max-width:699px){.doc-head{padding-top:var(--s5)}.doc-head h1{font-size:var(--t5);line-height:1.15}}
 
 main{margin:0;padding:0 var(--edge) 96px}
-/* A reader on a phone: the floating mark sits in the right gutter, so the text stops short of it (44px more on the right). The author's page is unchanged. */
-@media (max-width:699px){html:not([data-author]) main{padding-right:calc(var(--edge) + 44px)}}
 
 /* Sections: no rule and no decoration. A small ordinal in the left margin at 1440 and up (graphite, ink on the current one), nothing at narrower widths. Pink is for decided or proposed only. */
 body{counter-reset:sec}
