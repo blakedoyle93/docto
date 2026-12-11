@@ -32,6 +32,19 @@ export function wrapBoxLabel(label: string): string {
   return best < 0 ? label : label.slice(0, best) + "\n" + label.slice(best + 1);
 }
 const wrapFlow = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.map((n) => ({ ...n, label: wrapBoxLabel(n.label) })) });
+/** The phone drawing's shorter box line, used only when the drawing would not fit a phone frame at its floor scale (R5-2). */
+const PHONE_LINE = 16;
+/** A one-line box label past PHONE_LINE, set on two lines at its most even space: the phone drawing's boxes get narrower, so two columns fit a 390 frame. */
+export function wrapPhoneLabel(label: string): string {
+  if (label.length <= PHONE_LINE || label.indexOf("\n") >= 0) return label;
+  let best = -1, worst = Infinity;
+  for (let i = label.indexOf(" "); i >= 0; i = label.indexOf(" ", i + 1)) {
+    const m = Math.max(i, label.length - i - 1);
+    if (m < worst) { worst = m; best = i; }
+  }
+  return best < 0 ? label : label.slice(0, best) + "\n" + label.slice(best + 1);
+}
+const wrapPhone = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.map((n) => ({ ...n, label: wrapPhoneLabel(n.label) })) });
 /** An arrow's label width before the page measures it: 12.5px Newsreader runs 5.6 to 6.7px a character. */
 const ELABEL_CH = 6.3;
 
@@ -44,6 +57,8 @@ export const FLOW_PHONE_W = 348;
 /** The phone drawing sets its labels larger, so it may be drawn smaller and stay at 11px: 13.75 x 0.8. */
 export const FLOW_PHONE_MIN = 0.8;
 export const FLOW_PHONE_LABEL = 13.75;
+/** A flow record's frame on a 390px phone, measured on the page (the record's padding and the frame's border off). */
+export const FLOW_PHONE_FRAME = 333;
 /**
  * The widest drawing whose smallest label (12.5px) is still 6pt on A4. The sheet is 182mm between its margins and a
  * flow's frame is 646px of that: 646 x 12.5 / 8 = 1009. A wider flow prints its top-to-bottom drawing instead.
@@ -193,13 +208,15 @@ export function flowScrollW(W: number, cw: number, min: number, any = false): nu
 
 /**
  * Where a flow record's scrolling frame opens. At the drawing's left edge when the first box (fx, fw in drawing units,
- * at scale s) is whole in the frame from there. Else with the first box in the middle, moved back so the frame's left
+ * at scale s) is whole in the frame from there, or starts in view from there. Else with the first box in the middle, moved back so the frame's left
  * edge cuts no box (`boxes` are [left, right] in px), as long as the first box stays whole in the frame.
  * Inlined into the page script.
  */
 export function flowStripStart(sw: number, frame: number, fx: number, fw: number, s: number, boxes: number[][]): number {
   const max = Math.max(0, sw - frame), a = fx * s, b = (fx + fw) * s;
-  if (!(fw > 0) || b + 8 <= frame) return 0;
+  // At rest the frame is at its left edge whenever the first box is in view from there (R5-2): it is only moved when
+  // the first box would start in the last 60px of the frame or past it.
+  if (!(fw > 0) || b + 8 <= frame || a + 60 <= frame) return 0;
   const mid = Math.max(0, Math.min(max, (a + b) / 2 - frame / 2));
   let x = mid;
   for (let pass = 0; pass < boxes.length; pass++) {
@@ -367,7 +384,13 @@ export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: 
   if (wide.width * FLOW_MIN_SCALE > FLOW_PHONE_W) {
     // A left-to-right flow goes top to bottom; one that already does is drawn again in the tight phone layout.
     const down = { ...flow, dir: flow.dir === "LR" || flow.dir === "RL" ? ("TD" as const) : flow.dir };
-    const L = layoutFlow(wrapFlow(down), true, true);
+    let L = layoutFlow(wrapFlow(down), true, true);
+    // Two roots side by side are past a phone's frame with the usual box line: set their labels shorter (R5-2), so the
+    // drawing rests whole at its left edge instead of scrolling. Kept only when it is narrower.
+    if (L.width * FLOW_PHONE_MIN > FLOW_PHONE_FRAME) {
+      const T = layoutFlow(wrapPhone(down), true, true);
+      if (T.width < L.width) L = T;
+    }
     if (L.width < wide.width) alt = `<template class="fl-alt">${flowSvg(down, caption, id, { ...decor, layout: L, phone: true })}</template>`;
   }
   return `<figure class="flowrec">${flowSvg(flow, caption, id, { ...decor, layout: wide })}${alt}${flowStepsHtml(flow, caption, elements)}<figcaption class="vh">${esc(caption)}</figcaption></figure>`;
