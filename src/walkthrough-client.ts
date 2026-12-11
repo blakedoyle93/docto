@@ -6,7 +6,7 @@
 // to the author's routes, without one to the reader upload path (no token header). The Record row is the author's only
 // for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
 import { AUTHOR_HEADER } from "./brand.js";
-import { WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
+import { WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
 import { MAX_ELEMENT_KEY } from "./elements.js";
 
 export const WALK_CSS = `
@@ -46,8 +46,10 @@ function wkVoice(t){
   setTimeout(()=>{wkLive.textContent=t;},30);
 }
 const WK_MAX=${WT_MAX_EVENTS};
-// A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
-const WK_MAX_MS=(typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<${WT_MAX_MS})?window.__wkMaxMs:${WT_MAX_MS};
+// The length limit: 60 minutes for the author, 20 for a reader. A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
+function wkRoleCap(){return wkTok()?${WT_MAX_MS}:${WT_READER_MAX_MS};}
+function wkCapMs(){const c=wkRoleCap();return (typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<c)?window.__wkMaxMs:c;}
+function wkCapWords(){return Math.round(wkRoleCap()/60000)+" minute";}
 const wk={view:null,later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
 const wkHdr=(h)=>Object.assign(wkTok()?{"${AUTHOR_HEADER}":wkTok()}:{},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
@@ -279,9 +281,9 @@ async function wkStart(){
   // Closing the tab mid-recording would lose it: the browser asks first.
   wk.guard=(e)=>{e.preventDefault();e.returnValue="";};
   addEventListener("beforeunload",wk.guard);
-  // The hour limit: the recording stops itself and says so.
+  // The length limit: the recording stops itself and says so.
   clearTimeout(wk.cap);
-  wk.cap=setTimeout(()=>{if(wk.on){wk.capped=true;wkStop();}},WK_MAX_MS);
+  wk.cap=setTimeout(()=>{if(wk.on){wk.capped=true;wkStop();}},wkCapMs());
   clearInterval(wk.tick);
   wk.tick=setInterval(()=>{const t=document.querySelector("#rec-pill .rec-t");if(t&&wk.on)t.textContent=what+wkFmt(performance.now()-wk.t1);},1000);
 }
@@ -320,7 +322,7 @@ async function wkFinish(){
   const Lab=lab.charAt(0).toUpperCase()+lab.slice(1);
   if(!ok){wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),12000,[{label:"Record again",fn:()=>{wkStart();}}]);return;}
   // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
-  const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the 60 minute limit.":"";
+  const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the "+wkCapWords()+" limit.":"";
   const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
   if(signed&&typeof agMine==="function")agMine(true,rid,thr,ms);
   if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);

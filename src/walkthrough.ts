@@ -23,6 +23,8 @@ export const WT_ALL_MAX = 5 * 1024 * 1024 * 1024;
 export const WT_STALE_MS = 24 * 60 * 60 * 1000;
 export const WT_LOG_MAX_BYTES = 8 * 1024 * 1024;
 export const WT_MAX_MS = 60 * 60 * 1000;
+/** A reader's recording (no author token) stops here; the author's keeps WT_MAX_MS. The reader route (P4) enforces it too. */
+export const WT_READER_MAX_MS = 20 * 60 * 1000;
 export const WT_MAX_EVENTS = 100_000;
 /** Where a reader's page (no author token) sends its recording. The route itself is Reader Record P4. */
 export const WT_READER_UPLOAD = "/reader/walkthrough/";

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { walkScript } from "../src/walkthrough-client.js";
-import { WT_READER_UPLOAD, cleanEvent } from "../src/walkthrough.js";
+import { WT_MAX_MS, WT_READER_MAX_MS, WT_READER_UPLOAD, cleanEvent } from "../src/walkthrough.js";
 import { CALM_SRC } from "./calm-fixture.js";
 
 const doc = () => parseDoc(CALM_SRC, "d.md").doc;
@@ -92,5 +92,23 @@ describe("item 2: log v2 is cleaned to the contract, v1 logs clean the same", ()
   it("the page script writes every v2 event", () => {
     const s = walkScript();
     for (const k of ['kind:"view"', 'v:2', "hashes", 'kind:d.open?"open":"close"', 'kind:"click"', "o.el="]) expect(s).toContain(k);
+  });
+});
+
+describe("item 3: a reader's recording stops at 20 minutes, the author's at 60", () => {
+  const capOf = (token?: string, testMs?: number) => {
+    const pre = token ? `const AU_TOKEN=${JSON.stringify(token)};` : "";
+    const win = testMs ? { __wkMaxMs: testMs } : {};
+    return new Function("window", `${pre}${walkScript()}\nreturn {cap:wkCapMs(),words:wkCapWords()};`)(win);
+  };
+  it("exports the reader cap for the server", () => {
+    expect(WT_READER_MAX_MS).toBe(20 * 60 * 1000);
+    expect(WT_MAX_MS).toBe(60 * 60 * 1000);
+  });
+  it("the page uses 20 min with no token and 60 with one; a test may only lower it", () => {
+    expect(capOf()).toEqual({ cap: WT_READER_MAX_MS, words: "20 minute" });
+    expect(capOf("tok")).toEqual({ cap: WT_MAX_MS, words: "60 minute" });
+    expect(capOf(undefined, 3000).cap).toBe(3000);
+    expect(capOf(undefined, WT_READER_MAX_MS + 1).cap).toBe(WT_READER_MAX_MS);
   });
 });
