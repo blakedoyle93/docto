@@ -432,7 +432,8 @@ export const CHART_CSS = `
 .ch-notes b{position:absolute;left:0;top:1px;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ch-note);color:var(--paper);font:700 11px/1 var(--sans)}
 .ch-note-x{font-weight:700;margin-right:6px}
 .ch-data{margin:12px 0 0;font:500 var(--t2)/1.4 var(--sans)}
-.ch-data summary{cursor:pointer;width:max-content;color:var(--graphite);font:600 var(--t1)/1.4 var(--sans);padding:6px 0}
+/* The fold-row text style (R6-6): 14px graphite, regular, as the source chip and the Details row. */
+.ch-data summary{cursor:pointer;width:max-content;color:var(--graphite);font:400 var(--t2)/1.4 var(--sans);padding:6px 0}
 /* The padding is room for the element-jump flash on a row (its outline sits 3px outside); the negative margin keeps the table where it was. */
 /* The padding is room for the element-jump flash on a row (its outline sits 3px outside); the negative margin keeps the table where it was. */
 .ch-data-wrap{overflow-x:auto;margin:6px -8px 0;padding:8px}

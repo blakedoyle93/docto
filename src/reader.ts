@@ -494,7 +494,7 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
-.ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
+.ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:400 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
 .ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
 /* A reader on a phone: prose and drawn records use the author's right edge (R5-1: the launcher tucks under 700px, so no gutter is held for it). A stacked mock does not scroll on its own, so the side panel's fade mask (render.ts), which would clip it to the record's box, is off. */
 @media (max-width:699px){html:not([data-author]) .doc-section>.rec[data-type="mock"]{-webkit-mask-image:none;mask-image:none}}

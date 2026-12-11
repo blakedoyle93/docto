@@ -772,13 +772,14 @@ body{counter-reset:sec}
 .view-lede{padding-bottom:0;margin-top:var(--s6)}
 /* A fold: the run of records the author put behind one row, right under the drawing it explains. A plain row, a chevron, 44px to hit; no hint text. Open, the records keep the section's own rhythm. */
 .fold{margin:0 0 var(--s5)}
-.fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
+.fold>summary{display:flex;align-items:center;gap:var(--s1);min-height:44px;color:var(--graphite);font:400 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
 /* A one-record fold's label is that record's opening words (R5-4): one line, cut at the text column. The column is 58ch of the body's 17px at
    weight 400 (main resolves --comp there), so the row itself is set that way for its max-width to be the same 58ch, and only the words take the
    row's 14px 500 (R6-2: 17/14 of 58ch at 14px 500 ran about 22px past the prose; Newsreader's ch grows with weight and optical size). */
 .fold>summary{max-width:var(--measure);font-size:var(--t3);font-weight:400}
-.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--t2);font-weight:500}
+/* One fold-row text style (R6-6): 14px graphite, regular, as the source chip and a chart's Data table. */
+.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--t2);font-weight:400}
 /* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}

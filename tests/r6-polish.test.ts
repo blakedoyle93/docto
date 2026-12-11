@@ -206,3 +206,28 @@ describe("R6-5: a decision statement starts on the text edge, its pink rule hang
     expect(rule).not.toContain("box-shadow");
   });
 });
+
+describe.skipIf(!canRun)("R6-6: one fold-row text style: source chip, Data table and Details rows alike (P2, P3)", () => {
+  it("at 1440: 14px, weight 400, graphite on all three", async () => {
+    const f = pageFile("doctopus-research");
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`file://${f}`);
+      await page.waitForTimeout(600);
+      const st = await page.evaluate(() => ["#rec-ch-cost .ch-data>summary", "details.fold>summary .fold-l", ".ev-chip:not([hidden]) .ev-lbl"].map((s) => {
+        const e = document.querySelector(s);
+        if (!e) return s + " missing";
+        const c = getComputedStyle(e);
+        return `${c.fontSize} ${c.fontWeight} ${c.color}`;
+      }));
+      expect(st[0]).toMatch(/^14px 400 /);
+      expect(new Set(st).size, st.join(" | ")).toBe(1);
+      // and the words start at one x after the shared chevron
+      const xs = await page.evaluate(() => ["#rec-ch-cost .ch-data>summary", "details.fold>summary .fold-l", ".ev-chip:not([hidden]) .ev-lbl"].map((s) => {
+        const e = document.querySelector(s)!; const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getClientRects()[0]!.left);
+      }));
+      expect(new Set(xs).size, xs.join(" ")).toBe(1);
+    } finally { await ctx.close(); }
+  }, 30000);
+});
