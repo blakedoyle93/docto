@@ -76,7 +76,7 @@ export function playbackHtml(steps: PlayStep[], kind: "flow" | "sequence", title
 
 /**
  * A flow, diagram or sequence record's step list under its player: a closed fold row "Steps · N" (P4: the drawing is the
- * short version, the rows restate it). Open in print, with script off, and as a sequence's only view under 480px.
+ * short version, the rows restate it). Open in print and with script off; a sequence's starts open under 480px, where it is the only view.
  */
 export function stepsFoldHtml(n: number, list: string): string {
   return `<details class="pb-fold"><summary>Steps · ${n}</summary>${list}</details>`;

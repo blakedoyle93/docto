@@ -48,3 +48,19 @@ describe("R4-12: one row per drawing, Play on the Steps · N row", () => {
     expect(PLAYBACK_SCRIPT).toMatch(/fold&&!fold\.open&&!fl\.getClientRects\(\)\.length\)fold\.open=true/);
   });
 });
+
+describe("Sequence step lists fold to Steps · N like flows and mocks", () => {
+  it("the list is a Steps · N fold at every width, open by default only where it is the one view", async () => {
+    const { SEQ_CSS, SEQ_SCRIPT } = await import("../src/sequence-view.js");
+    const html = renderDoc(example("doctopus-research"));
+    const seq = html.slice(html.indexOf('class="seqrec"'), html.indexOf("</figure>", html.indexOf('class="seqrec"')));
+    expect(seq).toMatch(/<details class="pb-fold"><summary>Steps · \d+<\/summary>/);
+    // Under 480px the drawing is hidden, but the Steps row stays (no hidden summary, no forced-open content).
+    expect(SEQ_CSS).not.toMatch(/\.pb-fold>summary\{display:none\}/);
+    expect(SEQ_CSS).not.toMatch(/data-narrow-list\] \.pb-fold::details-content/);
+    expect(SEQ_SCRIPT).toContain('if(matchMedia("(max-width:479px)").matches){const f=fig.querySelector(".pb-fold");if(f)f.open=true;}');
+    // Open in print and with script off (the shared fold rule).
+    const { PLAYBACK_CSS } = await import("../src/playback.js");
+    expect(PLAYBACK_CSS).toContain("@media print,(scripting:none){.pb-fold::details-content{content-visibility:visible!important;display:block!important;height:auto!important}");
+  });
+});

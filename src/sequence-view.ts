@@ -142,7 +142,7 @@ export const SEQ_CSS = `
 .sq.hl .sq-part:not(.on){opacity:.45}
 .sq.hl .sq-msg.on{color:var(--ink)}.sq.hl .sq-msg.on line{stroke-width:2.5}
 .seqrec{margin:0;max-width:880px}
-@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}.seqrec[data-narrow-list] .pb-fold::details-content{content-visibility:visible;display:block;height:auto}.seqrec[data-narrow-list] .pb-fold>summary{display:none}}
+@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}}
 @media print{.seqrec[data-narrow-list] .sq{display:block}}
 .rec[data-type="sequence"]>.rbody{max-width:none}
 .seqrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
@@ -156,7 +156,7 @@ export const SEQ_CSS = `
 
 /**
  * A sequence's step list, which is also its playback, on the flow record's pattern (flowStepsHtml): one numbered row a
- * message, in order, in a closed "Steps · N" fold under Play (open and alone under 480px, where the drawing is hidden). A row's number
+ * message, in order, in a "Steps · N" fold with Play on its row (closed, but open by default under 480px, where the drawing is hidden). A row's number
  * is its button; Play is a text control on the list's first line. A note is its own plain row with no number, before
  * the message it is read out with. A participant that links to a record is an underlined name in its row.
  */
@@ -194,6 +194,8 @@ export const SEQ_SCRIPT = `
 function wireSequences(root){
   root.querySelectorAll(".seqrec:not([data-wired])").forEach(fig=>{
     fig.dataset.wired="1";
+    // The step list is a "Steps · N" fold like a flow's; under 480px it is the one view (the drawing is hidden), so it starts open there.
+    if(matchMedia("(max-width:479px)").matches){const f=fig.querySelector(".pb-fold");if(f)f.open=true;}
     // Under 480px the drawing needs a pan to read every lane, so the step list is the view and the drawing is hidden (CSS).
     const sq=fig.querySelector(".sq"),msgs=[...sq.querySelectorAll(".sq-msg")],parts=[...sq.querySelectorAll(".sq-part")];
     fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));

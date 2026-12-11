@@ -13,7 +13,7 @@ const ITEMS = {
   // R4-12: Play on the Steps row of a drawing.
   play: { sel: ".flowrec>.pb-list", click: ".flowrec>.pb-list .pb-play" },
   // Sequence step list folded.
-  seq: { sel: '.rec[data-type="sequence"]' },
+  seq: { sel: '.seqrec>.pb-list', click: '.seqrec>.pb-list .pb-fold>summary' },
   // Reader selection row.
   select: { sel: ".rec.type-claim .body p", select: true },
 };
