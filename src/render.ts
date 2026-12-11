@@ -805,7 +805,7 @@ body{counter-reset:sec}
 .gd-prev-body .rec>summary>.rtitle::after,.tiles>.rec>summary>.rtitle::after{display:none}
 .slug{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;color:var(--graphite);min-width:0}
 .chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;background:none;color:var(--brand);font:600 var(--t2)/1.4 var(--sans);letter-spacing:0;text-transform:none;white-space:nowrap}
-.chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--k)}
+/* R5-6: the 14px 600 word is the label, with no bullet: a dot on the trail, the timeline and the header stage is a state mark (filled holds now, hollow not yet), never a plain bullet. */
 [data-type="summary"]{--k:var(--k-summary)}[data-type="claim"]{--k:var(--k-claim)}[data-type="evidence"]{--k:var(--k-evidence)}
 [data-type="goal"]{--k:var(--k-goal)}[data-type="action"]{--k:var(--k-action)}[data-type="assumption"]{--k:var(--k-assumption)}[data-type="requirement"]{--k:var(--k-requirement)}[data-type="decision"]{--k:var(--k-decision)}[data-type="risk"]{--k:var(--k-risk)}
 [data-type="term"]{--k:var(--k-term)}[data-type="diagram"]{--k:var(--k-diagram)}[data-type="chart"]{--k:var(--k-diagram)}[data-type="flow"]{--k:var(--k-diagram)}[data-type="sequence"]{--k:var(--k-diagram)}[data-type="timeline"]{--k:var(--k-diagram)}[data-type="mock"]{--k:var(--k-diagram)}[data-type="schema"]{--k:var(--k-diagram)}[data-type="answer"]{--k:var(--k-answer)}[data-type="conflict"]{--k:var(--k-conflict)}[data-type="problem"]{--k:var(--ink)}[data-type="impact"]{--k:var(--k-claim)}[data-type="options"]{--k:var(--k-decision)}[data-type="figure"]{--k:var(--k-evidence)}

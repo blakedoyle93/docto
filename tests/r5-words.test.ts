@@ -65,3 +65,13 @@ describe("R5-5: the doc check stamp says 'check', never 'review' (P9)", () => {
     expect(html).not.toMatch(/Review by|Review was due|verified by/);
   });
 });
+
+describe("R5-6: record type labels (Term, Risk, Proposed) drop the bullet (P3, P9)", () => {
+  for (const mode of ["reader", "author"] as const) {
+    it(`no dot before a .chip label (${mode})`, () => {
+      const s = css(mode === "author" ? renderDoc(example("doctopus-research"), AUTHOR) : renderDoc(example("doctopus-research")));
+      expect(s).not.toMatch(/\.chip::before\{content:""/);
+      expect(s).toMatch(/\.chip\{display:inline-flex;/);
+    });
+  }
+});
