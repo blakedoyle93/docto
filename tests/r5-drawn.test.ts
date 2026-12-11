@@ -45,3 +45,17 @@ describe("R5-13: at 1440 a flow wider than its frame shows whole at rest", () =>
     expect(flowWideSwap(FRAME_1440, 1418, 300, 1400)).toBe(false);
   });
 });
+
+describe("R5-3: flow and sequence records draw their title row, once", () => {
+  for (const id of ["f-ask", "s-ask"]) {
+    it(`${id}: the title row shows the caption (not a quiet record), and the figcaption stays for a screen reader only`, () => {
+      const r = rec(page("doctopus-research.md"), id);
+      expect(r.classList.contains("q")).toBe(false);
+      const t = r.querySelector(":scope > summary > .rtitle") as El;
+      expect(t.classList.contains("auto")).toBe(false);
+      const fc = r.querySelector("figcaption") as El;
+      expect(t.textContent).toBe(fc.textContent);
+      expect(fc.classList.contains("vh")).toBe(true);
+    });
+  }
+});

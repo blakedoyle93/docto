@@ -448,7 +448,8 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   const drift = driftChip(r);
   const marks0 = `${status}${r.type === "figure" ? imageChip(ctx.figures?.get(r.id)) : ""}${par ? drift : ""}${r.type === "claim" || dstate === "superseded" ? "" : chg}${changeChip(ctx.changes, r.id)}`;
   const marks = marks0;
-  const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure") && r.caption));
+  // A drawn record's title row says its caption, as the figcaption under it is kept for a screen reader only (said once); flow and sequence too (R5-3).
+  const autoTitle = !(r.label || r.type === "diagram" || r.type === "chart" || r.type === "schema" || r.type === "mock" || ((r.type === "options" || r.type === "figure" || r.type === "flow" || r.type === "sequence") && r.caption));
   // A record with nothing to say above its text: its summary row is there for the keyboard and nothing else (see .rec.q).
   const quiet = !label && !marks0 && !(conf && r.type !== "claim") && autoTitle && dstate !== "superseded";
   const head =
