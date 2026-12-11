@@ -15,6 +15,8 @@ const WHISPER_MS = 20 * 60_000;
 const FRAME_MS = 60_000;
 const FRAME_GAP_S = 5;
 const FRAMES_MAX = 30;
+/** A silence longer than this between frames sends a recording to even slots, so the silence gets a picture too. */
+const FRAME_SILENCE_S = 60;
 const VTT_MAX = 2 * 1024 * 1024;
 const EVENTS_MAX = 9 * 1024 * 1024;
 const SEGMENTS_MAX = 2000;
@@ -139,15 +141,33 @@ export function parseVtt(text: string): Segment[] {
 export interface PrepareInput { dir: string; media: string; durationMs: number; hasAudio: boolean; hasVideo: boolean }
 export type Prepared = { ok: true; segments: Segment[]; frames: Frame[] } | { ok: false; why: string };
 
-/** Frame times: the start of each segment, one per FRAME_GAP_S, at most FRAMES_MAX; with no speech, an even grid. */
+/**
+ * Frame times, in whole seconds, at least FRAME_GAP_S apart and at most FRAMES_MAX. The start of each segment while those fit
+ * with no silence over FRAME_SILENCE_S; past that (a long recording), FRAMES_MAX even slots over the whole length, each taking the segment start nearest its middle, or
+ * the middle itself in a silence. With no speech, an even grid.
+ */
 export function frameTimes(segments: Segment[], durationMs: number): number[] {
   const end = Math.max(1, Math.floor(durationMs / 1000));
   const out: number[] = [];
-  const starts = segments.map((s) => Math.floor(s.startMs / 1000)).filter((s) => s < end);
+  const starts = segments.map((s) => Math.floor(s.startMs / 1000)).filter((s) => s >= 0 && s < end);
   if (starts.length) {
-    for (const s of starts) {
-      if (out.length >= FRAMES_MAX) break;
-      if (out.length === 0 || s - (out[out.length - 1] as number) >= FRAME_GAP_S) out.push(s);
+    for (const s of starts) if (out.length === 0 || s - (out[out.length - 1] as number) >= FRAME_GAP_S) out.push(s);
+    const gaps = [...out, end].map((s, i, a) => s - (i ? (a[i - 1] as number) : 0));
+    if (out.length <= FRAMES_MAX && Math.max(...gaps) <= FRAME_SILENCE_S) return out;
+    const spaced = out.splice(0);
+    const slot = end / FRAMES_MAX;
+    let i = 0;
+    for (let k = 0; k < FRAMES_MAX; k++) {
+      const lo = k * slot, hi = (k + 1) * slot, mid = Math.floor(lo + slot / 2);
+      const prev = out.length ? (out[out.length - 1] as number) : -Infinity;
+      let best: number | null = null;
+      for (; i < spaced.length && (spaced[i] as number) < hi; i++) {
+        const s = spaced[i] as number;
+        if (s < lo || s - prev < FRAME_GAP_S) continue;
+        if (best === null || Math.abs(s - mid) < Math.abs(best - mid)) best = s;
+      }
+      if (best === null && mid - prev >= FRAME_GAP_S && mid < end) best = mid;
+      if (best !== null) out.push(best);
     }
     return out;
   }
