@@ -592,7 +592,7 @@ function drawPage(doc: Doc, assets?: RenderAssets, only?: string): string {
     const confs = inSec.filter((r) => r.type === "conflict"), nConf = confs.length, cid = escapeHtml(confs[0]?.id ?? "");
     const conf = nConf ? `<a class="sec-conf" href="#rec-${cid}" data-jump="${cid}" title="Two records here say different things. Go to the conflict record: it says how far that is settled.">${nConf} conflict${nConf === 1 ? "" : "s"}</a>` : "";
     parts.push(
-      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}</div><p class="sec-empty" hidden></p>${drawn}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}<button type="button" class="sec-more" aria-expanded="false" hidden>More in this section</button></section>`,
+      `<section class="doc-section" data-section="${escapeHtml(s.id)}"><div class="sec-head"><h2>${escapeHtml(s.title)}</h2>${conf}</div><p class="sec-empty" hidden></p>${drawn}${inSec.some((r) => r.type === "decision") ? `<button type="button" class="dec-stub" aria-expanded="false" hidden>Decisions</button>` : ""}</section>`,
     );
   }
   if (only !== undefined) return parts.join("\n");
@@ -857,7 +857,7 @@ body{counter-reset:sec}
 .rec[data-type="note"][data-tone]>.rbody>.body{margin-left:-14px;padding:var(--s2) var(--s3) var(--s2) 12px;border-left:2px solid var(--graphite);background:color-mix(in oklch,var(--ink) 8%,var(--paper))}
 .rec[data-type="note"][data-tone="tip"]>.rbody>.body{border-left-color:var(--brand)}
 .rec[data-type="note"][data-tone="warn"]>.rbody>.body{border-left-width:4px;border-left-color:var(--warn);padding-left:10px}
-.rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.rec[data-type="note"][data-tone="warn"]>.rbody>.body::before{content:"Caution" / "";display:block;font:700 var(--t1)/1.4 var(--sans)}
 .rec[data-type="note"][data-tone]>.rbody>.body>:last-child{margin-bottom:0}
 .rec[open]>summary .rtitle.auto{display:none}
 .rbody>.rec-foot{margin-top:0}

@@ -461,10 +461,9 @@ export const READER_CSS = `
 .contra-btn{margin-left:0}
 .contra{top:auto;left:0;right:0;bottom:0;width:auto;max-height:78dvh;border-width:1px 0 0;border-radius:0;padding-bottom:24px}
 }
-@media print{.contra,.contra-btn,.ev-more,.ev-chip,.sec-more[aria-expanded="true"]{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
+@media print{.contra,.contra-btn,.ev-more,.ev-chip{display:none!important}.evidence>.rec>.rbody>.body{max-height:none!important}
 .evidence[data-chip]{display:block!important}
-.sec-more:not([hidden]){display:block;min-height:0;padding:0;border:0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
-.sec-more::before,.sec-more::after{content:none}}
+}
 .conf{position:relative;display:inline-flex;flex:none;width:28px;height:28px;color:var(--ink);order:1;margin-left:auto}
 .conf svg{width:28px;height:28px}
 .conf .ring-v{stroke:var(--k-claim)}
@@ -494,10 +493,6 @@ export const READER_CSS = `
 .tz-btn[aria-expanded="true"]{min-height:32px;padding:2px 0;border-bottom:0;justify-content:flex-end}
 .tz-btn[aria-expanded="true"] .tz-t{display:none}
 .rec[data-tzc="0"]>.rbody>.body{margin-top:0}
-.sec-more{position:relative;display:inline-flex;width:fit-content;justify-self:start;align-self:flex-start;align-items:center;gap:7px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--k-evidence);border-radius:var(--round);background:none;color:var(--k-evidence);font:600 var(--t2)/1.2 var(--sans);white-space:nowrap;cursor:pointer}
-.sec-more::before{content:"+";font-size:var(--t2);line-height:1}
-.sec-more[aria-expanded="true"]::before{content:"\\2212"}
-.sec-more::after{content:"";position:absolute;inset:-7px 0}
 /* The source chip: a quiet line of text after the claim. Its box is 44px tall for the thumb; the empty part overlaps the gap, not the text. */
 .ev-chip{display:flex;align-items:center;gap:var(--s1);width:fit-content;min-height:44px;margin:calc(var(--s2) * -1) 0 calc(var(--s3) * -1);padding:0;border:0;border-radius:0;background:none;color:var(--graphite);font:500 var(--t2)/1.55 var(--sans);white-space:nowrap;cursor:pointer}
 .ev-chip>.ev-lbl{text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:.25em}
@@ -522,7 +517,6 @@ export const READER_CSS = `
 .dec-stub{display:flex;align-items:center;width:fit-content;min-height:44px;margin-top:4px;padding:0;border:0;border-bottom:1px dashed var(--k-decision);background:none;color:var(--ink);font:700 var(--t2)/1.3 var(--sans);letter-spacing:.03em;text-align:left;cursor:pointer}
 .dec-stub:hover{border-bottom-style:solid}
 @media print{.dec-stub[aria-expanded="true"]{display:none!important}}
-.sec-more:hover{border-color:var(--ink);background:color-mix(in oklch,var(--ink) 6%,var(--paper))}
 @media print{.doc-section>.rec[data-lead]>.rbody>.body{display:block!important;-webkit-line-clamp:none!important;overflow:visible!important}}
 /* Show all / Show less sits at the end of the words it opens or closes, on the text's left edge, as wide as its words. */
 .ev-more{display:block;justify-self:start;width:fit-content;text-align:left;min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}

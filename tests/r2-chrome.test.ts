@@ -222,4 +222,21 @@ describe("item 10: a source's controls are named for its source", () => {
   });
 });
 
+describe("item 11: drift against DESIGN.md", () => {
+  it("the Caution label is sentence case with no tracking", () => {
+    const rule = /\.rec\[data-type="note"\]\[data-tone="warn"\]>\.rbody>\.body::before\{[^}]*\}/.exec(READER)?.[0] ?? "";
+    expect(rule).toContain('content:"Caution"');
+    expect(rule).not.toMatch(/letter-spacing|text-transform/);
+  });
+  it("schema Notes 'was:' reads one space either side of the old type", () => {
+    const SCH = renderDoc(parseDoc(readFileSync(join(__dirname, "..", "examples", "schema-refunds.md"), "utf8"), "s.md").doc, undefined, { standalone: true });
+    expect(SCH).toContain('was: <code class="sch-was">bigint</code>');
+    expect(SCH).toMatch(/\.sch-t td code\.sch-was\{padding-inline:0\}/);
+  });
+  it("the dead 'More in this section' button is gone: nothing in the page script unhides it", () => {
+    expect(READER).not.toContain("sec-more");
+    expect(AUTHOR).not.toContain("sec-more");
+  });
+});
+
 export { AUTHOR };

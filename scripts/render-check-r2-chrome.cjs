@@ -276,6 +276,38 @@ ITEMS[10] = async ({ browser, w, h, scheme, A, R }) => {
 };
 ITEMS[10].fixture = "why";
 
+// Item 11: drift. The Caution label in sentence case with no tracking; schema Notes "was:" one space before the old type.
+ITEMS[11] = async ({ browser, w, h, scheme, A, R, file, rfile, startServer }) => {
+  const fs = require("fs");
+  const caution = "\n:::note{id=n-r2c-caution section=context depth=summary tone=warn status=pending}\nOne writer per file: two agents on one page overwrite each other.\n:::\n";
+  fs.appendFileSync(file, caution); fs.appendFileSync(rfile, caution);
+  await new Promise((r) => setTimeout(r, 600));
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `11-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port, "#r=n-r2c-caution");
+    await wait(p, 600);
+    const lab = await p.evaluate(() => { const b = document.querySelector('[data-record-id="n-r2c-caution"] > .rbody > .body'); if (!b) return null; const c = getComputedStyle(b, "::before"); return { content: c.content, tt: c.textTransform, ls: c.letterSpacing }; });
+    check(`${tag} Caution label sentence case, no tracking ${JSON.stringify(lab)}`, !!lab && /Caution/.test(lab.content) && lab.tt === "none" && lab.ls === "normal");
+    await shot(p, `${tag}-caution`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+  const s = await serve(startServer, "examples/schema-refunds.md", 4912, false);
+  try {
+    const tag = `11-${w}-${scheme}-reader-schema`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, 4912);
+    const cell = p.locator("td", { hasText: "was: bigint" }).first();
+    await cell.scrollIntoViewIfNeeded(); await wait(p, 300);
+    const gap = await cell.evaluate((td) => { const c = td.querySelector("code.sch-was"), r = document.createRange(); const t = [...td.childNodes].find((n) => n.nodeType === 3 && /was: $/.test(n.textContent)); if (!c || !t) return null; r.setStart(t, t.textContent.length - 1); r.setEnd(t, t.textContent.length); const sp = r.getBoundingClientRect().width; const cs = getComputedStyle(c); return { space: Math.round(sp * 10) / 10, pad: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight) }; });
+    check(`${tag} one space either side of the old type, no padding on top ${JSON.stringify(gap)}`, !!gap && gap.pad === 0 && gap.padR === 0);
+    const box = await cell.boundingBox();
+    await p.screenshot({ path: out + tag + "-was.png", clip: { x: 0, y: Math.max(0, box.y - 120), width: w, height: Math.min(h, 300) } });
+    check(tag + " no sideways scroll", await noScroll(p));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  } finally { s.server.close(); }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

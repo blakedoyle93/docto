@@ -214,7 +214,7 @@ export const MOCK_CSS = FLOW_CSS + `
 @media (min-width:1200px){
 ${SIDE}{display:grid;grid-template-columns:minmax(0,var(--measure)) var(--gap) minmax(360px,1fr);column-gap:0;align-items:start;margin-right:calc(-1 * max(0px, (100vw - var(--lead) - var(--comp)) / 2 - var(--pad)))}
 ${SIDE}>*{grid-column:1}
-${SIDE}>:is(.sec-head,.sec-empty,.sec-more,.dec-stub){grid-column:1/-1}
+${SIDE}>:is(.sec-head,.sec-empty,.dec-stub){grid-column:1/-1}
 ${SIDE}>.rec[data-type="mock"]{grid-column:3;grid-row:2/span 80;position:sticky;top:calc(var(--bar-h,64px) + var(--s4));max-height:calc(100dvh - var(--bar-h,64px) - 2 * var(--s4));overflow-y:auto;margin-bottom:0}
 /* A panel taller than the window pins under the bar and scrolls on its own, so its top can sit beside any row of the prose (Blake, walkthrough 2026-12-09). At its end the wheel carries on into the page. */
 ${SIDE}>.rec[data-type="mock"][open]{--mock-h:clamp(360px,calc(100dvh - var(--bar-h,64px) - 400px),844px)}
