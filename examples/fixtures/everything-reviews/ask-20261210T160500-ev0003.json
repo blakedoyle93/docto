@@ -1,0 +1,26 @@
+{
+  "id": "ask-20261210T160500-ev0003",
+  "doc": "everything.md",
+  "created": "2026-12-10T16:05:00.000Z",
+  "kind": "comment",
+  "reader": "dana",
+  "text": "Families book four together. Please make sure they are never offered four singles.",
+  "anchor": {
+    "recordId": "rq-group",
+    "quote": "",
+    "prefix": "",
+    "suffix": "",
+    "scope": "record",
+    "recordHash": ""
+  },
+  "status": "resolved",
+  "replies": [
+    {
+      "ts": "2026-12-11T04:50:42.396Z",
+      "by": "Mara Okafor",
+      "text": "Covered: two or more seats are only offered together."
+    }
+  ],
+  "resolved_on": "2026-12-11T04:50:42.396Z",
+  "resolved_by": "Mara Okafor"
+}

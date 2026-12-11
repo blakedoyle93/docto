@@ -1,0 +1,25 @@
+{
+  "id": "ask-20261210T101500-ev0001",
+  "doc": "everything.md",
+  "created": "2026-12-10T10:15:00.000Z",
+  "kind": "comment",
+  "reader": "jonas",
+  "text": "Is the jump from 3 Nov more returns per event, or just more sold-out events that week?",
+  "anchor": {
+    "recordId": "ch-returns",
+    "quote": "",
+    "prefix": "",
+    "suffix": "",
+    "scope": "record",
+    "recordHash": "",
+    "element": "3 Nov"
+  },
+  "status": "pending",
+  "replies": [
+    {
+      "ts": "2026-12-11T04:50:42.194Z",
+      "by": "Mara Okafor",
+      "text": "More sold-out events: the winter season went on sale that week. Returns per event stayed at about 7."
+    }
+  ]
+}
