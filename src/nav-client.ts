@@ -89,6 +89,13 @@ function navTarget(k,v,push){
   navQuiet();
   navWrite(push!==false);
 }
+// A jump glides only when its target is within 2 viewports (F4): a long smooth scroll was still under way 2s later. Farther, it lands at once and
+// the arrival mark carries the continuity. Reduced motion and the first load always land at once.
+function navGlide(el,instant){
+  if(instant||reducedMotion())return false;
+  const r=el.getBoundingClientRect(),vh=innerHeight||800;
+  return Math.abs(r.top+r.height/2-vh/2)<=2*vh;
+}
 // A record: revealed (its folds, its sources chip and the approved-only filter give way), opened, scrolled to, focused and flashed.
 // Returns the record, or null when the doc has no such record: then nothing moves.
 function navShow(id,instant){
@@ -97,7 +104,7 @@ function navShow(id,instant){
   let p=rec.parentElement?rec.parentElement.closest("details"):null;
   while(p){p.open=true;p=p.parentElement?p.parentElement.closest("details"):null;}
   rec.open=true;
-  rec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"center"});
+  rec.scrollIntoView({behavior:navGlide(rec,instant)?"smooth":"auto",block:"center"});
   const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){navMark(s);s.focus({preventScroll:true});}
   flashOnly(rec);
   // The rail and the crumb name the record's own section until the reader scrolls (render.ts spyHoldOn).
@@ -119,7 +126,7 @@ function navSection(id,instant){
   if(!sec)return null;
   // A section the approved-only filter emptied gives way to the jump, like a record a jump lands on.
   if(sec.hidden&&approvedOnly())setApprovedOnly(false);
-  sec.scrollIntoView({behavior:instant||reducedMotion()?"auto":"smooth",block:"start"});
+  sec.scrollIntoView({behavior:navGlide(sec,instant)?"smooth":"auto",block:"start"});
   const h=sec.querySelector("h2");
   if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true});}
   return sec;

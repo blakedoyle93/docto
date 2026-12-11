@@ -110,6 +110,18 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-record-id="c-cost-personal"]')!, "::before").content), "a scroll clears it").toBe("none");
     } finally { await ctx.close(); }
   }, 90000);
+  it("F4: a jump farther than 2 viewports lands at once; a near one still glides", async () => {
+    const { ctx, page } = await open(READER, 1440);
+    try {
+      const dist = () => page.evaluate(() => { const r = document.querySelector('[data-record-id="r-lenses"]')!.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2); });
+      await page.evaluate(() => { location.hash = "#r=r-lenses"; }); await page.waitForTimeout(80);
+      expect(await dist(), "far: centred within 80ms").toBeLessThan(60);
+      await page.evaluate(() => { const y = scrollY; location.hash = "#r=r-conf"; (window as any).__y = y; }); await page.waitForTimeout(30);
+      const moved = await page.evaluate(() => Math.abs(scrollY - (window as any).__y));
+      const goal = await page.evaluate(() => { const r = document.querySelector('[data-record-id="r-conf"]')!.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2); });
+      expect(moved + goal > 0 && goal > 1, "near: still on its way after 30ms (smooth)").toBe(true);
+    } finally { await ctx.close(); }
+  }, 60000);
 });
 
 export { AUTHOR };

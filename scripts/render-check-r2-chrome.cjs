@@ -92,6 +92,30 @@ ITEMS[3] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// F4: jumps farther than 2 viewports land at once.
+ITEMS[4] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `4-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port);
+    await p.click("#more-btn"); await wait(p, 200);
+    if (await p.locator("#jump-b").isVisible()) {
+      await p.click("#jump-b"); await wait(p, 150);
+      await p.locator("#jump-list a", { hasText: "Risks" }).click(); await wait(p, 300);
+      const top = await p.evaluate(() => Math.round(document.querySelector('[data-section="risks"] h2').getBoundingClientRect().top));
+      check(`${tag} Menu Jump to Risks: heading under the bar 300ms later (y=${top})`, top > 0 && top < 200);
+      await shot(p, `${tag}-jumped-menu`);
+    } else check(`${tag} Jump to hidden while the rail shows (F6), rail used`, w >= 1100);
+    await p.evaluate(() => scrollTo(0, 0)); await wait(p, 300);
+    await p.evaluate(() => { location.hash = "#r=r-lenses"; }); await wait(p, 300);
+    const y1 = await p.evaluate(() => scrollY); await wait(p, 1000); const y2 = await p.evaluate(() => scrollY);
+    const vis = await p.evaluate(() => { const r = document.querySelector('[data-record-id="r-lenses"]').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; });
+    check(`${tag} far #r= landed within 300ms (y ${y1} then ${y2}), record on screen`, y1 > 0 && Math.abs(y2 - y1) < 2 && vis);
+    await shot(p, `${tag}-jumped-far`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
