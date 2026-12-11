@@ -178,3 +178,126 @@ describe("item 1: the same-machine reader route", () => {
     if (c.ok) expect((c.value as unknown as Record<string, unknown>).reader).toBeUndefined();
   });
 });
+
+// ---- item 2: `docto record import`. The file format is pinned here byte for byte: magic line, one JSON header line, the media.
+import { linkSync, mkdirSync, symlinkSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname } from "node:path";
+import { REC_EXT, REC_MAGIC } from "../src/walkthrough.js";
+import { importRecording } from "../src/record-import.js";
+
+const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(20_000, 7)]);
+const HEADER = { v: 1, id: "wt-20261211T120000-a1b2c3", doc: "d.md", title: "Walk", reader: "Mara", mime: "video/webm;codecs=vp9,opus", surface: "browser", hasAudio: true, durationMs: 2000, log: LOG };
+const pack = (h: Record<string, unknown>, media: Buffer, o: { magic?: string; mediaBytes?: number } = {}) =>
+  Buffer.concat([Buffer.from(o.magic ?? REC_MAGIC), Buffer.from(`${JSON.stringify({ ...h, mediaBytes: o.mediaBytes ?? media.length })}\n`), media]);
+function place(h: Record<string, unknown> = HEADER, media = WEBM, o: { magic?: string; mediaBytes?: number } = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr4i-")));
+  const doc = join(dir, "d.md");
+  writeFileSync(doc, DOC);
+  const rec = join(dir, `walk${REC_EXT}`);
+  writeFileSync(rec, pack(h, media, o));
+  return { dir, doc, rec };
+}
+
+describe("item 2: docto record import", () => {
+  it("lands the same walkthroughs/<id>/ shape as the route: role reader, the name, signed, media byte for byte", async () => {
+    const p = place();
+    const r = await importRecording(p.doc, p.rec, { reader: "Ana" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (!r.ok) return;
+    const dir = join(p.dir, "walkthroughs", HEADER.id);
+    expect(readdirSync(dir).sort()).toEqual(["events.jsonl", "manifest.json", "media.webm"]);
+    expect(readFileSync(join(dir, "media.webm")).equals(WEBM)).toBe(true);
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    expect(m).toMatchObject({ id: HEADER.id, doc: "d.md", role: "reader", reader: "Ana", mime: "video/webm", media: "media.webm", bytes: WEBM.length, hasVideo: true, hasAudio: true, durationMs: 2000 });
+    expect(verifyWalkthrough(key, m, m.sig)).toBe(true);
+    const ev = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(ev[0]).toMatchObject({ kind: "start", role: "reader" });
+    expect(ev).toHaveLength(LOG.length);
+    expect(readFileSync(join(p.dir, "walkthroughs", ".gitignore"), "utf8")).toBe("*\n");
+  });
+
+  it("takes the name from the file when --reader is not given, and needs one from somewhere", async () => {
+    const p = place();
+    const r = await importRecording(p.doc, p.rec, {});
+    expect(r.ok && r.manifest.reader).toBe("Mara");
+    const q = place({ ...HEADER, reader: "  " });
+    const s = await importRecording(q.doc, q.rec, {});
+    expect(s.ok).toBe(false);
+    if (!s.ok) expect(s.error).toMatch(/--reader/);
+    expect(existsSync(join(q.dir, "walkthroughs", HEADER.id))).toBe(false);
+  });
+
+  it("refuses what the route refuses, and writes nothing", async () => {
+    const cases: [string, Record<string, unknown>, Buffer, { magic?: string; mediaBytes?: number }, RegExp][] = [
+      ["magic", HEADER, WEBM, { magic: "NOT-A-REC 1\n" }, /not a .*recording/],
+      ["truncated", HEADER, WEBM, { mediaBytes: WEBM.length + 10 }, /cut short|size/],
+      ["over 20 min", { ...HEADER, durationMs: WT_READER_MAX_MS + 61_000 }, WEBM, {}, /20 minutes/],
+      ["mime", { ...HEADER, mime: "text/html" }, WEBM, {}, /mime/],
+      ["media not its type", HEADER, Buffer.from("<html>not a video</html>"), {}, /does not look like/],
+      ["no log", { ...HEADER, log: "x" }, WEBM, {}, /log/],
+      ["empty media", HEADER, Buffer.alloc(0), {}, /no media/],
+      ["version", { ...HEADER, v: 9 }, WEBM, {}, /version/],
+    ];
+    for (const [what, h, media, o, re] of cases) {
+      const p = place(h, media, o);
+      const r = await importRecording(p.doc, p.rec, { reader: "Ana" });
+      expect(r.ok, what).toBe(false);
+      if (!r.ok) expect(r.error, what).toMatch(re);
+      expect(existsSync(join(p.dir, "walkthroughs", String(h.id))), what).toBe(false);
+    }
+  });
+
+  it("a recording made on another doc is refused unless --force; the same file twice is refused", async () => {
+    const p = place({ ...HEADER, doc: "other.md" });
+    const r = await importRecording(p.doc, p.rec, { reader: "Ana" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/other\.md/);
+    expect((await importRecording(p.doc, p.rec, { reader: "Ana", force: true })).ok).toBe(true);
+    const again = await importRecording(p.doc, p.rec, { reader: "Ana", force: true });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.error).toMatch(/already/);
+  });
+
+  it("an id that is not the page's shape gets a fresh one", async () => {
+    const p = place({ ...HEADER, id: "../../etc" });
+    const r = await importRecording(p.doc, p.rec, { reader: "Ana" });
+    expect(r.ok).toBe(true);
+    if (r.ok) { expect(r.id).toMatch(/^wt-\d{8}T\d{6}-[0-9a-f]{6}$/); expect(existsSync(join(p.dir, "walkthroughs", r.id, "manifest.json"))).toBe(true); }
+  });
+
+  it("reads only a regular file with one name, never through a link, and never hangs on a FIFO", async () => {
+    const p = place();
+    const link = join(p.dir, `link${REC_EXT}`);
+    symlinkSync(p.rec, link);
+    expect((await importRecording(p.doc, link, { reader: "Ana" })).ok).toBe(false);
+    const hard = join(p.dir, `hard${REC_EXT}`);
+    linkSync(p.rec, hard);
+    expect((await importRecording(p.doc, hard, { reader: "Ana" })).ok).toBe(false);
+    mkdirSync(join(p.dir, "folder"));
+    expect((await importRecording(p.doc, join(p.dir, "folder"), { reader: "Ana" })).ok).toBe(false);
+    const fifo = join(p.dir, `fifo${REC_EXT}`);
+    execFileSync("mkfifo", [fifo]);
+    const t0 = Date.now();
+    expect((await importRecording(p.doc, fifo, { reader: "Ana" })).ok).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(existsSync(join(p.dir, "walkthroughs", HEADER.id))).toBe(false);
+  });
+
+  it("the CLI: `docto record import <file> --reader Name` finds the doc the file names in this folder; one line on stdout", () => {
+    const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
+    const p = place();
+    const r = spawnSync("node", [cli, "record", "import", `walk${REC_EXT}`, "--reader", "Ana"], { cwd: p.dir, encoding: "utf8", timeout: 20_000 });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe(`walkthroughs/${HEADER.id}\n`);
+    expect(r.stderr).toMatch(/Ana/);
+    // The two-argument form, like reviews import.
+    const q = place({ ...HEADER, id: "wt-20261211T120001-a1b2c4" });
+    const s = spawnSync("node", [cli, "record", "import", q.doc, q.rec], { encoding: "utf8", timeout: 20_000 });
+    expect(s.status, s.stderr).toBe(0);
+    const bad = spawnSync("node", [cli, "record", "import"], { encoding: "utf8", timeout: 20_000 });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/usage/);
+  });
+});

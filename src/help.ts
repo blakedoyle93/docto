@@ -372,6 +372,14 @@ export const COMMANDS: CommandDoc[] = [
     examples: ["reviews list holds.md", 'reviews reply holds.md a1b2c3 --text "Fixed in the impact section." --by Dana', "reviews import holds.md --stdin < pr-comment.txt"],
   },
   {
+    name: "record", group: "Comments", summary: "bring in a recording a reader saved from a static page, as theirs",
+    usage: ["record import [<file.md>] <file.docto-rec> [--reader NAME] [--force]"],
+    flags: [["--reader NAME", "The reader's name (default: the name saved in the file; one is required)"], ["--force", "Bring in a recording made on another doc"]],
+    notes: () => ["A page opened from a file has no server to send a recording to, so the reader's Save recording downloads one .docto-rec file. This writes it to walkthroughs/<id>/ beside the doc, the same as a reader on a served page, marked role reader with the name, and signed with your listen key so the agent picks it up. Without <file.md>, the doc the file names is looked for in this folder. Stdout is walkthroughs/<id>. Nothing is transcribed or sent here."],
+    examples: ["record import holds-wt-20261211T120000-a1b2c3.docto-rec", 'record import holds.md walk.docto-rec --reader "Mara"'],
+    exit: ["0  imported", "1  not a recording, cut short, over 20 minutes, no reader's name, made on another doc (without --force) or already imported"],
+  },
+  {
     name: "library", group: "Share", summary: "build every doc under a folder, with one page that lists and searches them",
     usage: ["library <folder> [-o <out-folder>] [--stale-days N] [--strict] [--no-approvers]", "library --serve <folder> [--port N] [--no-approvers]", "library --check <folder> [--strict]"],
     flags: [["-o PATH", "Where to write the library (default out/library/)"], ["--serve", "Serve it on 127.0.0.1, read-only, rebuilt as files change"], ["--port N", "With --serve: the port (default a free one)"], ["--check", "Report problems across docs and build nothing"], ["--stale-days N", "After how many days without a change a doc is listed as needing attention"], ["--strict", "With a build or --check: exit 1 on any problem"], ["--no-approvers", "Leave the names on approval stamps out of the pages (the day stays). Without it the pages show who approved each record, and the command says so"]],

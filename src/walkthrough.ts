@@ -6,6 +6,7 @@ import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, real
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { loadDocConfig } from "./doc-config.js";
+import { CMD } from "./brand.js";
 import { readRegular } from "./watch.js";
 import { plainMsg } from "./records.js";
 import { signWalkthrough } from "./listen-key.js";
@@ -28,6 +29,13 @@ export const WT_READER_MAX_MS = 20 * 60 * 1000;
 export const WT_MAX_EVENTS = 100_000;
 /** Where a reader's page (no author token) sends its recording. The route itself is Reader Record P4. */
 export const WT_READER_UPLOAD = "/reader/walkthrough/";
+/**
+ * A recording a static page saves for `docto record import` (Reader Record P4): this magic line, one JSON header line
+ * ({v:1, id, doc, title, reader, mime, surface, hasAudio, durationMs, log, mediaBytes}), then the raw media bytes. A header line
+ * plus raw media needs no base64 (+33%), no zip or CRC code in the page, and the import can copy the media straight across.
+ */
+export const REC_MAGIC = `${CMD.toUpperCase()}-REC 1\n`;
+export const REC_EXT = `.${CMD}-rec`;
 /** A recording that sent nothing for this long is over (a closed tab): the next one may start. */
 export const WT_IDLE_MS = 60_000;
 
