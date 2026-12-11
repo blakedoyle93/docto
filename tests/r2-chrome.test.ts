@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { chromeContext, closeChrome } from "./chrome-launch.js";
+import { NAV_CSS } from "../src/nav-client.js";
+import { AGENT_CSS } from "../src/agent-client.js";
+import { CHROME_CSS } from "../src/chrome-client.js";
 
 const SRC = readFileSync(join(__dirname, "..", "examples", "doctopus-research.md"), "utf8");
 const render = (author?: boolean) => renderDoc(parseDoc(SRC, "d.md").doc, author ? { token: "t", base: "http://127.0.0.1:1" } : undefined, author ? {} : { standalone: true });
@@ -182,6 +185,28 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       await page.click("#outline-tog"); await page.reload(); await page.waitForTimeout(300);
       expect(await off(), "shown again, stays shown").toBe(false);
     } finally { await ctx.close(); }
+  }, 60000);
+  it("F9, F10, F12: no Comments row at zero; the dead-link note goes on the next scroll, fading; one focus ring colour in the chrome", async () => {
+    const { ctx, page } = await open(AUTHOR, 1100);
+    try {
+      await page.evaluate(() => { const b = document.getElementById("asks-btn")!; b.hidden = false; b.textContent = "Comments"; b.setAttribute("aria-label", "Comments, none open, show the list"); });
+      await page.click("#more-btn"); await page.waitForTimeout(150);
+      expect(await page.isVisible("#asks-btn"), "F9: no Comments row with none open").toBe(false);
+      await page.evaluate(() => { const b = document.getElementById("asks-btn")!; b.textContent = "2 open comments"; b.setAttribute("aria-label", "2 open comments, show the list"); });
+      await page.waitForTimeout(100);
+      expect(await page.isVisible("#asks-btn"), "F9: back with one open").toBe(true);
+    } finally { await ctx.close(); }
+    const dl = await open(READER, 1440, { hash: "#r=d-nope" });
+    try {
+      expect(await dl.page.isVisible("#nav-note"), "F10: the note shows").toBe(true);
+      expect(await dl.page.evaluate(() => getComputedStyle(document.getElementById("nav-note")!).transitionProperty), "F10: it fades").toMatch(/opacity/);
+      await dl.page.waitForTimeout(500);
+      await dl.page.mouse.move(700, 400); await dl.page.mouse.wheel(0, 300); await dl.page.waitForTimeout(400);
+      expect(await dl.page.isVisible("#nav-note"), "F10: the next scroll closes it").toBe(false);
+    } finally { await dl.ctx.close(); }
+    for (const [name, css] of [["nav", NAV_CSS], ["agent", AGENT_CSS], ["chrome", CHROME_CSS]] as const) {
+      expect(css, `F12: ${name} rings`).not.toMatch(/outline:2px solid var\(--blue\)/);
+    }
   }, 60000);
 });
 

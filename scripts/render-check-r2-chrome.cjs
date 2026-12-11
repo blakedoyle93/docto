@@ -215,6 +215,41 @@ ITEMS[8] = async ({ browser, w, h, scheme, A, file }) => {
   await ctx.close();
 };
 
+// Item 9: F9 no Comments row at zero (author), F10 dead-link note goes on scroll, F12 one focus ring colour.
+ITEMS[9] = async ({ browser, w, h, scheme, A, R }) => {
+  {
+    const tag = `9-${w}-${scheme}-author`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+    await wait(p, 800);
+    await p.click("#more-btn"); await wait(p, 200);
+    const row = await p.evaluate(() => { const b = document.getElementById("asks-btn"); return b ? { label: b.getAttribute("aria-label"), shown: b.getClientRects().length > 0 } : null; });
+    check(`F9 ${tag} no Comments row with none open ${JSON.stringify(row)}`, !row || !row.shown);
+    await shot(p, `${tag}-menu-no-comments-row`);
+    await p.keyboard.press("Escape"); await wait(p, 150);
+    const ring = await p.evaluate(() => getComputedStyle(document.getElementById("more-btn")).outlineColor);
+    // A section heading a jump focused, from the keyboard.
+    await p.evaluate(() => { location.hash = "#s=costs"; }); await wait(p, 800);
+    await p.keyboard.press("Shift"); await wait(p, 100);
+    const h2 = await p.evaluate(() => { const e = document.querySelector('[data-section="costs"] h2'); return { focus: document.activeElement === e, c: getComputedStyle(e).outlineColor, s: getComputedStyle(e).outlineStyle }; });
+    check(`F12 ${tag} heading ring is the launcher's pink ${JSON.stringify({ ring, h2 })}`, h2.focus && h2.c === ring);
+    await shot(p, `${tag}-heading-ring`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+  {
+    const tag = `9-${w}-${scheme}-reader`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, R, "#r=d-auth");
+    check(`F10 ${tag} dead-link note shows`, await p.isVisible("#nav-note"));
+    await shot(p, `${tag}-deadlink`);
+    await wait(p, 400);
+    await p.mouse.move(w / 2, h / 2); await p.mouse.wheel(0, 300); await wait(p, 400);
+    check(`F10 ${tag} the next scroll fades it away`, !(await p.isVisible("#nav-note")));
+    await shot(p, `${tag}-deadlink-gone`);
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

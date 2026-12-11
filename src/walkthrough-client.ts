@@ -11,13 +11,13 @@ export const WALK_CSS = `
 .rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
 .rec-pill[hidden]{display:none}
 button.rec-pill{min-height:44px;cursor:pointer;font-family:var(--sans)}
-button.rec-pill:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button.rec-pill:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 .rec-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand-pink)}
 button.rec-pill:hover .rec-dot,button.rec-pill:focus-visible .rec-dot{border-radius:1px}
 .rec-t{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .rec-stop{font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .rec-act{flex:none;min-height:44px;min-width:44px;margin:0 -6px 0 0;padding:0 10px;border:0;background:transparent;color:var(--ink);font:700 var(--t1)/1 var(--sans);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-.rec-act:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.rec-act:focus-visible{outline:2px solid var(--brand-pink);outline-offset:-2px}
 p.rec-pill:has(.rec-act),div.rec-pill:has(.rec-act),div.rec-pill:has(.rec-main){min-height:44px}
 @media (max-width:699px){.rec-pill{white-space:normal}}
 @media (forced-colors:active){.rec-pill{border-color:CanvasText}.rec-dot{background:CanvasText}}

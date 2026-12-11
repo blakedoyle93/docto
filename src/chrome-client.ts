@@ -200,7 +200,7 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 .hm-more-pop .jump a::before{counter-increment:jl;content:counter(jl);flex:none;min-width:1.6em;color:var(--graphite);font-variant-numeric:lining-nums tabular-nums}
 .hm-more-pop .jump a[aria-current]{box-shadow:inset 2px 0 var(--ink);font-weight:700}
 .hm-more-pop .jump a[aria-current]::before{color:var(--ink)}
-.hm-more-pop .jump.nosec,.hm-more-pop .jump.railed{display:none}
+.hm-more-pop .jump.nosec,.hm-more-pop .jump.railed,.hm-more-pop #asks-btn[data-none]{display:none}
 .hm-more-pop .why-c{margin-left:auto}
 .hm-more-pop .why-btn[aria-pressed="true"] .why-c{display:none}
 .why-back{margin-left:auto}
@@ -314,9 +314,12 @@ if(chMore){
   // A group with no row to show is hidden, so its hairline never stands alone at the top, the foot or beside another. Read from the rows themselves
   // (a hidden row, a hidden wrapper, a Jump to with no sections), so it is right while the menu is shut too.
   const chGroups=()=>{
+    // The Comments row with none open is a zero, not a control (F9, P6, P23): hidden like "N to review" and History. The row's own script
+    // (ask-client.ts) names it "Comments, none open" then; the open count brings it back.
+    {const ab=document.getElementById("asks-btn");if(ab){const none=/^Comments, none open/.test(ab.getAttribute("aria-label")||"");if(none!==ab.hasAttribute("data-none"))ab.toggleAttribute("data-none",none);}}
     chMore.pop.querySelectorAll(".hm-g").forEach((g)=>{
       const has=[...g.querySelectorAll("button,a[href]")].some((el)=>{
-        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.classList&&(p.classList.contains("nosec")||p.classList.contains("railed"))))return false;}
+        for(let p=el;p&&p!==g;p=p.parentElement){if(p.hidden||(p.hasAttribute&&p.hasAttribute("data-none"))||(p.classList&&(p.classList.contains("nosec")||p.classList.contains("railed"))))return false;}
         return true;
       });
       if(g.hidden===has)g.hidden=!has;
@@ -324,7 +327,7 @@ if(chMore){
   };
   chGroups();
   chMore.onOpen=()=>{chGroups();};
-  if(typeof MutationObserver==="function")new MutationObserver(chGroups).observe(chMore.pop,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class"]});
+  if(typeof MutationObserver==="function")new MutationObserver(chGroups).observe(chMore.pop,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","class","aria-label"]});
   const jb=document.getElementById("jump-b"),jp=document.getElementById("jump-pop");
   const sb=document.getElementById("share-btn"),sp=document.getElementById("share-pop");
   // A moved button that closed with its panel puts focus back on the button; while the menu is shut that is the Menu.

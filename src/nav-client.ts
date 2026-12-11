@@ -38,11 +38,14 @@ export function navNoteHtml(): string {
 }
 
 export const NAV_CSS = `
+/* The dead-link note (F10): plain words and Dismiss; it also goes on the reader's next scroll or jump, fading out like a toast. */
+.nav-note{transition:opacity 150ms var(--ease)}
+.nav-note.nn-out{opacity:0}
 .nav-note{position:fixed;z-index:9;left:50%;bottom:calc(20px + var(--lift,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 2*var(--pad));margin:0;padding:6px 6px 6px 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--ink);color:var(--paper);font:500 var(--t2)/1.4 var(--sans);box-shadow:var(--shadow)}
 .nn-t{min-width:0}
 .nn-x{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--paper);border-radius:var(--r);background:transparent;color:var(--paper);font:700 var(--t2)/1 var(--sans);letter-spacing:.03em;cursor:pointer}
 .doc-section>.sec-head>h2:focus{outline:none}
-.doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.doc-section>.sec-head>h2:focus-visible{outline:2px solid var(--brand-pink);outline-offset:2px}
 /* The #r= box hugs the record's text column (the measure), not the margin-note gutter beside it; drawn (wide) records are boxed across. */
 /* The arrival mark (F3) is drawn from .jf alone, not :focus-visible (which the browser grants or withholds by how the focus came), so it reads the same
    at every width; it stays until the reader's next click or scroll. The jump's flash tint is drawn inside the same box, behind the text, so it hugs the
@@ -63,12 +66,24 @@ let navT={r:null,s:null,t:null,a:null};
 let navSeen=location.hash;
 let navAskWait=null;
 const navNote=document.getElementById("nav-note");
+let navNoteT=0,navNoteArmed=false;
 function navTell(text){
   if(!navNote){say(text);return;}
+  clearTimeout(navNoteT);navNote.classList.remove("nn-out");
   navNote.hidden=false;
   const t=navNote.querySelector(".nn-t");if(t)t.textContent=text;
+  // The page's own settling (a load, a restore) is let through: the next scroll after 400ms closes it.
+  navNoteArmed=false;navNoteT=setTimeout(()=>{navNoteArmed=true;},400);
 }
-function navQuiet(){if(navNote)navNote.hidden=true;}
+// Fades out (150ms; at once under reduced motion), then leaves the tree.
+function navQuiet(){
+  if(!navNote||navNote.hidden)return;
+  clearTimeout(navNoteT);navNoteArmed=false;
+  if(reducedMotion()){navNote.hidden=true;return;}
+  navNote.classList.add("nn-out");
+  navNoteT=setTimeout(()=>{navNote.hidden=true;navNote.classList.remove("nn-out");},160);
+}
+addEventListener("scroll",()=>{if(navNote&&!navNote.hidden&&navNoteArmed)navQuiet();},{passive:true});
 if(navNote)navNote.addEventListener("click",(e)=>{if(e.target.closest(".nn-x"))navQuiet();});
 function navState(){
   return {why:typeof whyOn==="function"&&whyOn(),r:navT.r,s:navT.s,t:navT.t,a:navT.a};
