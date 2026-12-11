@@ -307,7 +307,8 @@ mark.q-on{background:var(--blue-tint);text-decoration-thickness:3px;outline:2px 
 .imp-prev{display:grid;gap:8px}
 .q-from{color:var(--graphite);font:500 var(--t1)/1.4 var(--sans)}
 .q-from .ag-ts{width:auto;min-height:32px;padding:2px 0;color:var(--graphite)}
-.ap-held{max-height:min(45vh,420px);overflow-y:auto}
+.ap-held{flex:0 0 auto;max-height:65%;overflow-y:auto;overscroll-behavior:contain}
+.asks-panel:has(#asks-list:empty) .ap-held{flex:0 1 auto;max-height:none;min-height:0}
 .held-g{display:grid;gap:6px}
 .held-g ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
 .held-i{display:grid;gap:4px;padding:8px;border:1px solid var(--hair);border-radius:var(--r);background:var(--paper);font:500 var(--t1)/1.4 var(--sans)}
@@ -672,7 +673,8 @@ function asksApplyFilter(){
   const mineBtn=document.getElementById("asks-mine");
   mineBtn.setAttribute("aria-pressed",String(asksMine));
   const empty=document.getElementById("asks-empty");
-  empty.hidden=shown>0;
+  // Held comments waiting above (from a reader's recording) are not "no comments": the empty line says nothing then.
+  empty.hidden=shown>0||(!rows.length&&heldList.length>0);
   let t="";
   if(!shown){
     if(serverUp===null&&!rows.length)t="Loading comments.";
@@ -1993,7 +1995,7 @@ function buildCard(a,n,outdated){
     const fr=el("div","q-from");
     if(isAuthor()&&typeof agTs==="function"&&typeof AU_TOKEN==="string"&&AU_TOKEN&&serverUp===true){
       const t=a.from.t;agTs(fr,a.from.walkthrough,{s:t,to:t+AG_SPAN,end:false,pre:"from a recording · ",time:agFmt(t*1000),rest:"",who:a.reader||"The reader"});
-    }else fr.append(el("span","q-from","from a recording"));
+    }else fr.append("from a recording");
     q.append(fr);
   }
   if(!a.text&&askSay)q.append(el("p","qtext",askSay+(a.anchor.quote?" on these words.":".")));
@@ -2805,9 +2807,16 @@ async function heldLoad(){
   heldPaint();
   applyAsks();
 }
+// What a held comment is on, said in the panel, away from the page: the words or the part, and always which record (its title, or its first words) and section.
 function heldAbout(a){
-  if(a.anchor.element){const q0=elFor(a).shown;return q0?elLabel(q0):"a part of a drawing";}
-  return a.anchor.quote?"“"+(a.anchor.quote.length>40?a.anchor.quote.slice(0,37)+"...":a.anchor.quote)+"”":"the whole record";
+  const rec=findRec(a.anchor.recordId);
+  if(!rec)return "a record no longer in this doc";
+  const sm=[...rec.children].find(c=>c.tagName==="SUMMARY"),t=sm?sm.querySelector(".rtitle"):null,b=rec.querySelector(".body");
+  const cut=(x,n)=>{x=x.replace(/\s+/g," ").trim();return x.length>n?x.slice(0,n-3)+"...":x;};
+  const name=t&&t.textContent.trim()?cut(t.textContent,48):b&&b.textContent.trim()?"“"+cut(b.textContent,40)+"”":a.anchor.recordId;
+  const sec=rec.closest(".doc-section"),h=sec?sec.querySelector("h2"):null,where=name+(h?" · "+cut(h.textContent,40):"");
+  if(a.anchor.element){const q0=elFor(a).shown;return (q0?elLabel(q0):"a part of a drawing")+" in "+where;}
+  return a.anchor.quote?"“"+cut(a.anchor.quote,40)+"” in "+where:where;
 }
 function heldPaint(focusId){
   if(!heldBox)return;
