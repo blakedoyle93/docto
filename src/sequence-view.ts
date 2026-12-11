@@ -2,7 +2,7 @@
 // Pan, zoom, fit and print reuse the flow wiring (the container carries the same `.fl` hooks); this file adds
 // message highlight and the participant jump link.
 import type { Sequence, SeqStep } from "./sequence.js";
-import { sequenceSteps } from "./playback.js";
+import { sequenceSteps, stepsFoldHtml } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_TOOLS } from "./flow-tools.js";
 import { FLOW_CUE } from "./flow-view.js";
@@ -142,7 +142,7 @@ export const SEQ_CSS = `
 .sq.hl .sq-part:not(.on){opacity:.45}
 .sq.hl .sq-msg.on{color:var(--ink)}.sq.hl .sq-msg.on line{stroke-width:2.5}
 .seqrec{margin:0;max-width:880px}
-@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}}
+@media (max-width:479px){.seqrec[data-narrow-list] .sq{display:none}.seqrec[data-narrow-list] .pb-fold::details-content{content-visibility:visible;display:block;height:auto}.seqrec[data-narrow-list] .pb-fold>summary{display:none}}
 @media print{.seqrec[data-narrow-list] .sq{display:block}}
 .rec[data-type="sequence"]>.rbody{max-width:none}
 .seqrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
@@ -156,7 +156,7 @@ export const SEQ_CSS = `
 
 /**
  * A sequence's step list, which is also its playback, on the flow record's pattern (flowStepsHtml): one numbered row a
- * message, in order, always shown under the drawing (and alone under 480px, where the drawing is hidden). A row's number
+ * message, in order, in a closed "Steps · N" fold under Play (open and alone under 480px, where the drawing is hidden). A row's number
  * is its button; Play is a text control on the list's first line. A note is its own plain row with no number, before
  * the message it is read out with. A participant that links to a record is an underlined name in its row.
  */
@@ -181,7 +181,7 @@ export function sequenceStepsHtml(seq: Sequence, title: string, elements?: Map<s
   return (
     `<div class="pb pb-list" data-pb="sequence" role="group" aria-label="Step through: ${esc(title)}" data-steps="${esc(JSON.stringify(steps))}">` +
     `<p class="pb-head"><button type="button" class="pb-play" aria-pressed="false">Play</button></p>` +
-    `<ol class="hops fl-steps">${rows}</ol><span class="pb-say" aria-live="polite"></span></div>`
+    stepsFoldHtml(steps.length, `<ol class="hops fl-steps">${rows}</ol>`) + `<span class="pb-say" aria-live="polite"></span></div>`
   );
 }
 

@@ -3,7 +3,7 @@
 import type { Flow } from "./flow.js";
 import { ICON_W, layoutFlow, type FlowLayout, type PlacedNode } from "./flow-layout.js";
 import type { FlowKind } from "./flow.js";
-import { flowPath, flowSteps } from "./playback.js";
+import { flowPath, flowSteps, stepsFoldHtml } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_TOOLS } from "./flow-tools.js";
 
@@ -18,10 +18,8 @@ function shapeEl(n: PlacedNode): string {
 
 /** In a narrow frame (a phone) a flow is never drawn smaller than this: below it the smallest label (12.5px) is under 11px, so the reader moves the drawing instead. A wide frame still fits the whole drawing, down to 0.6. */
 export const FLOW_MIN_SCALE = 0.88;
-/** A flow record in a wide frame is never drawn smaller than this: its smallest label (12.5px) stays at 12px. A drawing too wide for the frame at this scale keeps it and the frame scrolls sideways. */
-export const FLOW_READ_SCALE = 0.96;
-/** A flow record on a screen wider than a phone opens fitted: its whole width in the frame, drawn as small as this (its smallest label, 12.5px, at 9px). Wider than that, it keeps this scale and the frame scrolls. The scale button switches to the readable size above (Actual size) and back (Fit). */
-export const FLOW_FIT_SCALE = 0.72;
+/** A flow record in a wide frame is drawn at its natural size (13px box labels): never fitted smaller (2026-12-11, R3-E; the 0.72 fit is gone). A drawing too wide for the frame keeps it, the frame scrolls sideways from the first box and the edge fade marks the cut (FLOW_CUE). */
+export const FLOW_READ_SCALE = 1;
 /** The width a drawing has inside a record on a 390px phone. A flow record that cannot fit it at FLOW_MIN_SCALE also carries a top-to-bottom drawing for a phone. */
 export const FLOW_PHONE_W = 348;
 /** The phone drawing sets its labels larger, so it may be drawn smaller and stay at 11px: 13.75 x 0.8. */
@@ -299,7 +297,7 @@ const oneLine = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean
 
 /**
  * A flow record's step list, which is also its playback: one numbered row a step, in the order Play walks them
- * (flowSteps), always shown under the drawing. A row's number is its button; the page script (wirePlayback) lights the
+ * (flowSteps), in a closed "Steps · N" fold under Play. A row's number is its button; the page script (wirePlayback) lights the
  * hop a pressed row stands for and brings it into the frame. Play is a text control on the list's first line.
  * A box that links to a record is a button in its row, and the first row of an arrow carries the arrow's comment part.
  */
@@ -329,14 +327,14 @@ export function flowStepsHtml(f: Flow, title: string, elements?: Map<string, Ele
   return (
     `<div class="pb pb-list" data-pb="flow" role="group" aria-label="Step through: ${esc(title)}" data-steps="${esc(JSON.stringify(steps))}">` +
     `<p class="pb-head"><button type="button" class="pb-play" aria-pressed="false">Play</button></p>` +
-    `<ol class="hops fl-steps">${rows}</ol><span class="pb-say" aria-live="polite"></span></div>`
+    stepsFoldHtml(steps.length, `<ol class="hops fl-steps">${rows}</ol>`) + `<span class="pb-say" aria-live="polite"></span></div>`
   );
 }
 
 /** A standalone flow record body: drawing, step list (the playback), caption. The record's title row already says the caption, so the figcaption is kept for a screen reader and the ask script but not shown (said once). */
 export function flowRecordHtml(flow: Flow, caption: string, id = "", elements?: Map<string, ElementRef>): string {
   // A left-to-right flow too wide for paper at a readable size also carries a top-to-bottom drawing of itself, which is
-  // the one printed (flowPrintOn). Same boxes, arrows and keys. On a screen the drawing as written is always the one shown.
+  // the one printed (flowPrintOn) and the one shown under 700px (flowNarrow). Same boxes, arrows and keys.
   const decor: FlowDecor = elements ? { elements } : {};
   const wide = layoutFlow(flow, false, true);
   let alt = "";
@@ -359,7 +357,7 @@ function flowPrintOn(){
   flowPaper=[];
   document.querySelectorAll(".flowrec").forEach(fig=>{
     if(fig.closest("[hidden]"))return;
-    const kids=[...fig.children],fl=kids.find(c=>c.classList.contains("fl")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
+    const kids=[...fig.children],fl=kids.find(c=>c.classList.contains("fl")&&!c.hasAttribute("hidden")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
     const alt=t&&t.content?t.content.querySelector(".fl"):null;
     if(!fl||!alt||fl.classList.contains("fl-phone")||!(+fl.dataset.w>${FLOW_PAPER_W}))return;
     const c=alt.cloneNode(true);
@@ -388,7 +386,38 @@ ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
 ${flowStripStart.toString()}
 ${flowPath.toString()}
+// A screen under 700px. A flow record that carries a top-to-bottom drawing (the fl-alt template) shows that one there,
+// and the drawing as written from 700px (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
+// arrowhead id (one inside a hidden drawing gives none); playback is told to light whichever drawing is shown.
+function flowNarrow(root){
+  const mq=typeof matchMedia==="function"?matchMedia("(max-width:699px)"):null;
+  if(!mq)return;
+  root.querySelectorAll(".flowrec").forEach(fig=>{
+    if(fig.getAttribute("data-narrow"))return;
+    const kids=[...fig.children],wide=kids.find(c=>c.classList.contains("fl")),t=kids.find(c=>c.tagName==="TEMPLATE"&&c.classList.contains("fl-alt"));
+    const src=t&&t.content?t.content.querySelector(".fl"):null;
+    if(!wide||!src)return;
+    fig.setAttribute("data-narrow","1");
+    let alt=null;
+    const set=(narrow)=>{
+      if(narrow&&!alt){
+        alt=src.cloneNode(true);alt.classList.add("fl-narrow");
+        alt.querySelectorAll("marker").forEach(m=>{
+          const was=m.getAttribute("id"),now=was+"-narrow";m.setAttribute("id",now);
+          alt.querySelectorAll("[marker-end]").forEach(p=>{if(p.getAttribute("marker-end")==="url(#"+was+")")p.setAttribute("marker-end","url(#"+now+")");});
+        });
+        wide.before(alt);
+      }
+      if(!alt)return;
+      if(narrow){wide.setAttribute("hidden","");alt.removeAttribute("hidden");}else{alt.setAttribute("hidden","");wide.removeAttribute("hidden");}
+      if(typeof fig.dispatchEvent==="function"&&typeof Event==="function")fig.dispatchEvent(new Event("fl-swap"));
+    };
+    set(!!mq.matches);
+    if(mq.addEventListener)mq.addEventListener("change",e=>{set(!!e.matches);wireFlows(fig);});
+  });
+}
 function wireFlows(root){
+  flowNarrow(root);
   // A flow record shows the drawing as it was written at every width: where it is wider than its frame at a readable
   // size, the frame is a strip that scrolls sideways and the step list under it brings each hop into view.
   root.querySelectorAll(".fl:not([data-wired])").forEach(fl=>{
@@ -398,7 +427,7 @@ function wireFlows(root){
     let pinned=null;
     // In a flow record the list view sits beside the drawing; a mock trace panel delegates its own clicks.
     const fig=fl.parentElement;
-    if(fig&&fig.classList.contains("flowrec"))fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
+    if(fig&&fig.classList.contains("flowrec")&&!fl.classList.contains("fl-narrow"))fig.querySelectorAll(".hop-link[data-jump]").forEach(b=>b.addEventListener("click",()=>flashRecord(b.dataset.jump,b)));
     // A flow record traces the whole path through a box: everything that leads to it and everything it leads to.
     // The record graph and a mock trace keep the one-hop neighbour highlight.
     const trace=!!fig&&fig.classList.contains("flowrec");
@@ -456,17 +485,14 @@ function wireFlows(root){
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
       // A flow record's frame is as tall as its drawing at a readable size (to 720px, 640px in a narrow frame).
       const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=trace?(narrow?640:720):Math.max(+fl.dataset.maxh||380,narrow?640:0);
-      // A flow record's readable size: its labels at 11px in a narrow frame, 12px in a wide one.
+      // A flow record's readable size: its labels at 11px in a narrow frame, its natural size in a wide one.
       const READ=trace?(narrow?${FLOW_MIN_SCALE}:${FLOW_READ_SCALE}):0;
-      // On a screen wider than a phone, a flow record too wide for its frame at that size opens fitted: the whole width
-      // in the frame, down to ${FLOW_FIT_SCALE}. The scale button switches to the readable size (Actual size) and back (Fit). A phone keeps the readable size.
-      const FIT=trace&&!+fl.dataset.min&&!(typeof matchMedia==="function"&&matchMedia("(max-width:599px)").matches)&&W*READ>frame+1?Math.max(${FLOW_FIT_SCALE},frame/W):0;
-      let fit=!!FIT,MIN=0,sw=0,cw=frame,g=null,boxH=0,ar=0,strip=false;
+      let MIN=0,sw=0,cw=frame,g=null,boxH=0,ar=0,strip=false;
       // Size the frame for the current scale. A flow record that cannot show its whole width at it is not cropped: the
       // drawing keeps that size, the frame scrolls sideways, and it opens at its left edge (or on the first box, with no
       // box cut on the left). A mock's trace panel is held to its frame the same way, in a narrow frame only.
       const layout=()=>{
-        MIN=+fl.dataset.min||(trace?(fit?FIT:READ):flowFloor(W,frame,narrow));
+        MIN=+fl.dataset.min||(trace?READ:flowFloor(W,frame,narrow));
         sw=trace?flowScrollW(W,frame,MIN,true):(!!fl.dataset.fill||!!fl.closest(".mock-trace-body"))?flowScrollW(W,frame,MIN):0;cw=sw||frame;
         svg.style.width=sw?sw+"px":"";fl.classList.toggle("fl-scroll",!!sw);
         g=fitBox(W,H,cw,MAXH,MIN);boxH=g.boxH;ar=boxH/cw;strip=!!sw&&trace;
@@ -485,8 +511,6 @@ function wireFlows(root){
       // touch-action is back (pan-y on a phone), so the page scrolls under a finger.
       const zoomed=()=>vb.w<g.vw*0.99;
       const scaleBtn=fl.querySelector('[data-z="reset"]');
-      // At the start scale a fitted flow's button names the other view; zoomed in or out it shows the percent and puts the start view back.
-      const atStart=()=>Math.abs(vb.w-g.vw)<g.vw*0.01;
       // The edge cue: more to see at the left or the right, whether the frame scrolls (a strip) or the view is panned or zoomed in.
       let lastCh="";
       const cue=()=>{
@@ -500,8 +524,8 @@ function wireFlows(root){
         svg.setAttribute("viewBox",vb.x+" "+vb.y+" "+vb.w+" "+vb.h);const t=zoomed()?"none":"";if((svg.style.touchAction||"")!==t)svg.style.touchAction=t;
         cue();
         if(scaleBtn){
-          const two=FIT&&atStart(),pc=two?(fit?"Actual size":"Fit"):Math.round(g.vw/vb.w*100)+"%";
-          if(scaleBtn.textContent!==pc){scaleBtn.textContent=pc;scaleBtn.setAttribute("aria-label",two?(fit?"Show at actual size":"Fit the whole drawing"):"Reset zoom, now "+pc);}
+          const pc=Math.round(g.vw/vb.w*100)+"%";
+          if(scaleBtn.textContent!==pc){scaleBtn.textContent=pc;scaleBtn.setAttribute("aria-label","Reset zoom, now "+pc);}
         }
       };
       // The view that zooming by k about a point of the screen (the buttons give none: the middle of the view) leads to. What is under the point stays under it.
@@ -567,9 +591,7 @@ function wireFlows(root){
       svg.addEventListener("focusin",e=>{const t=e.target.closest?e.target.closest(".fl-node,.fl-edge,.fl-gtoggle,.sq-part,.sq-msg"):null;if(t)fl.__reveal(t);});
       fl.querySelector(".fl-tools").addEventListener("click",e=>{const z=e.target.closest("[data-z]");if(!z)return;
         // 1.5x a press, from where the last press is heading when it is still on its way.
-        // The scale button of a fitted flow at its start scale switches between Fit and Actual size, at once.
-        if(z.dataset.z==="reset"&&FIT&&atStart()){stopTween();fit=!fit;layout();vb=start();apply();place();}
-        else if(z.dataset.z==="reset")ease(start());else ease(zoomTo(z.dataset.z==="in"?1/1.5:1.5,undefined,undefined,goal||vb));});
+        if(z.dataset.z==="reset")ease(start());else ease(zoomTo(z.dataset.z==="in"?1/1.5:1.5,undefined,undefined,goal||vb));});
       // One finger or the mouse drags; two fingers pinch: the distance between them is the zoom, about the point
       // between them, and that point carries the drawing with it when the fingers travel.
       let drag=null,pinch=0,mid=null;const pts=new Map();

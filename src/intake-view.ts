@@ -45,24 +45,28 @@ export function problemHtml(r: DocRecord): string {
   return `<div class="pq"><blockquote>${paras}</blockquote>${who || when || chip ? `<p class="pq-foot">${who}${when}${chip}</p>` : ""}${ask}</div>`;
 }
 
-/** Confidence as a ring: n fifths of the circle drawn, the number inside. */
+/** Confidence as a ring: n fifths of the circle drawn, then the words "Confidence n of 5" (P3: say what the fraction counts). */
 export function ringHtml(n: number): string {
   return (
     `<span class="ring" role="img" aria-label="Confidence ${n} of 5">` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-t" cx="12" cy="12" r="9"/><circle class="ring-v" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${n * 20} 100" transform="rotate(-90 12 12)"/></svg>` +
-    `<span class="ring-n" aria-hidden="true">${n} of 5</span></span>`
+    `<span class="ring-n" aria-hidden="true">Confidence ${n} of 5</span></span>`
   );
 }
 
-/** One stat tile: who, the big number with "of N" and the unit, a share bar when there is a total, the source and the ring. */
-export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () => ""): string {
+/**
+ * One stat tile: who, the big number with "of N" and the unit, a share bar when there is a total, the source and the ring.
+ * The ring follows the claim rule (R3-E, 2026-12-11): drawn only at 1 or 2 of 5, or when an open conflict names the
+ * impact (`disputed`); a row of 4s and 5s is noise. Author and reader pages alike.
+ */
+export function impactHtml(r: DocRecord, elAttr: (key: string) => string = () => "", disputed = false): string {
   const m = r.impact;
   if (!m) return "";
   const of = m.of !== undefined ? `<span class="tile-of">of ${num(m.of)}</span>` : "";
   const share = m.of !== undefined ? Math.round((m.count / m.of) * 100) : null;
   const bar = share !== null ? `<span class="tile-bar" aria-hidden="true"><span style="width:${Math.max(share, m.count > 0 ? 1 : 0)}%"></span></span><span class="tile-pct">${share < 1 && m.count > 0 ? "under 1" : share}%</span>` : "";
   const src = m.source ? `<span class="tile-s">${esc(m.source)}</span>` : "";
-  const ring = m.confidence !== undefined ? ringHtml(m.confidence) : "";
+  const ring = m.confidence !== undefined && (m.confidence <= 2 || disputed) ? ringHtml(m.confidence) : "";
   const note = r.body ? `<p class="tile-note">${esc(r.body)}</p>` : "";
   return (
     `<div class="tile" role="group" aria-label="${esc(m.who)}"${elAttr("tile")}><p class="tile-w">${esc(m.who)}</p>` +
@@ -214,7 +218,8 @@ export const IMPACT_CSS = `
 .rbody .tile-note{color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .rbody .tile-f{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:var(--s1);color:var(--graphite);font:500 var(--t2)/1.4 var(--serif)}
 .tile-s{min-width:0}
-.ring{display:inline-flex;align-items:center;gap:5px;margin-left:auto;flex:none;color:var(--ink);font:700 var(--t1)/1 var(--sans);font-variant-numeric:lining-nums}
+/* The ring's words are the source line's own type, as a claim's "Confidence 2 of 5" is (P2: no label voice of their own). */
+.ring{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none;white-space:nowrap;font-variant-numeric:lining-nums}
 .ring svg{width:22px;height:22px;flex:none}
 .ring-t{fill:none;stroke:var(--hair);stroke-width:3}
 .ring-v{fill:none;stroke:var(--k,var(--ink));stroke-width:3;stroke-linecap:butt}

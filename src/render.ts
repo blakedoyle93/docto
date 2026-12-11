@@ -340,7 +340,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
       return t ? { state: t.state, shown: ctx.ids.has(id) } : undefined;
     }, elAttr);
   } else if (r.type === "impact" && r.impact) {
-    body = impactHtml(r, elAttr);
+    body = impactHtml(r, elAttr, ctx.confidence.open.some((x) => x.between?.includes(r.id)));
   } else if (r.type === "problem" && r.problem) {
     body = problemHtml(r);
   } else if (r.type === "conflict" && r.between) {
@@ -520,9 +520,12 @@ export function renderSection(doc: Doc, section: string, assets?: RenderAssets):
   return drawPage(doc, assets, section);
 }
 
-/** The row of a closed fold: "Details · 3 notes", and "· 1 pending" when the run holds one (a run with a pending record is drawn open). */
-function foldRowLabel(n: number, pending: number): string {
-  return `Details · ${n} ${n === 1 ? "note" : "notes"}${pending ? ` · ${pending} pending` : ""}`;
+/**
+ * The row of a closed fold: "Details · 3 more", and "· 1 to review" when the run holds one (a run with a pending record
+ * is drawn open). "More", not "notes": note is a record type, and the Menu's "Write a note" means that one (R3-E F15).
+ */
+export function foldRowLabel(n: number, pending: number): string {
+  return `Details · ${n} more${pending ? ` · ${pending} to review` : ""}`;
 }
 
 /** A run of folded records behind one closed row. */

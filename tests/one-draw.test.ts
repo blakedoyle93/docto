@@ -60,7 +60,7 @@ describe("folds", () => {
     const f = folds(m);
     expect(f.length).toBe(1);
     expect(f[0]!.open).toBe(false);
-    expect(f[0]!.querySelector("summary")!.textContent).toBe("Details · 3 notes");
+    expect(f[0]!.querySelector("summary")!.textContent).toBe("Details · 3 more");
     expect(f[0]!.querySelectorAll(".rec").map((r) => r.getAttribute("data-record-id"))).toEqual(["a", "b", "c"]);
     // The drawing comes before the fold in the section.
     const sec = m.querySelector(".doc-section") as El;
@@ -68,9 +68,9 @@ describe("folds", () => {
     expect(order.indexOf("f1")).toBeLessThan(order.indexOf("fold"));
   });
 
-  it("a single folded record says '1 note'", () => {
+  it("a single folded record says '1 more' (R3-E F15: note is a record type)", () => {
     const { html } = build([FLOW, rec("a")].join("\n\n"));
-    expect(folds(main(html))[0]!.querySelector("summary")!.textContent).toBe("Details · 1 note");
+    expect(folds(main(html))[0]!.querySelector("summary")!.textContent).toBe("Details · 1 more");
   });
 
   it("a pending record is never inside a closed fold, and splits the run", () => {

@@ -75,6 +75,14 @@ export function playbackHtml(steps: PlayStep[], kind: "flow" | "sequence", title
 }
 
 /**
+ * A flow, diagram or sequence record's step list under its player: a closed fold row "Steps · N" (P4: the drawing is the
+ * short version, the rows restate it). Open in print, with script off, and as a sequence's only view under 480px.
+ */
+export function stepsFoldHtml(n: number, list: string): string {
+  return `<details class="pb-fold"><summary>Steps · ${n}</summary>${list}</details>`;
+}
+
+/**
  * Everything upstream and downstream of one node: `pairs` are the edges as [from, to].
  * Written without closures so it can be inlined into the page script.
  */
@@ -123,6 +131,14 @@ export const PLAYBACK_CSS = `
 .sq.play .sq-msg.pb-now{color:var(--blue)}.sq.play .sq-msg.pb-now line{stroke-width:2.5}
 .sq.play .sq-part.pb-now rect{stroke:var(--blue);stroke-width:2.5;fill:var(--blue-tint)}
 .hops li.pb-now{background:var(--blue-tint);box-shadow:-6px 0 0 var(--blue-tint),6px 0 0 var(--blue-tint)}
+/* The step list's fold row: the fold pattern (44px, graphite, one chevron). */
+.pb-fold>summary{display:flex;align-items:center;gap:var(--s2);width:fit-content;min-height:44px;padding:0 4px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);font-variant-numeric:lining-nums tabular-nums;cursor:pointer;list-style:none}
+.pb-fold>summary::-webkit-details-marker{display:none}
+.pb-fold>summary:hover{color:var(--ink)}
+.pb-fold>summary::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 var(--s1) 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.pb-fold[open]>summary::before{transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){.pb-fold>summary::before{transition:none}}
+@media print,(scripting:none){.pb-fold::details-content{content-visibility:visible!important;display:block!important;height:auto!important}.pb-fold>summary{display:none}.pb-list>.pb-head{display:none}}
 .fl-node,.fl-edge,.sq-msg,.sq-part{transition:opacity .25s var(--ease)}
 @media print{.pb{display:none}.fl.play .fl-node,.fl.play .fl-edge,.sq.play .sq-msg,.sq.play .sq-note,.sq.play .sq-part{opacity:1!important}}
 `;
@@ -138,14 +154,19 @@ function wirePlayback(root){
     if(pb.getAttribute("data-wired"))return;
     pb.setAttribute("data-wired","1");
     let steps;try{steps=JSON.parse(pb.getAttribute("data-steps")||"[]");}catch(e){steps=[];}
-    const fig=pb.parentElement,fl=fig?fig.querySelector(".fl"):null;
+    const fig=pb.parentElement;
+    // The drawing shown: a flow record under 700px shows its top-to-bottom copy (flowNarrow), which says "fl-swap".
+    const shown=()=>fig?fig.querySelector(".fl:not([hidden])")||fig.querySelector(".fl"):null;
+    let fl=shown();
     if(!fl||!Array.isArray(steps)||!steps.length)return;
     const isSeq=pb.getAttribute("data-pb")==="sequence";
-    const nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")],edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];
+    let nodes=[],edges=[];
+    const parts=()=>{nodes=[...fl.querySelectorAll(isSeq?".sq-part":".fl-node")];edges=[...fl.querySelectorAll(isSeq?".sq-msg":".fl-edge")];};
+    parts();
     // A flow or sequence record's step list is the control itself (flowStepsHtml, sequenceStepsHtml): a row a step, in
     // the order of the walk, and no caption strip, arrows or dots. A mock trace keeps those, with its list beside it.
     const list=pb.classList.contains("pb-list");
-    const rows=list?[...pb.querySelectorAll(".fl-steps>li:not(.hop-note)")]:[...fig.querySelectorAll(".hops li")].filter(li=>!li.classList.contains("hop-note"));
+    const rows=[...(list?pb.querySelectorAll(".fl-steps > li"):fig.querySelectorAll(".hops li"))].filter(li=>!li.classList.contains("hop-note"));
     const btns=list?rows.map(r=>r.querySelector(".fl-step")):[];
     const cap=pb.querySelector(".pb-t"),count=pb.querySelector(".pb-k"),play=pb.querySelector(".pb-play"),prev=pb.querySelector(".pb-prev"),next=pb.querySelector(".pb-next");
     if(!play||(!list&&(!cap||!count||!prev||!next)))return;
@@ -212,6 +233,7 @@ function wirePlayback(root){
       timer=setTimeout(tick,PB_MS);
     };
     draw();
+    if(typeof fig.addEventListener==="function")fig.addEventListener("fl-swap",()=>{const was=fl;fl=shown();if(fl===was)return;was.classList.remove("play");parts();draw();});
     if(list){
       // A press anywhere on a row shows its hop; a press on the row being shown lets it go. A linked box and a
       // comment mark in a row keep their own press, and so does text the reader has just selected.
@@ -219,7 +241,7 @@ function wirePlayback(root){
         const t=e.target;if(!t||!t.closest)return;
         if(t.closest(".pb-play")){toggle();return;}
         if(t.closest(".hop-link,.el-n,a"))return;
-        const li=t.closest(".fl-steps>li"),k=li?rows.indexOf(li):-1;if(k<0)return;
+        const li=t.closest(".fl-steps > li"),k=li?rows.indexOf(li):-1;if(k<0)return;
         const onBtn=!!t.closest(".fl-step"),sel=typeof getSelection==="function"?getSelection():null;
         if(!onBtn&&sel&&!sel.isCollapsed)return;
         stop();
