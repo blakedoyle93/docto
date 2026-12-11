@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readerPrompt, readerOf, vague } from "../src/reader-record.js";
+import { parseAnswer, placeComments, readerArgs, readerPrompt, readerOf, vague } from "../src/reader-record.js";
 import { parseDoc } from "../src/parse.js";
 import type { Frame, Segment } from "../src/transcribe.js";
 import { DOC } from "./review-fixtures.js";
@@ -113,5 +113,93 @@ describe("readerOf: which recordings are a reader's", () => {
   it("a name with control or direction characters is cleaned; an empty one falls back", () => {
     expect(readerOf(rec([], { role: "reader", reader: "Ma‮ra\u0007" }))).toEqual({ reader: "Mara" });
     expect(readerOf(rec([], { role: "reader", reader: "   " }))).toEqual({ reader: "Reader" });
+  });
+});
+
+describe("item 2: the answer is checked by Docto, field by field", () => {
+  const W = "wt-20261211T100000-aaaaaa";
+  const ctx = { doc, docName: "one.md", walkthrough: W, durationMs: 30_000, reader: "Mara", hashes: new Map([["c-window", "abcd1234"]]) };
+
+  it("parseAnswer reads one JSON object per line and skips anything else (prose, fences, arrays, overlong lines)", () => {
+    const text = ["Here you go:", "```json", '{"t":1,"recordId":"c-window","text":"Too short."}', "[1,2]", '{"t":2,"recordId":"ch","text":"' + "x".repeat(9000) + '"}', "not json {", '  {"t":3,"recordId":"ch","text":"Odd bar.","ask":true}  ', "```"].join("\n");
+    const got = parseAnswer(text);
+    expect(got).toHaveLength(2);
+    expect(got[1]).toMatchObject({ t: 3, recordId: "ch", ask: true });
+  });
+
+  it("parseAnswer keeps at most 50 lines and survives 80,000 newlines fast", () => {
+    const many = Array.from({ length: 80 }, (_, i) => `{"t":${i},"recordId":"ch","text":"n${i}"}`).join("\n");
+    expect(parseAnswer(many)).toHaveLength(50);
+    for (const sep of ["\n", "\r", "\r\n", " ", " ", " ", "\t"]) {
+      const t0 = Date.now();
+      parseAnswer(sep.repeat(80_000));
+      expect(Date.now() - t0).toBeLessThan(2000);
+    }
+  });
+
+  it("a quote found in the record becomes a passage anchor with prefix, suffix and the hash the reader saw", () => {
+    const { comments } = placeComments([{ t: 1, recordId: "c-window", quote: "ten minutes", text: "Feels short." }], ctx);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.anchor).toMatchObject({ recordId: "c-window", quote: "ten minutes", prefix: "A seat hold lasts ", suffix: ".", scope: "term", recordHash: "abcd1234" });
+    expect(comments[0]).toMatchObject({ kind: "comment", reader: "Mara", text: "Feels short.", fyi: true, from: { walkthrough: W, t: 1 } });
+  });
+
+  it("a quote not in the record falls back to the whole record; a record with no log hash takes the current one", () => {
+    const { comments } = placeComments([{ t: 2, recordId: "ch", quote: "words that are not there", text: "Hm." }], ctx);
+    expect(comments[0]!.anchor).toMatchObject({ recordId: "ch", quote: "", prefix: "", suffix: "", scope: "record" });
+    expect(comments[0]!.anchor.recordHash).toMatch(/^[0-9a-f]{8}$/);
+  });
+
+  it("a long quote that is in the record is cut to 280", () => {
+    const long = parseDoc(DOC("one.md").replace("A seat hold lasts ten minutes.", `A seat hold lasts ${"very ".repeat(100)}long.`), "one.md").doc;
+    const { comments } = placeComments([{ t: 1, recordId: "c-window", quote: `A seat hold lasts ${"very ".repeat(90)}`, text: "Long." }], { ...ctx, doc: long });
+    expect(comments[0]!.anchor.quote.length).toBeLessThanOrEqual(280);
+    expect(comments[0]!.anchor.scope).toBe("passage");
+  });
+
+  it("an element the record has is kept; one it does not have is dropped to the record", () => {
+    const { comments } = placeComments([{ t: 9, recordId: "ch", element: "27 Oct", text: "Big jump." }, { t: 9, recordId: "ch", element: "99 Dec", text: "Where?" }], ctx);
+    expect(comments[0]!.anchor.element).toBe("27 Oct");
+    expect(comments[1]!.anchor.element).toBeUndefined();
+  });
+
+  it("drops a record id not in the doc, empty or overlong text, a hidden record, and anything not an object", () => {
+    const hid = parseDoc(DOC("one.md").replace("refs=\"github:a/b#1\"}", "refs=\"github:a/b#1\" visibility=hidden}"), "one.md").doc;
+    const { comments, dropped } = placeComments([
+      { t: 1, recordId: "nope", text: "x" },
+      { t: 1, recordId: "ch", text: "" },
+      { t: 1, recordId: "ch", text: "y".repeat(2001) },
+      { t: 1, recordId: "c-window", text: "hidden" },
+      { t: 1, recordId: "ch", text: 5 },
+      { t: 1, recordId: "ch", text: "kept" },
+    ] as never, { ...ctx, doc: hid });
+    expect(comments.map((c) => c.text)).toEqual(["kept"]);
+    expect(dropped).toBe(5);
+  });
+
+  it("ask true makes it a request (no fyi); t is clamped to the recording and made whole seconds; m:ss text is read", () => {
+    const { comments } = placeComments([{ t: 999, recordId: "ch", text: "Please explain.", ask: true }, { t: "0:12", recordId: "ch", text: "a" }, { t: -4.6, recordId: "ch", text: "b" }] as never, ctx);
+    expect(comments[0]!.fyi).toBeUndefined();
+    expect(comments[0]!.from).toEqual({ walkthrough: W, t: 30 });
+    expect(comments[1]!.from!.t).toBe(12);
+    expect(comments[2]!.from!.t).toBe(0);
+  });
+
+  it("control, direction and zero-width characters never reach the stored text or quote", () => {
+    const { comments } = placeComments([{ t: 1, recordId: "c-window", quote: "ten​ minutes", text: "Ok‮\u0007 then" }], ctx);
+    expect(comments[0]!.text).toBe("Ok then");
+    expect(comments[0]!.text).not.toMatch(/[\u0000-\u001f‪-‮​]/);
+  });
+
+  it("the reader turn's argv: built-in Read only, no MCP server, no saved session, every writer denied, Read allowed only on its frames", () => {
+    const a = readerArgs({ system: "rules", framesRules: ["Read(//tmp/r/frames/**)"], keyDenied: ["Read(//k/**)"] });
+    expect(a).toContain("--strict-mcp-config");
+    expect(a).not.toContain("--mcp-config");
+    expect(a).toContain("--no-session-persistence");
+    expect(a[a.indexOf("--tools") + 1]).toBe("Read");
+    const deny = a.slice(a.indexOf("--disallowedTools") + 1, a.indexOf("--allowedTools"));
+    for (const t of ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Glob", "Grep", "Read(//k/**)"]) expect(deny).toContain(t);
+    expect(a.slice(a.indexOf("--allowedTools") + 1)).toEqual(["Read(//tmp/r/frames/**)"]);
+    expect(a).not.toContain("--resume");
   });
 });
