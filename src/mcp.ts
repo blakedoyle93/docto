@@ -27,6 +27,7 @@ import { DOC_TYPES, DOC_TYPE_INFO, addNotes, handToClaude, isDocType, newPathPro
 import { IMAGE_HASH, asReviewed, imageChangedIds, loadFigures } from "./figure.js";
 import { LIMITS } from "./limits.js";
 import { reviewItemsFor } from "./lint.js";
+import { actionRows } from "./actions.js";
 import { walkMarkdown } from "./library.js";
 import { checkCites, repoResolver } from "./cite.js";
 import { DOC_HASH, DOC_ON, loadDocRefs } from "./cite-doc.js";
@@ -316,6 +317,14 @@ export function createMcpServer(folder: string, opts: McpOptions = {}): McpServe
     const doc = errors.length ? parsed.doc : asReviewed(parsed.doc, imageChangedIds(parsed.doc, d.abs));
     const sections = doc.sections.map((s) => ({ id: s.id, title: s.title, records: doc.records.filter((r) => r.section === s.id).map((r) => ({ id: r.id, type: r.type, status: r.status, depth: r.depth, line: r.line, starts: r.body.replace(/\s+/g, " ").trim().slice(0, 80) })) }));
     return data({ path: d.rel, title: doc.title, base: sha(d.source), sections, errors: errors.map(formatError) });
+  });
+
+  server.registerTool("actions", { title: "List actions and requirements", annotations: { readOnlyHint: true }, description: `The doc's action and requirement records with the ticket each is filed as (provider, key, link, the ticket-status written in the doc), in doc order, plus the base hash. unfiled: only those still to do (an action not done, a requirement neither met nor dropped) with no ticket ref: file each through the person's own Linear, Jira or GitHub tool, then set_record refs to ticket:<provider>:<KEY>@<url> and ticket-status. Same rows as ${CMD} actions --json. Nothing is fetched.`, inputSchema: { path, unfiled: z.boolean().optional() } }, ({ path: p, unfiled }) => {
+    const d = locate(rootReal, p);
+    if (!d.ok) return refuse(d.error);
+    const { doc, errors } = parseDoc(d.source, d.abs);
+    if (errors.length) return refuse("the doc has errors, fix them first:", ...errors.map(formatError));
+    return data({ path: d.rel, base: sha(d.source), unfiled: unfiled === true, rows: actionRows(doc, { unfiled: unfiled === true }) });
   });
 
   const OPS_FOR_DRY = ["add", "set", "move-record", "move-visible", "delete", "log-decision", "approve"] as const;

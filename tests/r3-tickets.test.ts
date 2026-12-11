@@ -6,6 +6,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createMcpServer } from "../src/mcp.js";
 
 const cli = join(__dirname, "..", "dist", "cli.js");
 const HEAD = "---\ntitle: T\ncreated: 2026-11-01\nsections:\n  - id: a\n    title: A\n---\n\n";
@@ -56,5 +59,21 @@ describe("docto actions", () => {
     // A real warning next to it still fails --strict.
     writeFileSync(join(dir, "d.md"), DOC + ":::claim{id=c1 section=a status=pending}\nNo evidence.\n:::\n");
     expect(run(["check", "d.md", "--strict"]).status).toBe(1);
+  });
+
+  it("MCP actions: the same rows as the CLI's --json, unfiled and all, with the base hash", async () => {
+    const server = createMcpServer(dir, { approvedBy: () => "Dana", now: () => "2026-12-11", allowApprove: false });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    for (const unfiled of [true, false]) {
+      const r = (await client.callTool({ name: "actions", arguments: { path: "d.md", unfiled } })) as { isError?: boolean; content: { text: string }[] };
+      expect(r.isError, r.content[0]?.text).toBeFalsy();
+      const j = JSON.parse(r.content[0]!.text) as { path: string; base: string; unfiled: boolean; rows: Row[] };
+      const cliJson = JSON.parse(run(["actions", "d.md", ...(unfiled ? ["--unfiled"] : []), "--json"]).stdout) as { unfiled: boolean; rows: Row[] };
+      expect({ unfiled: j.unfiled, rows: j.rows }).toEqual(cliJson);
+      expect(j.base).toMatch(/^[0-9a-f]{16,}$/);
+    }
+    await client.close();
   });
 });
