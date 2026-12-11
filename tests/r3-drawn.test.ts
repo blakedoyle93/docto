@@ -103,7 +103,7 @@ describe("4. no side panel with two mocks in a section", () => {
 
 import { impactHtml } from "../src/intake-view.js";
 import { parseDoc } from "../src/parse.js";
-import { renderDoc } from "../src/render.js";
+import { foldRowLabel, renderDoc } from "../src/render.js";
 
 describe("5. the impact ring follows the claim rule", () => {
   const imp = (c: number) => ({ id: "i1", type: "impact", body: "", impact: { who: "Buyers", count: 4, of: 10, unit: "orders", source: "orders export", confidence: c } }) as never;
@@ -130,5 +130,21 @@ describe("5. the impact ring follows the claim rule", () => {
       expect(root.querySelector("#rec-i2 .ring")?.textContent).toBe("Confidence 5 of 5");
       expect(root.querySelector("#rec-i3 .ring")?.textContent).toBe("Confidence 4 of 5");
     }
+  });
+});
+
+describe("6. the fold row counts more detail, not notes", () => {
+  const HEAD = "---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n";
+  const rec = (id: string, extra = "") => `:::claim{id=${id} section=s visibility=collapsed${extra}}\nA claim ${id}.\n:::\n`;
+  const row = (src: string) => {
+    const p = parseDoc(HEAD + ":::claim{id=c0 section=s}\nLead.\n:::\n\n" + src, "d.md");
+    if (p.errors.length) throw new Error(JSON.stringify(p.errors));
+    return parseHtml(renderDoc(p.doc, { token: "t", base: "/" })).querySelector(".fold-l")?.textContent;
+  };
+  it("Details · 1 more / · 3 more, and · 1 to review", () => {
+    expect(row(rec("c1"))).toBe("Details · 1 more");
+    expect(row(rec("c1") + "\n" + rec("c2") + "\n" + rec("c3"))).toBe("Details · 3 more");
+    // A run holding a pending record is drawn open and the plan keeps pending records out of folds; the label still words it.
+    expect(foldRowLabel(2, 1)).toBe("Details · 2 more · 1 to review");
   });
 });
