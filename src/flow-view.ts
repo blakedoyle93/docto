@@ -3,7 +3,7 @@
 import type { Flow } from "./flow.js";
 import { ICON_W, layoutFlow, type FlowLayout, type PlacedNode } from "./flow-layout.js";
 import type { FlowKind } from "./flow.js";
-import { flowPath, flowSteps } from "./playback.js";
+import { flowPath, flowSteps, stepsFoldHtml } from "./playback.js";
 import { elAttrs, type ElementRef } from "./elements.js";
 import { FLOW_TOOLS } from "./flow-tools.js";
 
@@ -299,7 +299,7 @@ const oneLine = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean
 
 /**
  * A flow record's step list, which is also its playback: one numbered row a step, in the order Play walks them
- * (flowSteps), always shown under the drawing. A row's number is its button; the page script (wirePlayback) lights the
+ * (flowSteps), in a closed "Steps · N" fold under Play. A row's number is its button; the page script (wirePlayback) lights the
  * hop a pressed row stands for and brings it into the frame. Play is a text control on the list's first line.
  * A box that links to a record is a button in its row, and the first row of an arrow carries the arrow's comment part.
  */
@@ -329,7 +329,7 @@ export function flowStepsHtml(f: Flow, title: string, elements?: Map<string, Ele
   return (
     `<div class="pb pb-list" data-pb="flow" role="group" aria-label="Step through: ${esc(title)}" data-steps="${esc(JSON.stringify(steps))}">` +
     `<p class="pb-head"><button type="button" class="pb-play" aria-pressed="false">Play</button></p>` +
-    `<ol class="hops fl-steps">${rows}</ol><span class="pb-say" aria-live="polite"></span></div>`
+    stepsFoldHtml(steps.length, `<ol class="hops fl-steps">${rows}</ol>`) + `<span class="pb-say" aria-live="polite"></span></div>`
   );
 }
 
