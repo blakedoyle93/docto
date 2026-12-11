@@ -131,3 +131,30 @@ describe("R4-5: fallback trail titles are regular weight and clamped", () => {
     expect(auto.every((a) => a.querySelector(".tr-cl") !== null)).toBe(true);
   });
 });
+
+describe("R4-8: one dot code on the trail and the timeline", () => {
+  const css = (html: string) => html.replace(/\s+/g, "");
+  it("trail: filled = holds now (made), hollow = superseded, rejected or proposed, and every hollow row says its word", () => {
+    const html = renderDoc(example("doctopus-research"), undefined, { today: "2026-12-11" });
+    const c = css(html);
+    // One fill rule for what holds, one hollow rule for what does not; no fills by position (before the doc, replaces, changes).
+    expect(c).toMatch(/\.tr-b::before\{[^}]*background:var\(--ink\)/);
+    expect(c).toMatch(/\.tr:is\(\[data-state="superseded"\],\[data-state="rejected"\],\[data-state="proposed"\]\)\.tr-b::before\{background:var\(--paper\)/);
+    expect(c).not.toMatch(/\.tr-before\.tr-b::before/);
+    expect(c).not.toMatch(/\.tr\[data-changes\]\.tr-b::before/);
+    const words: Record<string, string> = { superseded: "Superseded", rejected: "Rejected", proposed: "Proposed" };
+    for (const row of parseHtml(html).querySelectorAll("#trail .tr")) {
+      const s = row.getAttribute("data-state");
+      if (s && words[s]) expect(flat(row)).toContain(words[s]);
+    }
+  });
+  it("timeline: the stage that holds today is filled; done and not-yet rows are hollow and say so", () => {
+    const html = renderDoc(example("doctopus-research"), undefined, { today: "2026-12-11" });
+    const rows = parseHtml(html).querySelectorAll(".tl-row");
+    expect(rows.map((r) => r.getAttribute("data-when"))).toEqual(["done", "now", "next"]);
+    expect(rows.map((r) => flat(r.querySelector(".tl-st")))).toEqual(["Done", "Now", "Not yet"]);
+    const c = css(html);
+    expect(c).toMatch(/\.tl-row\[data-when="now"\]::before\{background:var\(--k-diagram\)/);
+    expect(c).not.toMatch(/\.tl-row:last-child::before\{background/);
+  });
+});

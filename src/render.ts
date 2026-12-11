@@ -332,7 +332,7 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   } else if (r.type === "sequence" && r.sequence) {
     body = sequenceRecordHtml(r.sequence, r.caption ?? "", r.id, els);
   } else if (r.type === "timeline" && r.timeline) {
-    body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr);
+    body = timelineRecordHtml(r.timeline, r.caption ?? "", r.depth, r.id, elAttr, ctx.today);
   } else if (r.type === "schema" && r.schema) {
     body = schemaRecordHtml(r.schema, { id: r.id, caption: r.caption ?? "", elements: els, ...(r.extra.migration ? { migration: r.extra.migration } : {}), ...(ctx.doc.repoUrls ? { urls: ctx.doc.repoUrls } : {}) });
   } else if (r.type === "chart" && r.chart) {

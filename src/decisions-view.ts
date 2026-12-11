@@ -331,12 +331,13 @@ main.has-trail{padding-bottom:40px}
 .tr>time.tr-same>*{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .tr-all{margin:6px 0 0;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans)}
 .tr-b{position:relative;padding-left:28px;min-width:0}
-.tr-b::before{content:"";position:absolute;left:0;top:5px;width:13px;height:13px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);z-index:1}
+/* R4-8 (P3): one dot code, shared with the timeline. Filled = holds now (a made decision); hollow = no longer holds or not
+   yet (superseded, rejected, proposed), and each of those rows says its word. No fill by position or by what a row changes. */
+.tr-b::before{content:"";position:absolute;left:0;top:5px;width:13px;height:13px;border-radius:50%;background:var(--ink);border:2px solid var(--ink);z-index:1}
+.tr:is([data-state="superseded"],[data-state="rejected"],[data-state="proposed"]) .tr-b::before{background:var(--paper)}
+.tr[data-state="superseded"] .tr-b::before{border-color:var(--graphite)}
 .tr-b::after{content:"";position:absolute;left:5.5px;top:20px;bottom:-30px;border-left:2px solid var(--hair)}
 .tr:last-child .tr-b::after{display:none}
-.tr-before .tr-b::before{background:var(--ink)}
-.tr[data-replaces] .tr-b::before{border-color:var(--ink);background:var(--ink)}
-.tr[data-state="superseded"] .tr-b::before{border-color:var(--graphite);background:var(--paper)}
 .tr[data-state="rejected"] .tr-b::before{border-color:var(--red)}
 .tr[data-state="proposed"] .tr-b::before{border-color:var(--graphite);border-width:1.5px}
 .tr-base .tr-b::before{border-radius:var(--r);border-color:var(--graphite);background:var(--graphite)}
@@ -350,7 +351,6 @@ main.has-trail{padding-bottom:40px}
 .tr-t-a s{text-decoration-color:var(--graphite)}
 .tr-to.tr-auto a,.tr-t-a.tr-auto{font-weight:400}
 .tr-auto .tr-cl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
-.tr[data-changes] .tr-b::before{background:var(--ink)}
 .tr-chg{color:var(--ink);font-weight:600}
 /* A trail row's meta is one line of words: a dot between items, drawn before each, never at a line's end. */
 /* Same trick as the meta line under the title: each item draws its dot in the gap before it, and the row clips on its left, so a dot never starts or ends a line. */
