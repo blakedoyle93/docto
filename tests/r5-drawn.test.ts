@@ -78,13 +78,15 @@ describe("R5-11: the related-records fold under a drawing is words, not a pill",
 });
 
 describe("R5-12: timeline caption, hover and opened body sit on their edges", () => {
-  it("the caption is pulled back over the figure's 6px pad, onto the text edge", () => {
-    expect(TIMELINE_CSS).toContain(".tlrec figcaption{margin:8px 0 0 -6px;");
+  it("the caption sits on the text edge (the figure has no pad to pull back over)", () => {
+    // Re-pinned in r7-draw: R6-4 (3e8f383) took the figure's 6px pad away, so the caption needs no pull-back.
+    expect(TIMELINE_CSS).toContain(".tlrec figcaption{margin:8px 0 0;");
   });
   it("hovering a row tints nothing (the elements.ts part tint is overridden with higher specificity)", () => {
     expect(TIMELINE_CSS).toContain(".tl>.tl-row[data-el]:hover{background-color:transparent}");
   });
   it("an opened row's text starts under its title, past the chevron and the gap", () => {
-    expect(TIMELINE_CSS).toContain(".tl-d>.tl-text,.tl-main>.tl-label,.tl-main>.tl-label+.tl-text{padding-left:calc(9px + var(--s1) + var(--s2))}");
+    // Re-pinned in r7-draw: R6-4 (3e8f383) moved the state word under the title, indented with it.
+    expect(TIMELINE_CSS).toContain(".tl-d>.tl-text,.tl-d>summary>.tl-st,.tl-main>.tl-label,.tl-main>.tl-st,.tl-main>.tl-text{padding-left:calc(9px + var(--s1) + var(--s2))}");
   });
 });
