@@ -1,0 +1,82 @@
+// Render check for lane r4-drawn (review-R4.md). Run: npm run build && node scripts/render-check-r4-drawn.cjs <item> [item...]
+// Items are the lane's numbers (1 R4-2, 2 R4-14, 3 R4-7, 4 R4-6, 5 R4-10, 6 R4-15, 7 .nn-x). Each walks 390 and 1440, light and dark, on scratch
+// copies served by startServer (author 4970, reader 4971); the library items build a scratch library folder.
+const { chromium } = require("/Users/blakedoyle/.nvm/versions/node/v24.5.0/lib/node_modules/playwright");
+const { copyFileSync, mkdtempSync, mkdirSync } = require("fs");
+const { tmpdir } = require("os"); const { join } = require("path");
+const root = process.cwd();
+const out = root + "/docs/render-check/r4-drawn/";
+mkdirSync(out, { recursive: true });
+let bad = 0;
+const check = (name, ok) => { console.log(ok ? "  ok  " : "  FAIL", name); if (!ok) bad++; };
+const VIEWS = [[390, 844], [1440, 900]];
+const SCHEMES = ["light", "dark"];
+const wait = (p, ms) => p.waitForTimeout(ms);
+
+async function serve(startServer, example, port, author) {
+  const dir = mkdtempSync(join(tmpdir(), "docto-r4d-"));
+  const file = join(dir, example.split("/").pop());
+  copyFileSync(root + "/" + example, file);
+  return { server: await startServer({ file, port, author }), file };
+}
+async function page(browser, w, h, scheme, url) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1, hasTouch: w < 700, isMobile: w < 700 });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on("pageerror", (e) => errs.push(String(e)));
+  p.on("console", (m) => m.type() === "error" && !/404|422|409|Failed to load resource|Content Security Policy/.test(m.text()) && errs.push(m.text()));
+  await p.goto(url); await wait(p, 700);
+  return { ctx, p, errs };
+}
+const shot = (p, name) => p.screenshot({ path: out + name + ".png" });
+const noScroll = async (p) => !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+
+const ITEMS = {};
+// R4-2: a jump made while an earlier record jump still holds the rail and the crumb replaces the hold.
+const where = (p) => p.evaluate(() => ({ rail: (document.querySelector("#outline-list a[aria-current]") || { textContent: "" }).textContent, crumb: document.querySelector(".bar .crumb").textContent }));
+ITEMS[1] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `1-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, `http://127.0.0.1:${port}/`);
+    await p.evaluate(() => { location.hash = "#rec-f-ask"; }); await wait(p, 150);
+    await p.evaluate(() => { location.hash = "#t=trail"; }); await wait(p, 1800);
+    const s1 = await where(p);
+    check(`${tag} record jump then trail by address ${JSON.stringify(s1)}`, /Decisions since this doc$/.test(s1.crumb) && (w < 1100 || s1.rail === "Decisions since this doc"));
+    await shot(p, `${tag}-trail`);
+    if (w >= 1100) {
+      await p.evaluate(() => { location.hash = "#r=f-ask"; }); await wait(p, 150);
+      await p.click("#outline-list li:nth-child(9) a"); await wait(p, 1800);
+      const s2 = await where(p);
+      check(`${tag} record jump then rail row 9 ${JSON.stringify(s2)}`, s2.rail === "Decisions since this doc" && /Decisions since this doc$/.test(s2.crumb));
+      await shot(p, `${tag}-rail9`);
+    }
+    check(tag + " no sideways scroll", await noScroll(p));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+
+(async () => {
+  const items = process.argv.slice(2).map(Number);
+  const { startServer } = await import(root + "/dist/server.js");
+  const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+  const fixtures = { why: "examples/why-doctopus.md", research: "examples/doctopus-research.md" };
+  for (const it of items) {
+    const fx = ITEMS[it].fixture || "research";
+    for (const [w, h] of VIEWS) for (const scheme of SCHEMES) {
+      console.log("item", it, w, scheme);
+      if (fx === "library") {
+        try { await ITEMS[it]({ browser, w, h, scheme }); } catch (e) { check(`item ${it} ${w} ${scheme} threw ${String(e).slice(0, 300)}`, false); }
+        continue;
+      }
+      const a = await serve(startServer, fixtures[fx], 4970, true);
+      const r = await serve(startServer, fixtures[fx], 4971, false);
+      try { await ITEMS[it]({ browser, w, h, scheme, A: 4970, R: 4971, file: a.file }); }
+      catch (e) { check(`item ${it} ${w} ${scheme} threw ${String(e).slice(0, 300)}`, false); }
+      a.server.close(); r.server.close();
+    }
+  }
+  await browser.close();
+  console.log(bad ? `${bad} FAIL` : "all ok");
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

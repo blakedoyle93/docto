@@ -101,6 +101,8 @@ function navWrite(push){
 function navTarget(k,v,push){
   navT={r:null,s:null,t:null,a:null};
   if(k)navT[k]=v;
+  // A trail jump (trailGo) comes through here, the rail's row for the trail included.
+  if(k==="t")navHold(document.getElementById(v));
   navQuiet();
   navWrite(push!==false);
 }
@@ -123,9 +125,13 @@ function navShow(id,instant){
   const s=[...rec.children].find(c=>c.tagName==="SUMMARY");if(s){navMark(s);s.focus({preventScroll:true});}
   flashOnly(rec);
   // The rail and the crumb name the record's own section until the reader scrolls (render.ts spyHoldOn).
-  if(typeof spyHoldOn==="function")spyHoldOn(rec.closest(".doc-section,#trail"));
+  navHold(rec);
   return rec;
 }
+// Every jump replaces what the rail and the crumb hold (R4-2): a jump made while an earlier one still holds them (its glide not yet settled, so the hold
+// is not armed for release) used to be read as that jump's own scroll, and the old section stayed marked after the page had moved on. A target outside
+// the sections (the why view, a plain anchor) clears the hold and gives the mark back to the spy.
+function navHold(el){if(typeof spyHoldOn==="function")spyHoldOn(el&&el.closest?el.closest(".doc-section,#trail"):null);}
 // The arrival mark (F3): one record at a time, kept until the reader's next click or scroll. The jump's own scroll is let through until it has been
 // quiet for 250ms; a wheel, a touch move or a scroll key clears it at once.
 let navMarked=null,navMarkArmed=false,navMarkT=0;
@@ -144,6 +150,7 @@ function navSection(id,instant){
   sec.scrollIntoView({behavior:navGlide(sec,instant)?"smooth":"auto",block:"start"});
   const h=sec.querySelector("h2");
   if(h){h.setAttribute("tabindex","-1");h.focus({preventScroll:true});}
+  navHold(sec);
   return sec;
 }
 function navTrailEl(id){
@@ -178,8 +185,8 @@ function navApply(initial){
   }else if(st.s){
     if(!navSection(st.s,initial)){note="That section is not in this doc";keep=true;}
   }else if(st.t){
-    if(typeof trailGo==="function"&&navTrailEl(st.t))trailGo(st.t,true);else{note="That entry is not in this doc";keep=true;}
-  }
+    if(typeof trailGo==="function"&&navTrailEl(st.t)){navHold(navTrailEl(st.t));trailGo(st.t,true);}else{note="That entry is not in this doc";keep=true;}
+  }else if(!initial)navHold(null);
   if(st.a){
     if(typeof focusAsk==="function"&&document.getElementById("q-"+st.a))focusAsk(st.a,true);
     // Comments arrive after the page: the jump waits for them (navAsks).
