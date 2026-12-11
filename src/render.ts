@@ -537,7 +537,9 @@ export function renderSection(doc: Doc, section: string, assets?: RenderAssets):
  * The row of a closed fold: "Details · 3 more" (": risks" when every record inside is one kind), and "· 1 to review" when the run holds one (a run with a pending record
  * is drawn open). "More", not "notes": note is a record type, and the Menu's "Write a note" means that one (R3-E F15).
  */
-export function foldRowLabel(n: number, pending: number, kinds: readonly RecordType[] = []): string {
+export function foldRowLabel(n: number, pending: number, kinds: readonly RecordType[] = [], first?: string): string {
+  // R5-4: a fold of one record is named by that record's opening words ("Details · A cached call costs..."), clamped to one line in CSS (.fold-l).
+  if (n === 1 && !pending && first) return `Details · ${first}`;
   // R4-13: one kind inside, so the row names it ("Details · 1 more: evidence"); a mixed run keeps the plain row.
   const one = kinds.length && kinds.every((k) => k === kinds[0]) ? kinds[0]! : undefined;
   const word = one ? TYPE_LABELS[one].toLowerCase() : "";
@@ -549,7 +551,7 @@ export function foldRowLabel(n: number, pending: number, kinds: readonly RecordT
 function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
   const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
-  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${escapeHtml(foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type), item.shown[0] ? title(item.shown[0].r) : undefined))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
@@ -766,6 +768,7 @@ body{counter-reset:sec}
 .fold{margin:0 0 var(--s5)}
 .fold>summary{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}
+.fold-l{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* The chevron is the page's one disclosure glyph, drawn in reader.ts. */
 .fold>summary:hover{color:var(--ink)}
 .fold-body{padding-top:var(--s2)}
