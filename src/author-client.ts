@@ -5,7 +5,6 @@ import { DETECT_JS } from "./decisions.js";
 import { GUIDE_CSS, guideScript } from "./guide-client.js";
 import { AUTHOR_HEADER, BODIES_ID, FIGS_ID, GUIDE_ID, VALS_ID, META_AUTHOR, META_BASE, META_UNDO, STORAGE_PREFIX } from "./brand.js";
 import { IMAGE_CSS, imageScript } from "./author-image-client.js";
-import { WALK_CSS, walkScript } from "./walkthrough-client.js";
 import { AGENT_CSS, agentScript } from "./agent-client.js";
 import { SOURCE_KINDS } from "./records.js";
 import { wordDiff } from "./word-diff.js";
@@ -162,7 +161,7 @@ html[data-author] body{padding-bottom:calc(var(--toast-h,0px) + var(--launch,56p
 @media (min-width:1100px){
 .rec>.rbody>.au-mark>.au-mfold,.rec>.rbody>.au-mark>.au-mout{grid-column:1}}
 @media print{.au-mark,.au-wd,.au-step{display:none!important}}
-${GUIDE_CSS}${IMAGE_CSS}${WALK_CSS}${AGENT_CSS}`;
+${GUIDE_CSS}${IMAGE_CSS}${AGENT_CSS}`;
 
 export function authorScript(): string {
   return `
@@ -2279,6 +2278,6 @@ function authorWire(){
   walkWire();
   agWire();
 }
-${imageScript()}${walkScript()}${agentScript()}${guideScript()}
+${imageScript()}${agentScript()}${guideScript()}
 `;
 }

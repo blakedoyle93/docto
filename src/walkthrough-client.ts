@@ -2,10 +2,12 @@
 // offered first, cursor drawn) and the microphone (getUserMedia); chunks go to the server every second. Next to the
 // media the page keeps a pointer log: where the mouse is (about 10 a second) and which record is under it, what text is
 // selected, how far the page is scrolled, all with milliseconds from the start of the recording. If the screen picker
-// is cancelled, the voice and the log are still recorded. Runs inside authorScript. Doctopus transcribes nothing: the
-// person's agent does (see the docto skill).
+// is cancelled, the voice and the log are still recorded. On every page, author or reader: with the author token it posts
+// to the author's routes, without one to the reader upload path (no token header). The Record row is the author's only
+// for now. Uses auEl/auSay/agEnsure/agMine when the author script is there, its own small stand-ins when not.
 import { AUTHOR_HEADER } from "./brand.js";
-import { WT_MAX_EVENTS, WT_MAX_MS } from "./walkthrough.js";
+import { WT_LOG_HASHES_MAX, WT_LOG_VIEW_MAX, WT_MAX_EVENTS, WT_MAX_MS, WT_READER_MAX_MS, WT_READER_UPLOAD } from "./walkthrough.js";
+import { MAX_ELEMENT_KEY } from "./elements.js";
 
 export const WALK_CSS = `
 .rec-pill{position:fixed;z-index:6;right:calc(max(var(--s4),env(safe-area-inset-right,0px)) + var(--launch,56px) + var(--s3));bottom:calc(max(var(--s4),env(safe-area-inset-bottom,0px)) + (var(--launch,56px) - 36px) / 2);display:flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:0 12px;box-sizing:border-box;max-width:calc(100vw - var(--launch,56px) - 3 * var(--s4));border:1px solid var(--hair);border-radius:var(--round);background:var(--paper);color:var(--ink);box-shadow:var(--shadow);font:500 var(--t1)/1.2 var(--sans)}
@@ -27,12 +29,29 @@ p.rec-pill:has(.rec-act),div.rec-pill:has(.rec-act),div.rec-pill:has(.rec-main){
 export function walkScript(): string {
   return `
 // ---- Record a walkthrough.
-const WK_UP="/author/walkthrough/";
+// The author's token, read when used (the author script that holds it runs after this one), or "" on a reader's page.
+function wkTok(){return typeof AU_TOKEN==="string"&&AU_TOKEN?AU_TOKEN:"";}
+function wkUp(){return wkTok()?"/author/walkthrough/":"${WT_READER_UPLOAD}";}
+function wkEl(tag,attrs){
+  if(typeof auEl==="function")return auEl(tag,attrs);
+  const e=document.createElement(tag);
+  for(const k in attrs||{}){if(k==="class")e.className=attrs[k];else if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}
+  return e;
+}
+let wkLive=null;
+function wkVoice(t){
+  if(typeof auSay==="function"){auSay(t);return;}
+  if(!wkLive){wkLive=wkEl("div",{id:"wk-live",class:"vh",role:"status","aria-live":"polite"});document.body.append(wkLive);}
+  wkLive.textContent="";
+  setTimeout(()=>{wkLive.textContent=t;},30);
+}
 const WK_MAX=${WT_MAX_EVENTS};
-// A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
-const WK_MAX_MS=(typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<${WT_MAX_MS})?window.__wkMaxMs:${WT_MAX_MS};
-const wk={later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
-const wkHdr=(h)=>Object.assign({"${AUTHOR_HEADER}":AU_TOKEN},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
+// The length limit: 60 minutes for the author, 20 for a reader. A lower limit may be set by a test (window.__wkMaxMs); never a higher one.
+function wkRoleCap(){return wkTok()?${WT_MAX_MS}:${WT_READER_MAX_MS};}
+function wkCapMs(){const c=wkRoleCap();return (typeof window!=="undefined"&&typeof window.__wkMaxMs==="number"&&window.__wkMaxMs>0&&window.__wkMaxMs<c)?window.__wkMaxMs:c;}
+function wkCapWords(){return Math.round(wkRoleCap()/60000)+" minute";}
+const wk={view:null,later:[],poll:0,busy:false,on:false,stopping:false,fin:false,id:"",t0:0,t1:0,log:[],seq:0,q:Promise.resolve(),fail:false,rec:null,mic:null,disp:null,mime:"",surface:"none",tick:0,note:0,off:null,failWhy:"",audio:false,cap:0,capped:false,guard:null,thread:""};
+const wkHdr=(h)=>Object.assign(wkTok()?{"${AUTHOR_HEADER}":wkTok()}:{},typeof DOC_HDR!=="undefined"?DOC_HDR:{},h);
 // What the server said when it refused: its words, plain.
 async function wkWhy(r){try{const j=await r.json();return String(j.error||(j.errors&&j.errors[0])||"").slice(0,200);}catch(e){return "";}}
 function wkId(){
@@ -57,16 +76,16 @@ function wkPill(text,rec,ms,acts){
     if(had){const m=document.getElementById("more-btn");if(m)m.focus();}
   }
   if(!p){
-    if(rec){p=auEl("button",{id:"rec-pill",class:"rec-pill",type:"button","aria-label":"Stop recording"});p.addEventListener("click",()=>{wkStop();});}
-    else p=auEl("p",{id:"rec-pill",class:"rec-pill"});
+    if(rec){p=wkEl("button",{id:"rec-pill",class:"rec-pill",type:"button","aria-label":"Stop recording"});p.addEventListener("click",()=>{wkStop();});}
+    else p=wkEl("p",{id:"rec-pill",class:"rec-pill"});
     document.body.append(p);
   }
   p.textContent="";
-  if(rec)p.append(auEl("span",{class:"rec-dot","aria-hidden":"true"}));
-  p.append(auEl("span",{class:"rec-t",text:text}));
-  if(rec)p.append(auEl("span",{class:"rec-stop","aria-hidden":"true",text:"Stop"}));
+  if(rec)p.append(wkEl("span",{class:"rec-dot","aria-hidden":"true"}));
+  p.append(wkEl("span",{class:"rec-t",text:text}));
+  if(rec)p.append(wkEl("span",{class:"rec-stop","aria-hidden":"true",text:"Stop"}));
   for(const a of acts||[]){
-    const b=auEl("button",{class:"rec-act",type:"button",text:a.label});
+    const b=wkEl("button",{class:"rec-act",type:"button",text:a.label});
     b.addEventListener("click",()=>{wkPillOff();a.fn();});
     p.append(b);
   }
@@ -107,7 +126,7 @@ function wkLater(fn){
     for(const f of l){try{f();}catch(e){}}
   },300);
 }
-function wkSay(t,ms,acts){wkPill(t,false,ms||6000,acts);auSay(t);}
+function wkSay(t,ms,acts){wkPill(t,false,ms||6000,acts);wkVoice(t);}
 // The microphone is required (a recording with no voice has nothing to transcribe): refused or missing, nothing records.
 function wkNoMic(){
   wkSay("Doctopus could not hear you. Allow the microphone for this page in the address bar.",20000,[{label:"Record again",fn:()=>{wkStart();}}]);
@@ -120,7 +139,7 @@ async function wkPostChunk(id,seq,blob){
   if(wk.fail)return;
   for(let n=0;n<4;n++){
     try{
-      const r=await fetch(WK_UP+id+"/chunk?seq="+seq,{method:"POST",headers:wkHdr({"content-type":"application/octet-stream"}),body:blob});
+      const r=await fetch(wkUp()+id+"/chunk?seq="+seq,{method:"POST",headers:wkHdr({"content-type":"application/octet-stream"}),body:blob});
       if(r.ok)return;
       // A refusal (another recording running, over the size cap, wrong order) will not change on a second try.
       if(r.status<500&&r.status!==408&&r.status!==429){wkFail(await wkWhy(r));return;}
@@ -135,13 +154,42 @@ function wkLogOn(){
   const T=()=>Math.round(performance.now()-wk.t0);
   const push=(o)=>{if(wk.log.length<WK_MAX)wk.log.push(o);};
   const recOf=(n)=>{const e=n&&n.nodeType===1?n:n&&n.parentElement;const r=e&&e.closest?e.closest("[data-record-id]"):null;return r?r.getAttribute("data-record-id"):"";};
-  push({t:0,kind:"start",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1}});
+  // v2: the element under the pointer (its data-el key), only inside the record it belongs to.
+  const elOf=(n,rid)=>{const e=n&&n.nodeType===1?n:n&&n.parentElement;const x=e&&e.closest?e.closest("[data-el]"):null;if(!x||!rid)return "";const k=x.getAttribute("data-el")||"";const r=x.closest("[data-record-id]");return k&&k.length<=${MAX_ELEMENT_KEY}&&r&&r.getAttribute("data-record-id")===rid?k:"";};
+  // v2: each record's hash as drawn, so a comment placed later can tell a record that changed since.
+  const hashes=Object.create(null);let nh=0;
+  for(const r of document.querySelectorAll("[data-record-id][data-hash]")){
+    if(nh>=${WT_LOG_HASHES_MAX})break;
+    const id=r.getAttribute("data-record-id");
+    if(id&&!Object.prototype.hasOwnProperty.call(hashes,id)){hashes[id]=r.getAttribute("data-hash")||"";nh++;}
+  }
+  push({t:0,kind:"start",v:2,role:wkTok()?"author":"reader",viewport:{w:innerWidth,h:innerHeight,dpr:window.devicePixelRatio||1},hashes:hashes});
+  // v2: the records at least half on screen (or filling half of it), when the scroll settles and every 5 s; the same list twice is skipped.
+  let lv=null,vT=0;
+  const view=()=>{
+    const H=innerHeight,ids=[];
+    for(const r of document.querySelectorAll("[data-record-id]")){
+      if(ids.length>=${WT_LOG_VIEW_MAX})break;
+      const id=r.getAttribute("data-record-id");
+      if(!id||ids.includes(id))continue;
+      const b=r.getBoundingClientRect();
+      if(b.height<=0||b.width<=0)continue;
+      const vis=Math.min(b.bottom,H)-Math.max(b.top,0);
+      if(vis>0&&vis>=Math.min(b.height,H)/2)ids.push(id);
+    }
+    const k=ids.join(" ");if(k===lv)return;lv=k;
+    push({t:T(),kind:"view",ids:ids});
+  };
+  // Called again when the media starts: what was logged before it is dropped, so the first view is written again.
+  wk.view=()=>{lv=null;view();};
+  view();
+  const vTick=setInterval(view,5000);
   let lx=-1,ly=-1,lm=-1000;
   const onMove=(e)=>{
     const n=T();if(n-lm<100)return;
     const x=Math.round(e.clientX),y=Math.round(e.clientY);if(x===lx&&y===ly)return;
     lm=n;lx=x;ly=y;
-    const o={t:n,kind:"move",x:x,y:y},r=recOf(e.target);if(r)o.recordId=r;push(o);
+    const o={t:n,kind:"move",x:x,y:y},r=recOf(e.target);if(r){o.recordId=r;const k=elOf(e.target,r);if(k)o.el=k;}push(o);
   };
   let selT=0,lq="";
   const onSel=()=>{
@@ -150,15 +198,26 @@ function wkLogOn(){
       const s=typeof getSelection==="function"?getSelection():null,q=s?String(s).trim():"";
       if(!q||q===lq)return;
       lq=q;
-      const o={t:at,kind:"select",quote:q.slice(0,500)},r=recOf(s.anchorNode);if(r)o.recordId=r;push(o);
+      const o={t:at,kind:"select",quote:q.slice(0,500)},r=recOf(s.anchorNode);if(r){o.recordId=r;const k=elOf(s.anchorNode,r);if(k)o.el=k;}push(o);
     },300);
   };
   let scT=0;
-  const onScroll=()=>{if(scT)return;scT=setTimeout(()=>{scT=0;push({t:T(),kind:"scroll",y:Math.round(scrollY)});},250);};
+  const onScroll=()=>{clearTimeout(vT);vT=setTimeout(view,300);if(scT)return;scT=setTimeout(()=>{scT=0;push({t:T(),kind:"scroll",y:Math.round(scrollY)});},250);};
+  // v2: a record opened or closed (the record itself, or a fold or Show all inside it).
+  const onToggle=(e)=>{const d=e.target;if(!d||d.tagName!=="DETAILS")return;const r=recOf(d);if(r)push({t:T(),kind:d.open?"open":"close",recordId:r});};
+  const onClick=(e)=>{
+    const at=T(),r=recOf(e.target),o={t:at,kind:"click"};
+    if(r){o.recordId=r;const k=elOf(e.target,r);if(k)o.el=k;}
+    push(o);
+    const x=r&&e.target&&e.target.closest?e.target.closest("[aria-expanded]"):null;
+    if(x&&!x.closest("#rec-pill"))setTimeout(()=>{const v=x.getAttribute("aria-expanded");if(v==="true"||v==="false")push({t:T(),kind:v==="true"?"open":"close",recordId:r});},0);
+  };
   addEventListener("pointermove",onMove,{passive:true,capture:true});
   document.addEventListener("selectionchange",onSel);
   addEventListener("scroll",onScroll,{passive:true});
-  wk.off=()=>{removeEventListener("pointermove",onMove,{capture:true});document.removeEventListener("selectionchange",onSel);removeEventListener("scroll",onScroll);clearTimeout(selT);clearTimeout(scT);};
+  document.addEventListener("toggle",onToggle,true);
+  addEventListener("click",onClick,{passive:true,capture:true});
+  wk.off=()=>{removeEventListener("pointermove",onMove,{capture:true});document.removeEventListener("selectionchange",onSel);removeEventListener("scroll",onScroll);document.removeEventListener("toggle",onToggle,true);removeEventListener("click",onClick,{capture:true});clearTimeout(selT);clearTimeout(scT);clearTimeout(vT);clearInterval(vTick);wk.view=null;};
 }
 async function wkStart(){
   // Set before any await: a second click while the picker is open starts nothing.
@@ -197,6 +256,7 @@ async function wkStart(){
   rec.onstart=()=>{
     const d=Math.round(performance.now()-wk.t0);wk.t0+=d;
     wk.log=wk.log.map((o)=>o.kind==="start"?o:Object.assign({},o,{t:o.t-d})).filter((o)=>o.t>=0);
+    if(wk.view)wk.view();
   };
   rec.onstop=()=>{wkFinish();};
   rec.onerror=()=>{wkFail("");};
@@ -213,7 +273,7 @@ async function wkStart(){
   // One quiet line beside the Menu: the dot, the time (with "Voice only" before it when the screen was not shared) and the word Stop.
   const what=!disp?"Voice only ":"";
   wkPill(what+"0:00",true,0);
-  auSay((!disp?"Recording, voice only.":"Recording.")+" Press the Doctopus button to stop.");
+  wkVoice((!disp?"Recording, voice only.":"Recording.")+" Press the Doctopus button to stop.");
   // Focus goes to the page, not to a Stop control: Space and the arrow keys scroll instead of stopping.
   {const a=document.activeElement;if(a&&a!==document.body&&typeof a.blur==="function")a.blur();}
   // Agent off: start it now, while the recording runs.
@@ -221,9 +281,9 @@ async function wkStart(){
   // Closing the tab mid-recording would lose it: the browser asks first.
   wk.guard=(e)=>{e.preventDefault();e.returnValue="";};
   addEventListener("beforeunload",wk.guard);
-  // The hour limit: the recording stops itself and says so.
+  // The length limit: the recording stops itself and says so.
   clearTimeout(wk.cap);
-  wk.cap=setTimeout(()=>{if(wk.on){wk.capped=true;wkStop();}},WK_MAX_MS);
+  wk.cap=setTimeout(()=>{if(wk.on){wk.capped=true;wkStop();}},wkCapMs());
   clearInterval(wk.tick);
   wk.tick=setInterval(()=>{const t=document.querySelector("#rec-pill .rec-t");if(t&&wk.on)t.textContent=what+wkFmt(performance.now()-wk.t1);},1000);
 }
@@ -239,6 +299,8 @@ async function wkFinish(){
   if(wk.off){wk.off();wk.off=null;}
   clearInterval(wk.tick);clearTimeout(wk.cap);
   for(const s of [wk.disp,wk.mic])if(s)s.getTracks().forEach((x)=>x.stop());
+  // A select is timed from when the selection began, written 300 ms later: put the log back in time order (a stable sort, so start stays first).
+  wk.log.sort((a,b)=>a.t-b.t);
   wk.log.push({t:ms,kind:"stop"});
   wkPill("Saving your recording",false,0);
   // The recording and the conversation it continues (Record more), kept before anything awaited: a new recording may start while this one saves.
@@ -248,7 +310,7 @@ async function wkFinish(){
   // Sent after a failure too: it frees the server's place (and keeps what was written up to the failure).
   if(wk.seq>0){
     try{
-      const r=await fetch(WK_UP+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{}))});
+      const r=await fetch(wkUp()+rid+"/done",{method:"POST",headers:wkHdr({"content-type":"application/json"}),body:JSON.stringify(Object.assign({mime:wk.mime,surface:wk.surface,hasAudio:wk.audio,durationMs:ms,log:wk.log},thr?{thread:thr}:{}))});
       ok=r.ok;
       if(ok){try{signed=(await r.clone().json()).signed!==false;}catch(e){}}
       if(!ok&&!wk.failWhy)wk.failWhy=await wkWhy(r);
@@ -262,7 +324,7 @@ async function wkFinish(){
   const Lab=lab.charAt(0).toUpperCase()+lab.slice(1);
   if(!ok){wkSay("The "+lab+" could not be saved"+(why?": "+why:"."),12000,[{label:"Record again",fn:()=>{wkStart();}}]);return;}
   // Saved: the progress line (agent-client.ts) takes the pill slot. A word first when something was cut short.
-  const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the 60 minute limit.":"";
+  const cut=failed?Lab+" saved, but it stopped early"+(why?": "+why:"."):capped?Lab+" saved. It stopped at the "+wkCapWords()+" limit.":"";
   const unsigned=signed?"":"Saved, but Doctopus cannot be told about it on this computer.";
   if(signed&&typeof agMine==="function")agMine(true,rid,thr,ms);
   if(cut||unsigned)wkSay((cut&&unsigned?cut+" ":cut)+unsigned,9000);
@@ -292,5 +354,7 @@ function walkWire(){
     },true);
   }
 }
+// The author script wires its own Menu row; a reader's page wires here (no row yet, so nothing until one is drawn).
+if(typeof document!=="undefined"&&!document.documentElement.hasAttribute("data-author"))walkWire();
 `;
 }
