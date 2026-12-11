@@ -1058,7 +1058,8 @@ export function createLdocServer(opts: ServeOptions): Server {
   /** The one place the runner is started: POST /author/agent start and the `runner` option both come here. */
   const startAgent = (): { ok: true } | { ok: false; error: string } => {
     if (runner) return { ok: true };
-    const started = startRunner(dirname(cur.file), { log, onTurn });
+    // An absolute folder: `docto start` in the doc's own folder serves "d.md", and a relative "." cannot be written as a Read rule.
+    const started = startRunner(resolvePath(dirname(cur.file)), { log, onTurn });
     if (!started.ok) return { ok: false, error: started.error };
     runner = started.runner;
     return { ok: true };

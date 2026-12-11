@@ -257,3 +257,16 @@ describe("item 6: critic fixes", () => {
     expect(c.ok && c.value.events.map((e) => e.kind)).toEqual(["start", "stop"]);
   });
 });
+
+describe("found in the walk: docto start in the doc's own folder", () => {
+  it("a doc named by a relative path still gets the agent (the runner is given an absolute folder)", async () => {
+    const { relative } = await import("node:path");
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "docto-rr5s-")));
+    writeFileSync(join(dir, "d.md"), DOC);
+    const lines: string[] = [];
+    const s = await startServer({ file: relative(process.cwd(), join(dir, "d.md")), port: 0, author: true, runner: true, log: (l: string) => lines.push(l) });
+    servers.push(s);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(lines.join("\n")).not.toMatch(/characters the agent's tool settings/);
+  });
+});
