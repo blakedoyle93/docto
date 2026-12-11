@@ -250,6 +250,32 @@ ITEMS[9] = async ({ browser, w, h, scheme, A, R }) => {
   }
 };
 
+// Item 10: a source's own controls are named for its source.
+ITEMS[10] = async ({ browser, w, h, scheme, A, R }) => {
+  for (const [who, port] of [["author", A], ["reader", R]]) {
+    const tag = `10-${w}-${scheme}-${who}`;
+    const { ctx, p, errs } = await page(browser, w, h, scheme, port, "#r=c-stale");
+    await wait(p, 700);
+    const st = await p.evaluate(() => {
+      const lab = (id) => [...document.querySelectorAll(`[data-record-id="${id}"] [aria-label^="Comment on"]`)].map((b) => b.getAttribute("aria-label"));
+      const more = [...document.querySelectorAll('[data-record-id="c-stale"] [aria-label^="Show all"]')].map((b) => b.getAttribute("aria-label"));
+      return { e1: lab("e-stale-1"), e2: lab("e-stale-2"), more, generic: document.querySelectorAll('[aria-label="Comment on this evidence"]').length };
+    });
+    // The reader page is the simple render: no per-record comment buttons at all.
+    if (who === "author") check(`${tag} the two sources' comment labels differ ${JSON.stringify(st)}`, st.e1.length > 0 && st.e2.length > 0 && st.e1[0] !== st.e2[0] && st.generic === 0);
+    else check(`${tag} reader has no per-record comment buttons ${JSON.stringify(st)}`, !st.e1.length && !st.e2.length && st.generic === 0);
+    check(`${tag} no two 'Show all' under the claim`, new Set(st.more).size === st.more.length);
+    await p.click('[data-record-id="c-stale"] .ev-chip'); await wait(p, 400);
+    await p.evaluate(() => document.getElementById("ev-c-stale").scrollIntoView({ block: "center" })); await wait(p, 300);
+    if (who === "author") { const b = await p.$('[data-record-id="e-stale-2"] .rbody'); if (b) await b.hover({ timeout: 3000 }).catch(() => {}); await wait(p, 200); }
+    await shot(p, `${tag}-sources-open`);
+    check(tag + " no sideways scroll", await noScroll(p));
+    check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+    await ctx.close();
+  }
+};
+ITEMS[10].fixture = "why";
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");
