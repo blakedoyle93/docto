@@ -245,6 +245,16 @@ export function flowScrollStart(sw: number, frame: number, fx: number, fw: numbe
   return Math.round(Math.max(0, Math.min(sw - frame, (fx + fw / 2) * s - frame / 2)));
 }
 
+/**
+ * A flow record's frame width when its drawing is narrower than a wide frame (R7-3): the drawing at its scale `s` plus
+ * the frame's 1px border each side. 0 when the frame is a phone's (under 600px), the drawing scrolls sideways (`sw`), or
+ * it fills the frame already. The style sheet holds the frame to max(this, the text measure). Inlined into the page script.
+ */
+export function flowFitW(frame: number, W: number, s: number, sw: number): number {
+  const w = Math.ceil(W * s) + 2;
+  return frame >= 600 && !sw && w < frame - 1 ? w : 0;
+}
+
 export const FLOW_CSS = `
 .fl{position:relative;border:1px solid var(--hair);border-radius:10px;background:var(--paper);overflow:hidden}
 .fl-svg{display:block;width:100%;height:auto;cursor:grab;touch-action:none;color:var(--graphite)}
@@ -294,6 +304,8 @@ export const FLOW_CSS = `
 .fl .gone{display:none}
 .flowrec{margin:0;max-width:880px}
 .rec[data-type="flow"]>.rbody{max-width:none}
+/* A drawing narrower than its frame: the frame and its step list fit it, never under the text measure, left edge on the text column (R7-3). Set on the children: the figure's own width picks the drawing (flowNarrow). */
+.flowrec.fl-fit>.fl,.flowrec.fl-fit>.pb-list{max-width:max(var(--fl-fit),var(--measure))}
 .flowrec figcaption{margin-top:8px;color:var(--graphite);font-size:var(--t2)}
 .flowrec .fl-group text{font-size:12.5px}
 /* A flow record's step list is its playback. Play is text on the list's first line; a row is a step, its number the button. The row being shown carries the 3px brand rule a mock's step list uses. */
@@ -445,6 +457,7 @@ ${flowScrollW.toString()}
 ${flowScrollStart.toString()}
 ${flowStripStart.toString()}
 ${flowWideSwap.toString()}
+${flowFitW.toString()}
 ${flowPath.toString()}
 // A screen under 700px. A flow record that carries a top-to-bottom drawing (the fl-alt template) shows that one there,
 // and the drawing as written from 700px unless that is past its frame and the top-to-bottom one is whole (R5-13) (DESIGN.md Figures, P19: a sequence, not a shrink). The copy gets its own
@@ -553,7 +566,8 @@ function wireFlows(root){
       flowKnock();
       // A narrow frame may be taller, so a top-to-bottom drawing shows whole and the page scrolls past it under a finger.
       // A flow record's frame is as tall as its drawing at a readable size (to 720px, 640px in a narrow frame).
-      const frame=svg.getBoundingClientRect().width,narrow=frame<600,MAXH=trace?(narrow?640:720):Math.max(+fl.dataset.maxh||380,narrow?640:0);
+      let frame=svg.getBoundingClientRect().width;
+      const narrow=frame<600,MAXH=trace?(narrow?640:720):Math.max(+fl.dataset.maxh||380,narrow?640:0);
       // A flow record's readable size: its labels at 11px in a narrow frame, its natural size in a wide one.
       const READ=trace?(narrow?${FLOW_MIN_SCALE}:${FLOW_READ_SCALE}):0;
       let MIN=0,sw=0,cw=frame,g=null,boxH=0,ar=0,strip=false;
@@ -571,7 +585,16 @@ function wireFlows(root){
           fl.scrollLeft=flowStripStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s,px);
         }else fl.scrollLeft=sw?flowScrollStart(sw,frame,+fl.dataset.fx||0,+fl.dataset.fw||0,g.s):0;
       };
-      layout();
+      // A drawing narrower than a wide frame: the frame fits it, from the text measure up (R7-3). Measured again from the
+      // full frame each time, so the drawing a swap shows gets its own fit.
+      const fitFrame=()=>{
+        if(!trace){layout();return;}
+        fig.classList.remove("fl-fit");frame=svg.getBoundingClientRect().width;layout();
+        const w=flowFitW(frame,W,g.s,sw);
+        if(!w)return;
+        fig.style.setProperty("--fl-fit",w+"px");fig.classList.add("fl-fit");frame=svg.getBoundingClientRect().width;layout();
+      };
+      fitFrame();
       // The start view is the fitted scale, or the legible floor with the reader panning. The scale button shows the view as a percent of it and puts it back.
       const start=()=>({x:startX(W,g.vw,g.x,+fl.dataset.fx,+fl.dataset.fw),y:0,w:g.vw,h:g.vh});
       let vb=start();
@@ -636,6 +659,8 @@ function wireFlows(root){
         fl.classList.remove("fl-tb");fl.style.setProperty("--fl-band",(th+6)+"px");fl.classList.add("fl-band");
       };
       apply();place();
+      // A swap that shows this drawing again (flowNarrow) fits the frame to it again.
+      if(trace)fig.addEventListener("fl-swap",()=>{if(fl.hasAttribute("hidden")||!svg.getBoundingClientRect().width)return;fitFrame();vb=start();apply();place();});
       // A web font that lands later can widen the scale button: place the tools again then.
       if(document.fonts&&document.fonts.ready)document.fonts.ready.then(place);
       // Playback asks for the step it is on: if it is outside the view (a wide flow at 390 starts panned), centre it.

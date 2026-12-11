@@ -44,8 +44,13 @@ const measure = (id) => {
     }
   });
   const cut = [...fl.querySelectorAll(".fl-node tspan")].filter((t) => t.textContent.endsWith("…")).map((t) => t.textContent);
+  // The text measure as a prose record lays it out, and as the frame's own font resolves var(--measure).
+  const probe = (host) => { const d = document.createElement("div"); d.style.cssText = "width:var(--measure);height:0"; host.appendChild(d); const w = d.getBoundingClientRect().width; d.remove(); return Math.round(w); };
+  const prose = document.querySelector('.rec[data-type="text"]>.rbody') || document.querySelector(".rbody");
+  const list = rec.querySelector(".flowrec>.pb-list");
+  const fit = rec.querySelector(".flowrec").classList.contains("fl-fit");
   const f = fl.getBoundingClientRect(), col = rec.querySelector(":scope>summary").getBoundingClientRect();
-  return { meet, onLine, cut, frame: { l: Math.round(f.left), w: Math.round(f.width), h: Math.round(f.height) }, colL: Math.round(col.left), units: +fl.dataset.w, phone: fl.classList.contains("fl-phone"), scroll: fl.scrollWidth > fl.clientWidth + 1 };
+  return { meet, onLine, cut, frame: { l: Math.round(f.left), w: Math.round(f.width), h: Math.round(f.height) }, colL: Math.round(col.left), units: +fl.dataset.w, phone: fl.classList.contains("fl-phone"), scroll: fl.scrollWidth > fl.clientWidth + 1, fit, measureFl: probe(fl), measureProse: prose ? probe(prose) : 0, listW: list ? Math.round(list.getBoundingClientRect().width) : 0 };
 };
 
 (async () => {
@@ -67,10 +72,16 @@ const measure = (id) => {
         const tag = `${name}-${id}-${w}-${scheme}`;
         await p.evaluate((id) => { location.hash = "#r=" + id; }, id); await p.waitForTimeout(2400);
         const m = await p.evaluate(measure, id);
-        if (scheme === "light") console.log("   ", tag, JSON.stringify({ frame: m.frame, colL: m.colL, units: m.units, phone: m.phone, cut: m.cut }));
+        if (scheme === "light") console.log("   ", tag, JSON.stringify({ frame: m.frame, colL: m.colL, units: m.units, phone: m.phone, cut: m.cut, fit: m.fit, measureFl: m.measureFl, measureProse: m.measureProse, listW: m.listW }));
         check(tag + " no two arrow labels meet " + JSON.stringify(m.meet), m.meet.length === 0);
         check(tag + " no lane label on a line " + JSON.stringify(m.onLine), m.onLine.length === 0);
         check(tag + " frame starts on the text column", Math.abs(m.frame.l - m.colL) <= 1);
+        if (w >= 1100) {
+          // A narrow drawing's frame is the text measure (or the drawing, when wider), not the 880px frame; the step list is as wide as the frame.
+          if (id === "d-context" || id === "f-ask") check(tag + " narrow drawing's frame fits it: " + m.frame.w + " vs measure " + m.measureProse, m.fit && m.frame.w < 860 && Math.abs(m.frame.w - Math.max(m.measureProse, m.frame.w)) <= 1 && m.frame.w <= Math.max(m.measureProse + 1, m.units * 1.2 + 3));
+          check(tag + " frame measure matches the prose measure", Math.abs(m.measureFl - m.measureProse) <= 1);
+          check(tag + " step list as wide as the frame", !m.listW || Math.abs(m.listW - m.frame.w) <= 1);
+        }
         check(tag + " drawing does not scroll sideways in its frame", !m.scroll || w < 700);
         const rec = p.locator(`[data-record-id="${id}"]`);
         await rec.scrollIntoViewIfNeeded();

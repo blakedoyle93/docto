@@ -108,3 +108,26 @@ describe("2. a back edge's label keeps clear of its own line", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("3. a narrow drawing's frame fits it, from the text measure up", () => {
+  it("flowFitW: a wide frame holding a narrower drawing fits it (plus the 1px border each side)", async () => {
+    const { flowFitW } = await import("../src/flow-view.js");
+    expect(flowFitW(880, 280, 1, 0)).toBe(282);
+    expect(flowFitW(880, 233.4, 1.2, 0)).toBe(Math.ceil(233.4 * 1.2) + 2);
+  });
+  it("a drawing as wide as the frame, a strip that scrolls, or a narrow frame keep the frame as it is", async () => {
+    const { flowFitW } = await import("../src/flow-view.js");
+    expect(flowFitW(880, 880, 1, 0)).toBe(0);
+    expect(flowFitW(880, 879, 1, 0)).toBe(0);
+    expect(flowFitW(880, 1400, 1, 1400)).toBe(0);
+    expect(flowFitW(350, 200, 1, 0)).toBe(0);
+  });
+  it("the page script carries the fit, and the style sheet holds the frame to max(fit, measure)", async () => {
+    const { FLOW_SCRIPT, FLOW_CSS } = await import("../src/flow-view.js");
+    expect(FLOW_SCRIPT).toContain("function flowFitW(");
+    expect(FLOW_SCRIPT).toContain('"fl-swap"');
+    expect(FLOW_SCRIPT).toMatch(/addEventListener\("fl-swap"/);
+    expect(FLOW_CSS).toContain(".flowrec.fl-fit>.fl,.flowrec.fl-fit>.pb-list{max-width:max(var(--fl-fit),var(--measure))}");
+  });
+});
+
