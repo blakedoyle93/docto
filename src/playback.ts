@@ -135,6 +135,12 @@ export const PLAYBACK_CSS = `
 .pb-fold>summary{display:flex;align-items:center;gap:var(--s2);width:fit-content;min-height:44px;padding:0 4px;color:var(--graphite);font:500 var(--t2)/1.4 var(--sans);font-variant-numeric:lining-nums tabular-nums;cursor:pointer;list-style:none}
 .pb-fold>summary::-webkit-details-marker{display:none}
 .pb-fold>summary:hover{color:var(--ink)}
+/* R4-12: one row per drawing. Play sits at the right end of the "Steps · N" row (P26: one row, one job each), with the play triangle so it reads as pressable.
+   Play and a step row drive the same step function (go). Without script and in print the row is gone (below), so Play is too. */
+.pb-list>.pb-head{position:absolute;top:0;right:0;z-index:1;padding:0}
+.pb-list>.pb-head>.pb-play{display:inline-flex;align-items:center;padding:0 4px}
+.pb-list>.pb-head>.pb-play::before{content:"";width:0;height:0;margin-right:6px;border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
+.pb-list>.pb-head>.pb-play[aria-pressed="true"]::before{width:2px;height:10px;border:0;border-left:3px solid currentColor;border-right:3px solid currentColor;box-sizing:content-box}
 @media print,(scripting:none){.pb-fold::details-content{content-visibility:visible!important;display:block!important;height:auto!important}.pb-fold>summary{display:none}.pb-list>.pb-head{display:none}}
 .fl-node,.fl-edge,.sq-msg,.sq-part{transition:opacity .25s var(--ease)}
 @media print{.pb{display:none}.fl.play .fl-node,.fl.play .fl-edge,.sq.play .sq-msg,.sq.play .sq-note,.sq.play .sq-part{opacity:1!important}}
@@ -224,6 +230,8 @@ function wirePlayback(root){
     const toggle=()=>{
       if(timer){stop();return;}
       if(reducedMotion()){go(i>=steps.length-1?0:i+1);tell();return;}
+      // A shut list with no drawing in view (a sequence under 480px): Play opens the list, so the walk is seen.
+      const fold=pb.querySelector(".pb-fold");if(fold&&!fold.open&&!fl.getClientRects().length)fold.open=true;
       if(i>=steps.length-1)i=-1;
       play.setAttribute("aria-pressed","true");play.textContent="Pause";
       go(i+1);

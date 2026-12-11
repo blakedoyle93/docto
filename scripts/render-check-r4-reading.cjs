@@ -11,7 +11,7 @@ const ITEMS = {
   // R4-11: the label row of a labelled record (risk), at rest and on hover at 1440.
   label: { sel: '.rec[data-type="risk"]', hover: true },
   // R4-12: Play on the Steps row of a drawing.
-  play: { sel: ".rec:has(.pb-fold)" },
+  play: { sel: ".flowrec>.pb-list", click: ".flowrec>.pb-list .pb-play" },
   // Sequence step list folded.
   seq: { sel: '.rec[data-type="sequence"]' },
   // Reader selection row.
@@ -37,6 +37,7 @@ const ITEMS = {
       }
       const tag = `${name}-${who}-${w}-${scheme}`;
       await p.screenshot({ path: out + tag + ".png" });
+      if (it.click) { await p.click(it.click); await p.waitForTimeout(2000); await p.screenshot({ path: out + tag + "-pressed.png" }); }
       if (it.hover && w >= 1000) { await p.hover(it.sel); await p.waitForTimeout(200); await p.screenshot({ path: out + tag + "-hover.png" }); }
       const wide = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       console.log(wide || errs.length ? "  FAIL" : "  ok  ", tag, wide ? "sideways scroll" : "", errs.join(" "));

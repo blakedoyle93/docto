@@ -29,3 +29,22 @@ describe("R4-11: a labelled record's label row is the toggle, with the shared ch
     });
   }
 });
+
+describe("R4-12: one row per drawing, Play on the Steps · N row", () => {
+  it("Play sits at the right end of the Steps row, as a pressable control", async () => {
+    const { PLAYBACK_CSS } = await import("../src/playback.js");
+    expect(PLAYBACK_CSS).toContain(".pb-list>.pb-head{position:absolute;top:0;right:0;z-index:1;padding:0}");
+    expect(PLAYBACK_CSS).toMatch(/\.pb-list>\.pb-head>\.pb-play::before\{content:""/);
+  });
+  it("Play and a step row drive one step function (go)", async () => {
+    const { PLAYBACK_SCRIPT } = await import("../src/playback.js");
+    expect(PLAYBACK_SCRIPT).toContain('if(t.closest(".pb-play")){toggle();return;}');
+    const toggle = PLAYBACK_SCRIPT.slice(PLAYBACK_SCRIPT.indexOf("const toggle=()=>{"), PLAYBACK_SCRIPT.indexOf("draw();\n", PLAYBACK_SCRIPT.indexOf("const toggle=()=>{")));
+    expect(toggle).toContain("go(i+1)");
+    expect(PLAYBACK_SCRIPT).toContain("go(k===i&&e.detail>0?-1:k)");
+  });
+  it("Play opens a shut list when no drawing shows", async () => {
+    const { PLAYBACK_SCRIPT } = await import("../src/playback.js");
+    expect(PLAYBACK_SCRIPT).toMatch(/fold&&!fold\.open&&!fl\.getClientRects\(\)\.length\)fold\.open=true/);
+  });
+});
