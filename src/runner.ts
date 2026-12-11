@@ -15,7 +15,7 @@ import { basename, delimiter, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKLOG_MAX, unanswered, type Unanswered } from "./listen.js";
 import { loadDocConfig } from "./doc-config.js";
-import { MEDIA_FILE, findTools, pointedAt, prepare, resolveMedia, walkPrompt } from "./transcribe.js";
+import { MEDIA_FILE, findTools, pointedAt, prepare, resolveMedia, walkPrompt, windows, type Window } from "./transcribe.js";
 import { WT_ID, readReplies, writeReply } from "./walkthrough.js";
 import { keyDir, loadKey } from "./listen-key.js";
 import { BEAT_FRESH_MS, SAY_TEXT_MAX, STOPPED_TEXT, appendSay, beatInfo, makeSay, readSays, realFolder, startBeat, watchTicks, type LiveStage } from "./live.js";
@@ -308,6 +308,29 @@ export function stageFor(name: string, input: unknown): { stage: LiveStage; text
   return null;
 }
 
+/** A long recording's parts as its turn goes through them: which part each frame file is in (1-based), and the part reached. */
+export interface Parts { n: number; frames: Map<string, number>; at: number }
+
+/** Parts for a recording with 2+ parts and frames to Read (the frame Reads are what move it on), else null: one part keeps its old words. */
+export function walkParts(parts: Window[]): Parts | null {
+  const frames = new Map<string, number>();
+  parts.forEach((w, i) => { for (const f of w.frames) frames.set(basename(f.path), i + 1); });
+  return parts.length > 1 && frames.size > 0 ? { n: parts.length, frames, at: 1 } : null;
+}
+
+/** A Read of a frame in a later part moves the turn on to that part (never back): true when it moved. */
+export function partStep(p: Parts, name: string, input: unknown): boolean {
+  if (name !== "Read" || typeof input !== "object" || input === null) return false;
+  const f = (input as Record<string, unknown>).file_path;
+  const k = typeof f === "string" ? p.frames.get(basename(f)) : undefined;
+  if (k === undefined || k <= p.at) return false;
+  p.at = k;
+  return true;
+}
+
+/** The say text for a long recording's turn (agent-client.ts shows it as "Reading part 2 of 4"). */
+export const partText = (p: Parts): string => `part ${p.at} of ${p.n}`;
+
 /** A saved walkthrough, from its signed manifest as `unanswered` read it. */
 interface Walk { id: string; media: string; durationMs: number; hasVideo: boolean; hasAudio: boolean }
 /** One thing to answer: an author's note or reply (review set), or a recording (walk set). thread: the conversation its say lines and reply go to. */
@@ -320,6 +343,8 @@ interface Item {
   allow?: string[];
   /** For a recording: its real folder, once resolved. The reply is also kept there (reply.json). */
   dir?: string;
+  /** For a recording in 2+ parts with frames: the part its turn has reached, said as "part k of n". */
+  parts?: Parts | null;
   /**
    * For the author's note in a recording's conversation, set as its turn starts: what the agent last wrote there, and whether that was a plan
    * (it ended with GO_AHEAD). Only an answer to a plan may change the doc; any other turn in that conversation reads only.
@@ -587,6 +612,12 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
       for (const b of content as Record<string, unknown>[]) {
         if (b?.type !== "tool_use" || typeof b.name !== "string") continue;
         const s = stageFor(b.name, b.input);
+        // A long recording's reading lines name the part reached; a frame in a later part says so at once, past the throttle.
+        if (s && s.stage === "reading" && it.walk && it.parts) {
+          if (partStep(it.parts, b.name, b.input)) { lastSay = Date.now(); say(it, "reading", partText(it.parts)); }
+          else throttled("reading", partText(it.parts));
+          continue;
+        }
         // A read-only turn never says it is changing the doc: a write it tried was refused.
         if (s && !(ro && s.stage === "editing")) throttled(s.stage, cut(s.text, 60));
       }
@@ -651,7 +682,9 @@ export function startRunner(folder: string, opts: RunnerOptions = {}): RunnerSta
     // Read-only: the turn on a recording writes back a plan and changes nothing (the author says go ahead first).
     it.allow = readOnlyAllowed([...readRules, ...(extra ?? [])]);
     it.prompt = walkPrompt({ doc: it.doc, id: w.id, durationMs: w.durationMs, dir: found.dir, segments: prep.segments, frames: prep.frames, canReadFrames: extra !== null });
-    say(it, "reading");
+    // The same parts the prompt marks (walkPrompt cuts them the same way); none when the frames cannot be Read.
+    it.parts = extra !== null ? walkParts(windows(prep.segments, prep.frames, w.durationMs)) : null;
+    say(it, "reading", it.parts ? partText(it.parts) : "");
     return true;
   };
 
