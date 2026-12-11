@@ -57,6 +57,13 @@ export interface Review {
   via?: string;
   /** HMAC of the note under the key in ~/.docto: without a valid one, `via` is only a claim. */
   via_sig?: string;
+  /**
+   * A comment placed from a reader's recording (Reader Record, pick 2): held until the author keeps or drops it. A held review is
+   * kept out of `mine` (ReviewSet.held), so no page, count, inbox, list or build sees it until then.
+   */
+  held?: boolean;
+  /** Where a comment placed from a recording came from: the recording's id and the whole second it was said at. */
+  from?: { walkthrough: string; t: number };
   /** Set on a review brought in with `reviews import`: a hash of what was imported, so the same export is not added twice. */
   imported?: string;
   /** Only on the copy the server sends an author: this review has no doc field and the folder holds several docs. */
@@ -139,6 +146,8 @@ export interface ReviewSet {
   gone: string[];
   /** Files that are not a review this version can read, each with the reason. */
   unreadable: { name: string; reason: string }[];
+  /** This doc's held comments (placed from a reader's recording, not yet kept by the author), oldest first. Never in `mine`. */
+  held: Review[];
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -159,6 +168,8 @@ export function readReview(raw: unknown, id: string): Review | string {
     if (bad) return bad;
   }
   if (raw.fyi !== undefined && typeof raw.fyi !== "boolean") return "fyi is not true or false";
+  if (raw.held !== undefined && typeof raw.held !== "boolean") return "held is not true or false";
+  if (raw.from !== undefined && !(isObj(raw.from) && typeof raw.from.walkthrough === "string" && typeof raw.from.t === "number" && Number.isFinite(raw.from.t))) return "from has the wrong shape";
   for (const k of ["quote", "prefix", "suffix", "scope", "recordHash", "element"]) {
     const bad = text(raw.anchor, k, "anchor.");
     if (bad) return bad;
@@ -275,7 +286,7 @@ export function reviewsFolderSize(file: string): { files: number; bytes: number 
 export function loadReviews(file: string): ReviewSet {
   const dir = reviewsDirOf(file);
   const me = docIdOf(file);
-  const set: ReviewSet = { mine: [], unassigned: [], others: new Map(), gone: [], unreadable: [] };
+  const set: ReviewSet = { mine: [], unassigned: [], others: new Map(), gone: [], unreadable: [], held: [] };
   if (!existsSync(dir)) return set;
   const names = namesIn(dirname(file));
   let alone: boolean | null = null;
@@ -299,6 +310,11 @@ export function loadReviews(file: string): ReviewSet {
       set.unreadable.push({ name: n, reason: r });
       continue;
     }
+    // A held comment is only ever this doc's, and only in `held`: off every page and count until the author keeps it.
+    if (r.held === true) {
+      if (r.doc === me || (r.doc && fold(r.doc) === fold(me) && !names.includes(r.doc))) set.held.push(r);
+      continue;
+    }
     // A doc renamed only in case keeps its reviews: the old spelling is this doc's when it names no other file.
     if (r.doc === me || (r.doc && fold(r.doc) === fold(me) && !names.includes(r.doc))) set.mine.push(r);
     else if (r.doc) set.others.set(r.doc, (set.others.get(r.doc) ?? 0) + 1);
@@ -310,6 +326,7 @@ export function loadReviews(file: string): ReviewSet {
   const order = (a: Review, b: Review) => (a.created === b.created ? a.id.localeCompare(b.id) : a.created.localeCompare(b.created));
   set.mine.sort(order);
   set.unassigned.sort(order);
+  set.held.sort(order);
   const folded = new Set(names.map(fold));
   set.gone = [...set.others.keys()].filter((d) => !folded.has(fold(d))).sort();
   return set;

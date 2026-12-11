@@ -18,9 +18,9 @@ const FRAMES_MAX = 30;
 /** A silence longer than this between frames sends a recording to even slots, so the silence gets a picture too. */
 const FRAME_SILENCE_S = 60;
 const VTT_MAX = 2 * 1024 * 1024;
-const EVENTS_MAX = 9 * 1024 * 1024;
+export const EVENTS_MAX = 9 * 1024 * 1024;
 const SEGMENTS_MAX = 2000;
-const PROMPT_MAX = 40_000;
+export const PROMPT_MAX = 40_000;
 /** Where a mac brew install lands; the PATH of a launched app often lacks these. */
 const EXTRA_BIN = ["/opt/homebrew/bin", "/usr/local/bin"];
 
@@ -300,7 +300,7 @@ export async function prepare(inp: PrepareInput, tools: Tools, signal: AbortSign
   return { ok: true, segments, frames };
 }
 
-const flat = (s: string, n: number): string => Array.from(plainMsg(s).replace(/\s+/g, " ").trim()).slice(0, n).join("");
+export const flat = (s: string, n: number): string => Array.from(plainMsg(s).replace(/\s+/g, " ").trim()).slice(0, n).join("");
 export const clock = (ms: number): string => {
   const t = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
