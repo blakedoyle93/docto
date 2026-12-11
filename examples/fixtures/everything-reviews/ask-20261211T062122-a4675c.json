@@ -1,0 +1,23 @@
+{
+  "id": "ask-20261211T062122-a4675c",
+  "doc": "everything.md",
+  "created": "2026-12-11T06:21:22.167Z",
+  "reader": "Jonas",
+  "kind": "comment",
+  "text": "15 minutes feels too short for people at work.",
+  "status": "pending",
+  "fyi": true,
+  "anchor": {
+    "recordId": "d-window-15",
+    "quote": "",
+    "prefix": "",
+    "suffix": "",
+    "scope": "record",
+    "recordHash": "85cc7379"
+  },
+  "from": {
+    "walkthrough": "wt-20261211T062055-a284f0",
+    "t": 10
+  },
+  "held": true
+}

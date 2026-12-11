@@ -1,0 +1,23 @@
+{
+  "id": "ask-20261211T062122-556b43",
+  "doc": "everything.md",
+  "created": "2026-12-11T06:21:22.167Z",
+  "reader": "Jonas",
+  "kind": "comment",
+  "text": "This part about silent refunds is really clear. I understood the problem straight away, nice work.",
+  "status": "pending",
+  "fyi": true,
+  "anchor": {
+    "recordId": "c-silent",
+    "quote": "",
+    "prefix": "",
+    "suffix": "",
+    "scope": "record",
+    "recordHash": "45dbce39"
+  },
+  "from": {
+    "walkthrough": "wt-20261211T062055-a284f0",
+    "t": 0
+  },
+  "held": true
+}
