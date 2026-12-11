@@ -63,9 +63,9 @@ export interface AskKind {
 }
 
 /**
- * The one list of ask kinds. The popup, shortcuts and labels are built from it. Since wave 2 the page makes no AI
- * calls, so a reader's only action on a highlight is Comment. The author page also shows Simpler and More detail:
- * one click files the note with no text box (text: false); the author's agent reads it. The server saves any well-formed kind.
+ * The one list of ask kinds. The popup, shortcuts and labels are built from it. The page makes no AI calls: every page,
+ * reader's and author's, shows one selection row, Simpler | More detail | Comment. Simpler and More detail file the note
+ * in one click with no text box (text: false); the author's agent reads it. The server saves any well-formed kind.
  */
 export const ASK_KINDS: AskKind[] = [
   { id: "comment", label: "Comment", stub: true, pill: true, key: "c", text: true },

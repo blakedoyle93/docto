@@ -22,7 +22,6 @@ export const FORCED_CSS = `
 .chip,.pb-cap,.jump-pop,.nav-note,.src-chip{border:1px solid CanvasText}
 .pulls .in::before{forced-color-adjust:none;background:CanvasText;border-color:CanvasText}
 .rel::before,.rel-r::before{forced-color-adjust:none;background:CanvasText}
-.rel-more>summary{border:1px solid CanvasText}
 .pulls span::before{border-color:CanvasText}
 .pb-dot::before{forced-color-adjust:none;background:Canvas;border:1px solid CanvasText;box-sizing:border-box}
 .pb-dot.seen::before{background:CanvasText}

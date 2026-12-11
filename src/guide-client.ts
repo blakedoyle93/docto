@@ -70,8 +70,8 @@ html[data-guide] body>*:not(header):not(#guide):not(.skip):not(.doc-head):not(.l
 .gd-meter{flex:1 1 200px;min-width:0;display:grid;gap:4px}
 .gd-meter>details>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;list-style:none}
 .gd-meter>details>summary::-webkit-details-marker{display:none}
-.gd-meter>details>summary::after{content:"";flex:none;width:6px;height:6px;margin:0 0 3px 10px;border:solid var(--graphite);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-.gd-meter>details[open]>summary::after{transform:rotate(-135deg);margin-bottom:-3px}
+.gd-meter>details>summary::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:7px;height:7px;margin:0 2px 0 var(--s2);border:solid currentColor;border-width:0 1.5px 1.5px 0;color:var(--graphite);transform:rotate(-45deg);transition:transform 120ms var(--ease)}
+.gd-meter>details[open]>summary::after{transform:rotate(45deg)}
 .gd-meter>details>p{max-width:60ch;color:var(--graphite)}
 .gd-top>.au-do{flex:none}
 @media (max-width:899px){.gd-top>h2{flex:1 1 100%}.gd-meter{flex:1 1 0}}
