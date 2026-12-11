@@ -216,6 +216,11 @@ export function relationsHtml(g: RecordGraph, id: string, skip: ReadonlySet<stri
     (it.pre ? `<span class="rel-p">${esc(it.pre)}</span> ` : "") +
     (it.other === undefined ? `<span class="rel-t">${esc(it.text)}</span>` : `<a href="#rec-${esc(it.other)}" data-jump="${esc(it.other)}" title="${esc(it.verb ?? "")}"${it.pre ? ' class="rel-a"' : ""}>${esc(it.text)}</a>`);
   const first = items[0] as Item;
+  // Exactly two: both links, one per line, no control (a fold that hides one link costs more than the line it saves; R6-1, P4).
+  if (items.length === 2) {
+    const row = (it: Item) => `<div class="rel-r"${it.warn ? " data-warn" : ""}>${link(it)}${word(it)}</div>`;
+    return `<div class="rel rel-2">${items.map(row).join("")}</div>`;
+  }
   const rest = items.slice(1);
   const more = rest.length
     ? `<details class="rel-more"><summary aria-label="${rest.length} more related ${rest.length === 1 ? "record" : "records"}">and ${rest.length} more</summary><ul class="rel-list" aria-label="Related records">${rest
@@ -262,14 +267,21 @@ ${KCOLOR}
 .rel{display:flex;align-items:center;gap:var(--s2);min-height:44px;color:var(--graphite);font:500 var(--t2)/1.5 var(--sans)}
 .rel::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--graphite)}
 .rel[data-warn]::before{background:var(--warn)}
-.rel>a,.rel>.rel-t{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* Two related records: two rows in one group, each its own dot, link and word (R6-1). */
+.rel-2{display:block}
+.rel-2::before{content:none}
+.rel-r{display:flex;align-items:center;gap:var(--s2);min-height:44px}
+.rel-r::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--graphite)}
+.rel-r[data-warn]::before{background:var(--warn)}
+.rel-r[data-warn]>.rel-w{color:var(--warn)}
+.rel>a,.rel>.rel-t,.rel-r>a,.rel-r>.rel-t{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rel a{color:var(--graphite);text-decoration-color:var(--hair);text-underline-offset:.2em}
 .rel a:hover{color:var(--ink);text-decoration-color:var(--ink)}
 .rel-w{flex:none;font:600 var(--t1)/1 var(--sans)}
 .rel-p{flex:none;color:var(--graphite);font-weight:600}
 /* The relation word in front and the title cut on a word: two lines at most, never an ellipsis mid-word. */
-.rel:has(>.rel-a){display:block;line-height:1.4;padding:4px 0}
-.rel>a.rel-a{white-space:normal;overflow:visible}
+.rel:has(>.rel-a),.rel-r:has(>.rel-a){display:block;line-height:1.4;padding:4px 0}
+.rel>a.rel-a,.rel-r>a.rel-a{white-space:normal;overflow:visible}
 .rail>.rel:has(>.rel-a){height:auto;min-height:0}
 .rel[data-warn]>.rel-w{color:var(--warn)}
 /* "and N more" (R5-11): plain words at the end of the link, the shared fold chevron after them (P4); no pill, no fill. */

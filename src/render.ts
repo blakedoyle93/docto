@@ -988,6 +988,8 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rail>.query,.tiles-rail{width:min(100%,var(--rail));margin-left:auto}
 .rail>.rel{height:27px;min-height:0;position:relative;max-width:880px}
 .rail>.rel .rel-more>summary{min-height:27px}
+.rail>.rel.rel-2{height:auto}
+.rail>.rel-2>.rel-r{height:27px;min-height:0}
 .rel-more{display:block;position:static}
 .rel-more>.rel-list{display:none}
 .rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}

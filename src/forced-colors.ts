@@ -21,7 +21,7 @@ export const FORCED_CSS = `
 .btn[aria-pressed="true"],.why-btn[aria-pressed="true"],.asks-f button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
 .chip,.pb-cap,.jump-pop,.nav-note,.src-chip{border:1px solid CanvasText}
 .pulls .in::before{forced-color-adjust:none;background:CanvasText;border-color:CanvasText}
-.rel::before{forced-color-adjust:none;background:CanvasText}
+.rel::before,.rel-r::before{forced-color-adjust:none;background:CanvasText}
 .rel-more>summary{border:1px solid CanvasText}
 .pulls span::before{border-color:CanvasText}
 .pb-dot::before{forced-color-adjust:none;background:Canvas;border:1px solid CanvasText;box-sizing:border-box}

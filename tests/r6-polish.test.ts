@@ -94,3 +94,20 @@ describe.skipIf(!canRun)("R6-8: the mock frame follows the dark theme; a phone i
     } finally { await ctx.close(); srv.close(); }
   }, 30000);
 });
+
+describe("R6-1: two related records show both links, no control; 'and N more' from three up (P4, P6)", () => {
+  it("no 'and 1 more' on the page; the two-item rows carry both links, one per line", () => {
+    const html = renderDoc(example("doctopus-research"));
+    const doc = parseHtml(html);
+    const more = doc.querySelectorAll(".rel-more > summary").map(flat);
+    expect(more.filter((t) => t === "and 1 more")).toEqual([]);
+    expect(more.length, "'and N more' stays from three up").toBeGreaterThan(0);
+    const two = doc.querySelectorAll(".rel.rel-2");
+    expect(two.length).toBeGreaterThan(0);
+    for (const r of two) {
+      expect(r.querySelectorAll(".rel-r").length).toBe(2);
+      expect(r.querySelector(".rel-more")).toBeNull();
+    }
+    expect(css(html)).toMatch(/\.rail>\.rel\.rel-2\{height:auto/);
+  });
+});
