@@ -617,6 +617,8 @@ export const DARK_PALETTE = `color-scheme:dark;
  * picks with the Dark/Light button; the pick is kept in localStorage under one key and wins from then on. Print stays light (print.ts).
  */
 export const THEME_KEY = `${STORAGE_PREFIX}-theme`;
+/** The outline rail's hide (F8): "off" while the reader keeps it folded away. Only the hide is kept; showing it again removes the key. */
+export const RAIL_KEY = `${STORAGE_PREFIX}-rail`;
 /** The two palettes. With no data-theme on the root (script off, or before the head script ran) the system setting picks. */
 export const THEME_CSS = `:root,[data-theme="light"]{${LIGHT_PALETTE}}
 [data-theme="dark"]{${DARK_PALETTE}}
@@ -1127,12 +1129,15 @@ if(outlineList)outlineList.addEventListener("click",(e)=>{
   const id=el.getAttribute("data-section");
   if(navSection(id))navTarget("s",id);
 });
-// One quiet control folds the section list away. Not stored: every load starts open.
+// One quiet control folds the section list away. The hide is kept like the theme pick (F8): the author's page reloads on every change to the doc, and
+// a rail they hid came back each time. Only the hide is stored; showing the rail again removes the key, so under 1280px it still starts folded.
 const outlineTog=document.getElementById("outline-tog");
+function railKept(){try{return localStorage.getItem("${RAIL_KEY}")==="off";}catch(e){return false;}}
 if(outlineTog&&outline)outlineTog.addEventListener("click",()=>{
   const off=!outline.hasAttribute("data-off");
   outline.toggleAttribute("data-off",off);
   outlineTog.setAttribute("aria-expanded",off?"false":"true");
+  try{if(off)localStorage.setItem("${RAIL_KEY}","off");else localStorage.removeItem("${RAIL_KEY}");}catch(e){}
   crumbSync();
 });
 // The crumb is the contents control. From 1100 it opens the column's list (folded under 1280); below, the same list as a sheet or popover (data-pop).
@@ -1175,8 +1180,8 @@ if(outline)outline.addEventListener("keydown",(e)=>{
 });
 document.addEventListener("pointerdown",(e)=>{if(popOn()&&!outline.contains(e.target)&&!crumb.contains(e.target))setPop(false);});
 addEventListener("resize",()=>{if(popOn()&&wideOutline())setPop(false);crumbSync();});
-// Under 1280px there is no room for the column beside the text: it starts folded and opens over the page.
-if(outlineTog&&outline&&matchMedia("(max-width: 1279px)").matches){outline.setAttribute("data-off","");outlineTog.setAttribute("aria-expanded","false");}
+// Under 1280px there is no room for the column beside the text: it starts folded and opens over the page. A kept hide folds it at every width.
+if(outlineTog&&outline&&(railKept()||matchMedia("(max-width: 1279px)").matches)){outline.setAttribute("data-off","");outlineTog.setAttribute("aria-expanded","false");}
 crumbSync();
 function spyRun(){
   spyQueued=false;

@@ -187,6 +187,34 @@ ITEMS[7] = async ({ browser, w, h, scheme, A, R }) => {
 };
 ITEMS[7].fixture = "problem";
 
+// F8: rail hide remembered across a live reload.
+ITEMS[8] = async ({ browser, w, h, scheme, A, file }) => {
+  const tag = `8-${w}-${scheme}-author`;
+  const { ctx, p, errs } = await page(browser, w, h, scheme, A);
+  const off = () => p.evaluate(() => document.querySelector("nav.outline").hasAttribute("data-off"));
+  if (w < 1100) {
+    check(`${tag} no rail column under 1100 (crumb sheet instead); nothing stored`, await p.evaluate(() => { try { return !localStorage.getItem("docto-rail"); } catch (e) { return true; } }));
+    await shot(p, `${tag}-rest`);
+    await ctx.close(); return;
+  }
+  await p.click("#outline-tog"); await wait(p, 200);
+  check(`${tag} hidden`, await off());
+  await p.evaluate(() => { window.__mark = 1; });
+  const fs = require("fs");
+  fs.appendFileSync(file, "\n:::note{id=n-r2c-live section=" + "context}\nA line the agent added.\n:::\n");
+  await wait(p, 2500);
+  const reloaded = await p.evaluate(() => !window.__mark);
+  check(`${tag} after the doc changed (${reloaded ? "page reloaded" : "swapped in place"}) the rail is still hidden`, await off());
+  await p.reload(); await wait(p, 600);
+  check(`${tag} after a plain reload, still hidden`, await off());
+  await shot(p, `${tag}-after-reload`);
+  await p.click("#outline-tog"); await wait(p, 200);
+  await p.reload(); await wait(p, 600);
+  check(`${tag} shown again, stays shown`, !(await off()));
+  check(tag + " no page errors " + JSON.stringify(errs), errs.length === 0);
+  await ctx.close();
+};
+
 (async () => {
   const items = process.argv.slice(2).map(Number);
   const { startServer } = await import(root + "/dist/server.js");

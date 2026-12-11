@@ -167,6 +167,22 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
       } finally { await ctx.close(); }
     }
   }, 60000);
+  it("F8: a rail the reader hid stays hidden after a reload (stored like the theme); showing it again clears the pick", async () => {
+    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      const f = join(dir, "f8.html"); writeFileSync(f, READER);
+      await page.goto("file://" + f); await page.waitForTimeout(300);
+      const off = () => page.evaluate(() => document.querySelector("nav.outline")!.hasAttribute("data-off"));
+      expect(await off()).toBe(false);
+      await page.click("#outline-tog"); expect(await off()).toBe(true);
+      await page.reload(); await page.waitForTimeout(300);
+      expect(await off(), "still hidden after reload").toBe(true);
+      expect(await page.getAttribute("#outline-tog", "aria-expanded")).toBe("false");
+      await page.click("#outline-tog"); await page.reload(); await page.waitForTimeout(300);
+      expect(await off(), "shown again, stays shown").toBe(false);
+    } finally { await ctx.close(); }
+  }, 60000);
 });
 
 export { AUTHOR };
