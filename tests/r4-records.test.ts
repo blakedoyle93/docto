@@ -1,7 +1,7 @@
 // Review R4 (docs/research/2026-12-11-iterative-review/review-R4.md), lane r4-records: one test per item.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { renderDoc } from "../src/render.js";
+import { foldRowLabel, renderDoc } from "../src/render.js";
 import { parseDoc } from "../src/parse.js";
 import { statusCounts } from "../src/po-kit-view.js";
 import { parseHtml, type El } from "./fake-dom.js";
@@ -176,5 +176,22 @@ describe("R4-9: a timeline row is its own fold, no boxed Details button", () => 
     expect(flat(rows[0]!.querySelector("summary"))).toBe("Research and plan drafted");
     // Same quiet chevron as every other fold row.
     expect(html.replace(/\s+/g, "")).toMatch(/\.tl-d>summary::before\{content:"";[^}]*border-width:01\.5px1\.5px0/);
+  });
+});
+
+describe("R4-13: a fold row names its kind when the fold holds one kind", () => {
+  it("one kind appends it, plural when more than one; mixed stays as it was", () => {
+    expect(foldRowLabel(1, 0, ["evidence"])).toBe("Details · 1 more: evidence");
+    expect(foldRowLabel(2, 0, ["risk", "risk"])).toBe("Details · 2 more: risks");
+    expect(foldRowLabel(3, 0, ["evidence", "evidence", "evidence"])).toBe("Details · 3 more: evidence");
+    expect(foldRowLabel(2, 1, ["term", "term"])).toBe("Details · 2 more: terms · 1 to review");
+    expect(foldRowLabel(2, 0, ["term", "risk"])).toBe("Details · 2 more");
+    expect(foldRowLabel(2, 0)).toBe("Details · 2 more");
+  });
+  it("the page's fold rows say the kind", () => {
+    const html = renderDoc(example("doctopus-research"), undefined, { today: "2026-12-11" });
+    const rows = parseHtml(html).querySelectorAll("details.fold > summary .fold-l").map(flat);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((r) => /^Details · \d+ more: [a-z]+/.test(r))).toBe(true);
   });
 });

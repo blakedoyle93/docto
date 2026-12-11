@@ -534,18 +534,22 @@ export function renderSection(doc: Doc, section: string, assets?: RenderAssets):
 }
 
 /**
- * The row of a closed fold: "Details · 3 more", and "· 1 to review" when the run holds one (a run with a pending record
+ * The row of a closed fold: "Details · 3 more" (": risks" when every record inside is one kind), and "· 1 to review" when the run holds one (a run with a pending record
  * is drawn open). "More", not "notes": note is a record type, and the Menu's "Write a note" means that one (R3-E F15).
  */
-export function foldRowLabel(n: number, pending: number): string {
-  return `Details · ${n} more${pending ? ` · ${pending} to review` : ""}`;
+export function foldRowLabel(n: number, pending: number, kinds: readonly RecordType[] = []): string {
+  // R4-13: one kind inside, so the row names it ("Details · 1 more: evidence"); a mixed run keeps the plain row.
+  const one = kinds.length && kinds.every((k) => k === kinds[0]) ? kinds[0]! : undefined;
+  const word = one ? TYPE_LABELS[one].toLowerCase() : "";
+  const kind = one ? `: ${n > 1 && !/(evidence|options|s)$/.test(word) ? `${word}s` : word}` : "";
+  return `Details · ${n} more${kind}${pending ? ` · ${pending} to review` : ""}`;
 }
 
 /** A run of folded records behind one closed row. */
 function foldHtml(item: Extract<PlanItem, { kind: "fold" }>, render: (r: DocRecord) => string): string {
   // A pending record is never behind a closed row (the plan keeps them out of a fold); this guards a caller that did not.
   const open = item.pending > 0 || item.shown.some((s) => s.r.status !== "approved");
-  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending)}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
+  return `<details class="fold"${open ? " open" : ""}><summary><span class="fold-l">${foldRowLabel(item.shown.length, item.pending, item.shown.map((s) => s.r.type))}</span></summary><div class="fold-body">${item.shown.map((s) => render(s.r)).join("")}</div></details>`;
 }
 
 /**
