@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
 import { flowStripStart, flowWideSwap, FLOW_PHONE_MIN } from "../src/flow-view.js";
+import { GRAPH_CSS } from "../src/graph-view.js";
 import { El, parseHtml } from "./fake-dom.js";
 
 const page = (f: string) => parseHtml(renderLens(parseDoc(readFileSync(`examples/${f}`, "utf8"), f).doc, "eng"));
@@ -58,4 +59,19 @@ describe("R5-3: flow and sequence records draw their title row, once", () => {
       expect(fc.classList.contains("vh")).toBe(true);
     });
   }
+});
+
+describe("R5-11: the related-records fold under a drawing is words, not a pill", () => {
+  it("why-doctopus f-review: the summary reads \"and 2 more\", keeps its accessible name, and is not a filled round chip", () => {
+    const m = rec(page("why-doctopus.md"), "f-review").querySelector(".rel-more > summary") as El;
+    expect(m.textContent!.trim()).toBe("and 2 more");
+    expect(m.getAttribute("aria-label")).toBe("2 more related records");
+    const rule = GRAPH_CSS.slice(GRAPH_CSS.indexOf(".rel-more>summary{"), GRAPH_CSS.indexOf("}", GRAPH_CSS.indexOf(".rel-more>summary{")));
+    expect(rule).not.toContain("--round");
+    expect(rule).not.toContain("background:var(--brand-tint)");
+    expect(rule).toContain("var(--t2)");
+    // The shared fold chevron: a 7px graphite mark drawn with two borders, right when shut, down when open.
+    expect(GRAPH_CSS).toContain(".rel-more>summary::after{");
+    expect(GRAPH_CSS).toContain(".rel-more[open]>summary::after{transform:rotate(45deg)}");
+  });
 });

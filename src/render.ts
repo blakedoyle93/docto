@@ -983,7 +983,8 @@ main :is(.doc-section,.fold-body)>.rec:not([data-type="flow"]):not([data-type="s
 .rec>.rbody>.rail:has(>.query){grid-row:1/span 30}
 /* Every comment sits in the margin column: under a wide record (and under a row of stat tiles) it keeps to the right, as beside text. */
 .rail>.query,.tiles-rail{width:min(100%,var(--rail));margin-left:auto}
-.rail>.rel{height:27px;min-height:0;position:relative}
+.rail>.rel{height:27px;min-height:0;position:relative;max-width:880px}
+.rail>.rel .rel-more>summary{min-height:27px}
 .rel-more{display:block;position:static}
 .rel-more>.rel-list{display:none}
 .rel-more[open]>.rel-list{display:block;position:absolute;top:100%;right:0;left:auto;width:var(--rail);max-height:min(360px,60vh);margin:0;z-index:4;background:var(--surface);box-shadow:var(--shadow);border-radius:var(--r);padding:var(--s2) var(--s3)}
