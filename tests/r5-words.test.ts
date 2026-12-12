@@ -38,14 +38,24 @@ describe("R5-4: a fold holding one record is named by its opening words (P4, P25
     expect(foldRowLabel(1, 0, ["claim"], "A cached call costs a tenth")).toBe("Details · A cached call costs a tenth");
     expect(foldRowLabel(2, 0, ["claim", "claim"], "ignored")).toBe("Details · 2 more: claims");
   });
-  it("the page has no 'Details · 1 more' row, and the label is clamped to one line", () => {
-    const html = renderDoc(example("doctopus-research"));
-    const rows = parseHtml(html).querySelectorAll("details.fold > summary .fold-l").map(flat);
+  // Re-pinned (R6-2, 6515438; LEDGER r6-polish): a fold right under a chart that holds only that chart's source keeps the
+  // plain row on purpose, so the chart's caption is not repeated. Anywhere else a one-record fold is named by its words.
+  it("the page has no 'Details · 1 more' row except right under its chart, and the label is clamped to one line", () => {
+    const d = example("doctopus-research");
+    const html = renderDoc(d);
+    const chartSources = new Set(d.records.map((r) => r.chart?.source).filter(Boolean));
+    const folds = parseHtml(html).querySelectorAll("details.fold");
+    const rows = folds.map((f) => flat(f.querySelector("summary .fold-l")!));
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.filter((r) => /^Details · 1 more/.test(r))).toEqual([]);
+    const bare = folds.filter((f, i) => /^Details · 1 more/.test(rows[i]!));
+    for (const f of bare) {
+      const ids = f.querySelectorAll(".fold-body > .rec").map((e) => e.getAttribute("data-record-id"));
+      expect(ids.length, rows[folds.indexOf(f)]).toBe(1);
+      expect(chartSources.has(ids[0]!), ids[0]!).toBe(true);
+    }
     expect(css(html)).toMatch(/\.fold-l\{[^}]*white-space:nowrap;[^}]*text-overflow:ellipsis/);
-    // Cut at the text measure, not the wide row (1440).
-    expect(css(html)).toContain(".fold>summary{max-width:calc(var(--measure) * 17 / 14)}");
+    // Cut at the text measure, not the wide row (1440). Re-pinned (R6-2a): the row ends on the text column, --measure itself.
+    expect(css(html)).toMatch(/\.fold>summary\{max-width:var\(--measure\)[;}]/);
   });
 });
 
