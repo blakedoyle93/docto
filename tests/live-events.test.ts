@@ -13,6 +13,8 @@ vi.mock("../src/watch.js", async (orig) => {
     watchDoc: (file: string, cb: (h: string) => void, o: { debounceMs?: number; onError?: () => void } = {}) => {
       const w = m.watchDoc(file, cb, { debounceMs: 30, ...o });
       if (!w) return w;
+      // The server's history keeps a watcher of its own on the doc for as long as it serves it (versions.ts): not the /events one counted here.
+      if (/versions\.[tj]s/.test(new Error().stack ?? "")) return w;
       spy.opened++;
       if (o.onError) spy.onError.push(o.onError);
       return { close: () => { spy.closed++; w.close(); } };
