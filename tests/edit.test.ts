@@ -65,15 +65,15 @@ describe("addChart", () => {
 });
 
 describe("addSummary", () => {
-  it("adds a lens summary", () => {
-    const r = okSrc(addSummary(example, "d.md", { section: "costs", lens: "po", text: "Cheap to run.\\nAbout $5 a month." }));
+  it("adds a summary, with no lens or audience written (one view, f72620a)", () => {
+    const r = okSrc(addSummary(example, "d.md", { section: "costs", text: "Cheap to run.\\nAbout $5 a month." }));
     const s = parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id);
-    expect(s?.lens).toBe("po");
+    expect(s?.type).toBe("summary");
+    expect(s?.lens).toBeUndefined();
+    expect(r.source).not.toMatch(new RegExp(`:::summary\\{id=${r.id}[^}]*(lens|audience)=`));
     expect(s?.body).toBe("Cheap to run.\nAbout $5 a month.");
   });
-  it("takes no lens: the summary is written for po, the one the page draws", () => {
-    const r = okSrc(addSummary(example, "d.md", { section: "costs", text: "Cheap to run." }));
-    expect(parseDoc(r.source, "d.md").doc.records.find((x) => x.id === r.id)?.lens).toBe("po");
+  it("the add-summary op takes a section and text, nothing about a lens", () => {
     expect(runOp(example, "d.md", "add-summary", { section: "costs", text: "Cheap to run." }).ok).toBe(true);
   });
   it("set refuses a bad audience or lens, as it does a bad depth, though the parser would only warn", () => {
@@ -81,9 +81,8 @@ describe("addSummary", () => {
     expect(setAttr(example, "d.md", { id: rec.id, key: "audience", value: "boss" }).ok).toBe(false);
     expect(setAttr(example, "d.md", { id: rec.id, key: "audience", value: "po,eng" }).ok).toBe(true);
   });
-  it("rejects a bad lens or depth", () => {
-    expect(addSummary(example, "d.md", { section: "costs", lens: "ceo", text: "x" }).ok).toBe(false);
-    expect(addSummary(example, "d.md", { section: "costs", lens: "po", text: "x", depth: "huge" }).ok).toBe(false);
+  it("rejects a bad depth", () => {
+    expect(addSummary(example, "d.md", { section: "costs", text: "x", depth: "huge" }).ok).toBe(false);
   });
 });
 

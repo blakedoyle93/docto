@@ -31,8 +31,8 @@ An appendix claim.
 // The review's list; {big} is 200,000 characters and {many} is 3,000 repeats of one key, written out here.
 export const HOSTILE = (JSON.parse(readFileSync("tests/hostile-hashes.json", "utf8")) as string[]).map((h) => h.replace("{big}", "x".repeat(200000)).replace("{many}", "r=a&".repeat(3000)));
 const NOT_HERE = ["#r=%0A", "#r=a%0Ab", "#rec-%0A", "#r=a'b]", "#r=%5C", "#r=x%00y", "#r=%22%5D%2C*%2C%5Bx%3D%22", "#r=c.weird:id", "#r=c-secret"];
-const KEY = `${STORAGE_PREFIX}-local:Hostile · Docto`;
-const ask = { id: "L1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", lens: "po", anchor: { recordId: "c-open", quote: "", prefix: "", suffix: "", recordHash: "" } };
+const KEY = `${STORAGE_PREFIX}-local:Hostile · Doctopus`;
+const ask = { id: "L1", kind: "comment", local: true, text: "Is this right?", reader: "Mara", created: "2026-12-06T10:00:00.000Z", status: "pending", anchor: { recordId: "c-open", quote: "", prefix: "", suffix: "", recordHash: "" } };
 const saved = () => new FakeStorage({ [KEY]: JSON.stringify([ask]) });
 
 describe("the fake DOM refuses what Chromium refuses", () => {
@@ -63,7 +63,9 @@ describe("a hostile address", () => {
       expect(() => { p = wholePage(SRC, { hash: h, storage: saved() }); p.flush(); }, `cold ${tag}`).not.toThrow();
       expect(p.document.getElementById("q-L1"), `cold ${tag}: the saved comment was read`).not.toBeNull();
       expect(p.document.querySelectorAll("img,script").filter((e) => e.getAttribute("type") !== "application/json"), tag).toEqual([]);
-      expect(["po", "eng", "vis"], tag).toContain(p.lens());
+      // One view: no address can leave the page in a lens, or the record list empty.
+      expect(p.main.hasAttribute("data-lens"), tag).toBe(false);
+      expect(p.shown().length, `cold ${tag}`).toBeGreaterThan(0);
       // Not swallowed either: an address that names no record says so, in the page's own words.
       if (NOT_HERE.includes(h)) expect(p.note(), `cold ${tag}`).toBe("That record is not in this doc");
       // The same address typed into an open page.
@@ -76,7 +78,7 @@ describe("a hostile address", () => {
   });
   it("an id with CSS punctuation in it is still found by address when a record carries it", () => {
     const p = wholePage(SRC, { hash: "#r=c-eng" });
-    expect([p.lens(), p.visible("c-eng"), p.note()]).toEqual(["eng", true, ""]);
+    expect([p.visible("c-eng"), p.note()]).toEqual([true, ""]);
   });
   it("a failure while the address is applied does not stop the page: the comments are still read, and later addresses still work", () => {
     // Safari refuses replaceState after 100 calls in 30 seconds (SecurityError); a private window can refuse it outright.
