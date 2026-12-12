@@ -30,7 +30,7 @@ describe("item 4: the reader's header count agrees with the comments on the page
   it("one that needs action and one FYI read 2 comments; a resolved one is not counted", async () => {
     const p = await page([raw(id(1)), raw(id(2), { fyi: true }), raw(id(3), { status: "resolved" })]);
     expect(words(p)).toBe("2 comments");
-    expect(p.$("cm-chip").getAttribute("title")).toBe("2 open comments on this page: 1 needs action, 1 FYI");
+    expect(p.$("cm-chip").getAttribute("title")).toBe("2 open comments on this page: 1 open, 1 FYI");
   });
 
   it("only a resolved comment: no chip", async () => {
@@ -38,10 +38,10 @@ describe("item 4: the reader's header count agrees with the comments on the page
     expect(p.$("cm-chip").hidden).toBe(true);
   });
 
-  it("the author's count keeps its meaning (what needs action), names the FYI beside it, and hides at 0", async () => {
+  it("the author's count says open in name and label (bfe71cf), names the FYI beside it, and hides at 0", async () => {
     const p = await page([raw(id(1)), raw(id(2), { fyi: true })], true);
     expect(words(p)).toBe("1 open");
-    expect(p.$("cm-chip").getAttribute("title")).toBe("1 needs action, 1 FYI");
+    expect(p.$("cm-chip").getAttribute("title")).toBe("1 open, 1 FYI");
     const none = await page([raw(id(2), { fyi: true })], true);
     expect(none.$("cm-chip").hidden).toBe(true);
   });

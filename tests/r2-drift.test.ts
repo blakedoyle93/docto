@@ -77,15 +77,19 @@ import { renderDoc } from "../src/render.js";
 describe("5. the header says approved once (P25, Claude pick)", () => {
   const doc = (a: string, b: string) => `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c1 section=s ${a}}\nOne.\n:::\n\n:::claim{id=c2 section=s ${b}}\nTwo.\n:::\n`;
   const head = (src: string) => { const h = renderDoc(parseDoc(src, "d.md").doc, undefined, { standalone: true }); return h.slice(0, h.indexOf('class="doc-section"')); };
-  it("every record approved by one person: 'Approved by Sam, ...' and no 'All records approved'", () => {
+  // R4-1 (12656dc): one status slot, one vocabulary. The one approver folds into the count ("All 2 approved by Sam, ..."),
+  // so the header still says approved once.
+  const said = (h: string) => (h.slice(h.indexOf("<body")).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "").replace(/<[^>]*>/g, " ").match(/approved/gi) ?? []).length;
+  it("every record approved by one person: 'All 2 approved by Sam, ...', said once", () => {
     const h = head(doc("status=approved approved_by=Sam approved_on=2026-12-09", "status=approved approved_by=Sam approved_on=2026-12-10"));
-    expect(h).toContain("Approved by Sam, 10 Dec 2026");
-    expect(h).not.toContain("All records approved");
+    expect(h).toContain("All 2 approved by Sam, 10 Dec 2026");
+    expect(said(h)).toBe(1);
   });
-  it("approved by two people (no Approved by line): the status line still says 'All records approved'", () => {
+  it("approved by two people: no approver named, the status slot still says 'All 2 approved', once", () => {
     const h = head(doc("status=approved approved_by=Sam approved_on=2026-12-09", "status=approved approved_by=Dana approved_on=2026-12-10"));
-    expect(h).not.toContain("Approved by");
-    expect(h).toContain("All records approved");
+    expect(h).not.toMatch(/approved by/i);
+    expect(h).toContain("All 2 approved");
+    expect(said(h)).toBe(1);
   });
 });
 
