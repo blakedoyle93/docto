@@ -43,17 +43,21 @@ async function open(html: string, w: number, o: { reduced?: boolean; hash?: stri
 }
 
 describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
+  // Re-pinned (R6-9, b550716): the tuck is 44px, not 55%; harness (R5-9): a wheel arms the scroll-up that brings it out.
   it("F1: under 700px the launcher rests tucked; it comes out on scroll up, focus, an open Menu and data-pill, and tucks again on scroll down", async () => {
     const { ctx, page } = await open(READER, 390);
     try {
       const st = () => page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.opacity; });
-      expect(await st(), "at rest on load").toBe("55%|0.7");
+      expect(await st(), "at rest on load").toBe("44px|0.7");
       await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(700);
-      expect(await st(), "after scrolling down and stopping").toBe("55%|0.7");
-      await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(700);
+      expect(await st(), "after scrolling down and stopping").toBe("44px|0.7");
+      // R5-9: the browser's own scrolling never brings it out; a scroll after the reader's first wheel, touch, key or press does.
+      await page.evaluate(() => scrollTo(0, 700)); await page.waitForTimeout(700);
+      expect(await st(), "an unarmed scroll up keeps it tucked").toBe("44px|0.7");
+      await page.evaluate(() => { dispatchEvent(new WheelEvent("wheel", { deltaY: 1 })); scrollTo(0, 500); }); await page.waitForTimeout(700);
       expect(await st(), "scroll up brings it out").toBe("none|1");
       await page.evaluate(() => scrollTo(0, 1200)); await page.waitForTimeout(400);
-      expect(await st(), "scroll down tucks it").toBe("55%|0.7");
+      expect(await st(), "scroll down tucks it").toBe("44px|0.7");
       await page.focus("#more-btn"); await page.waitForTimeout(300);
       expect(await st(), "focus brings it out").toBe("none|1");
       await page.evaluate(() => (document.activeElement as HTMLElement).blur()); await page.waitForTimeout(300);
@@ -66,7 +70,7 @@ describe.skipIf(!canRun)("r2-chrome in Chrome", () => {
     } finally { await ctx.close(); }
     const rm = await open(READER, 390, { reduced: true });
     try {
-      expect(await rm.page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.transitionDuration; }), "reduced motion: same place, no slide").toBe("55%|0s");
+      expect(await rm.page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.transitionDuration; }), "reduced motion: same place, no slide").toBe("44px|0s");
     } finally { await rm.ctx.close(); }
     const desk = await open(READER, 1440);
     try {
