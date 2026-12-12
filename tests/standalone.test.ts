@@ -38,12 +38,14 @@ describe("the page knows which doc it is", () => {
 });
 
 describe("Ask in the built file (P2 M10, E2 m14)", () => {
-  it("Comment is the one action, enabled, with a hint that it stays on the page until sent, shown before any click", async () => {
+  it("Comment is the one action on show (Simpler and More detail need a server, so they are hidden here), enabled, with a hint that it stays on the page until sent, shown before any click", async () => {
     const p = await built();
     await p.openAsk("c-window");
     expect(p.pop.hidden).toBe(false);
     expect(p.pop.querySelector(".slots")!.hidden).toBe(false);
-    expect(p.pop.querySelector(".slots")!.querySelectorAll("button").map((b) => b.getAttribute("data-slot"))).toEqual(["comment"]);
+    const slots = p.pop.querySelector(".slots")!.querySelectorAll("button");
+    expect(slots.filter((b) => !b.hidden).map((b) => b.getAttribute("data-slot"))).toEqual(["comment"]);
+    expect(slots.filter((b) => b.hidden).map((b) => [b.getAttribute("data-slot"), b.getAttribute("data-srv")])).toEqual([["simpler", "1"], ["more-detail", "1"]]);
     expect(p.slot("comment").disabled).toBe(false);
     const hint = p.$("ask-hint");
     expect(hint.hidden).toBe(false);
@@ -78,7 +80,8 @@ describe("comments in the built file", () => {
     expect(p.sent.filter((s) => s.method !== "GET")).toEqual([]);
     const card = p.rec("c-window").querySelector(".query")!;
     expect(card.getAttribute("data-state")).toBe("local");
-    expect(card.querySelector(".status")!.textContent).toBe("Not sent");
+    // A card is one line at rest (U4): its state is in its name, and in the note under its words.
+    expect(card.getAttribute("aria-label")).toContain(", not sent, by Priya");
     expect(card.querySelector(".qtext")!.textContent).toBe("Why ten minutes and not fifteen?");
     expect(card.querySelector(".q-by")!.textContent).toBe("Priya");
     expect(card.querySelector(".qnote")!.textContent).toBe("Only on this page so far. Send it to the author from the list.");
@@ -98,7 +101,8 @@ describe("comments in the built file", () => {
     await bar.fire("keydown", { key: "c" } as never);
     await p.type(p.$("ask-text"), "Is this the on-sale week?");
     await p.press(p.$("ask-more"), "submit");
-    expect(p.rec("ch").querySelector(".query .q-el")!.textContent).toBe("Bar · 27 Oct: 31 orders");
+    // The card names its part in its one line (the chip under it left with U4).
+    expect(p.rec("ch").querySelector(".query .q-tg")!.getAttribute("aria-label")).toBe("Mara, on Bar · 27 Oct: 31 orders: Is this the on-sale week?");
   });
   it("the list offers the comments as a copyable block and as a JSON file, with the doc id and how the author takes them in", async () => {
     const p = await built();
@@ -246,7 +250,9 @@ describe("docto reviews import", () => {
     const got = saved(dir);
     expect(got).toHaveLength(2);
     for (const g of got) {
-      expect(g).toMatchObject({ doc: "one.md", reader: "Priya", kind: "comment", status: "pending", lens: "po" });
+      expect(g).toMatchObject({ doc: "one.md", reader: "Priya", kind: "comment", status: "pending" });
+      // One view: a review carries no lens.
+      expect("lens" in g).toBe(false);
       expect(g.id).toMatch(/^ask-\d{8}T\d{6}-[a-z0-9]{4,12}$/);
       expect(typeof g.imported).toBe("string");
     }
