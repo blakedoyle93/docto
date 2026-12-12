@@ -75,7 +75,9 @@ describe("POST /author/edit", () => {
   it("is 404 without --author, and the page carries no token", async () => {
     const r = await call(offPort, "POST", "/author/edit", { op: "set", args: {} }, { "x-docto-author": "x" });
     expect(r.status).toBe(404);
-    expect((await call(offPort, "GET", "/")).text).not.toMatch(/docto-author/);
+    // Re-pinned: the reader page runs the Record script, which names the header "x-docto-author" (sent only when a token is there). The token itself is the meta.
+    expect((await call(offPort, "GET", "/")).text).not.toMatch(/<meta name="docto-author"/);
+    expect((await call(onPort, "GET", "/")).text).toMatch(/<meta name="docto-author" content="[0-9a-f]{32}">/);
   });
 
   it("rejects a missing or wrong token and does not write", async () => {
