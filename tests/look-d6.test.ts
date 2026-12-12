@@ -105,7 +105,7 @@ describe("D6 colour stays inside the palette", () => {
 const PINK = /var\(--(wash|accent)\b/, AMBER = /var\(--(w-amber|hatch|warn|warn-tint|amber|amber-soft|k-conflict)\b/;
 // .stg-decided: the library's decided dot (R4-10).
 const PINK_FOR = /\.dstate-(made|proposed)|\.ds-decided|\.stg-decided|\.opt-on|\[data-type="decision"\]/;
-const AMBER_FOR = /\.dstate-pending|\.sec-pend|\.noted|\.lown|\.gd-(step|q|gap)|\.fchip-attn|\.pend\b|\.conf\b|\.card-a|\.contra|\.cx-|\.conf-disputed|\.ev-src-flag|\.ev-pend|\[data-status="pending"\]|^mark$|\[data-type="conflict"\]|\[data-tone="warn"\]|\.status\b|\.sec-conf|\.cf-vs|\.review-btn|\.au-rule|\.doc-ver-due|\[data-warn\]|\.fig-old|\.xq-(flag|rev|drift)|\.tk-old/;
+const AMBER_FOR = /\.dstate-pending|\.sec-pend|\.noted|\.lown|\.gd-(step|q|gap)|\.fchip-attn|\.pend\b|\.conf\b|\.card-a|\.contra|\.cx-|\.conf-disputed|\.ev-src-flag|\.ev-pend|\[data-status="pending"\]|^mark$|\[data-type="conflict"\]|\[data-tone="warn"\]|\.status\b|\.sec-conf|\.cf-vs|\.review-btn|\.au-rule::before|\.doc-ver-due|\[data-warn\]|\.fig-old|\.xq-(flag|rev|drift)|\.tk-old/;
 // Added since: the author's draft rule (.au-rule), a check that is due (.doc-ver-due), a flagged relation ([data-warn]),
 // a figure or ticket whose source has moved on (.fig-old, .tk-old) and a quote flagged or drifted (.xq-*). Each is a draft or a flag.
 const rules = () => files.flatMap(([f, text]) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ f, sel: m[1]!.trim().split("\n").pop()!.trim(), body: m[2]! })));
