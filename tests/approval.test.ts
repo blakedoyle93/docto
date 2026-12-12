@@ -126,8 +126,14 @@ describe("a decision supersedes only once it is made and approved", () => {
     const ok = must(setAttr(src, "t.md", { id: "d-twice", key: "status", value: "approved" })).source;
     expect(states(ok)).toEqual({ "d-renew": "superseded", "d-twice": "made" });
     expect(written(ok)).toEqual({ "d-renew": "superseded", "d-twice": "made" });
-    const row = parseHtml(renderDoc(parseDoc(ok, "t.md").doc)).querySelectorAll("#trail .tr").find((e) => e.getAttribute("data-decision") === "d-twice")!;
-    expect(row.querySelector(".tr-was")!.textContent).toBe("Replaces d-renew.");
+    const okPage = parseHtml(renderDoc(parseDoc(ok, "t.md").doc));
+    const trailRow = (id: string) => okPage.querySelectorAll("#trail .tr").find((e) => e.getAttribute("data-decision") === id)!;
+    const row = trailRow("d-twice");
+    // Re-pinned (R5-7): the replacing row no longer says "Replaces" on the trail; its record does, and the struck row says so once.
+    expect(row.querySelector(".tr-was")).toBeNull();
+    expect(okPage.querySelector("#rec-d-twice .dec-rel")!.textContent).toMatch(/^Replaces /);
+    expect(trailRow("d-renew").querySelector(".tr-sup s")!.textContent).toBe("d-renew.");
+    expect(trailRow("d-renew").querySelector(".tr-sup")!.textContent).toContain("Superseded");
     expect(row.querySelector(".dstate-pending")).toBeNull();
     // The older decision's own approval is not touched by being struck.
     expect(status(ok, "d-renew")).toBe("approved");
