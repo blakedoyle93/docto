@@ -7,6 +7,7 @@ Branch `st-unit`, cut from main 7697c04. Not pushed. 70 lane files (tests/wave2-
 - `npx tsc -p .`: clean.
 - `npm run -s build`: clean.
 - `npx vitest run <lane files>`: 1,434 of 1,438 pass. The 4 that failed are wall-clock budgets, failing only under load (load average 112 from other sessions at the time): md-table "table time" x2 (2 s budget, measured 2.3 to 2.9 s) and limits-review "emphasis nested 3,000 deep" x2 (10 s parse budget). Both files pass alone, 118 of 118. Not changed: loosening a time budget would weaken the test.
+- Re-run 2026-12-13 at load average 21: 1,438 of 1,438 pass, the 4 timed tests included.
 - `tests/_tmp.test.ts` does not exist.
 
 ## Per file (deleted / re-pinned / harness / src)
