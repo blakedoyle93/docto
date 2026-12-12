@@ -163,3 +163,20 @@ describe("4. a long box label wraps, then the box grows to 280, then it is cut",
     for (const n of boxes) expect(n.w).toBeLessThanOrEqual(280);
   });
 });
+
+describe("r7-draw follow-ups", () => {
+  it("an up-and-down there-and-back pair's label sits beside its own line, crossing neither line", () => {
+    const { wide, phone } = drawings("doctopus-research.md", "f-ask");
+    for (const fl of [wide, phone].filter((x): x is El => !!x)) {
+      const edges = fl.querySelectorAll(".fl-edge").map((g) => ({ pts: points((g.querySelector("path") as El).getAttribute("d")!), label: g.querySelector("text.fl-elabel") }));
+      const lab = labelBoxes(fl).find((b) => b.s === "no, once")!;
+      expect(lab).toBeTruthy();
+      const crossed = edges.filter((e) => e.pts.slice(1).some((q, k) => through(e.pts[k]!, q, lab)));
+      expect(crossed.length).toBe(0);
+    }
+  });
+  it("a summary the jump focused draws no focus ring of its own once the arrival box has gone", async () => {
+    const { NAV_CSS } = await import("../src/nav-client.js");
+    expect(NAV_CSS).toContain(".rec>summary:is(.jf,.jd){outline:none}");
+  });
+});

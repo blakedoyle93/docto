@@ -79,7 +79,9 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
   const ends: { p: Pt; q: Pt }[] = [];
   /** Each arrow's drawn points: two for a straight arrow, four for one routed down a side lane. */
   const pts: Pt[][] = [];
-  const edges: PlacedEdge[] = flow.edges.map((e) => {
+  /** A there-and-back pair's arrows: which way along its normal each one moved off the shared line (its outer side). */
+  const pairSide = new Map<number, Pt>();
+  const edges: PlacedEdge[] = flow.edges.map((e, i) => {
     const pk = `${e.from}>${e.to}`;
     const n = total.get(pk) ?? 1;
     const k = seen.get(pk) ?? 0;
@@ -100,6 +102,7 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
       const nx = (dy / len) * shift, ny = (-dx / len) * shift;
       p.x += nx; q.x += nx; p.y += ny; q.y += ny;
       below = ny > 0.01 || (Math.abs(ny) <= 0.01 && nx < 0);
+      if (back) pairSide.set(i, { x: nx, y: ny });
     }
     // Labels of arrows that share a pair alternate above and below their lines.
     if (n > 1 && !back) below = k % 2 === 1;
@@ -243,6 +246,28 @@ export function layoutFlow(flow: Flow, tight = false, crop = false): FlowLayout 
     }
     pick ??= spot(-inward, 0.5);
     e.lx = r1(pick.x); e.ly = r1(pick.y); boxes.set(i, pick.b);
+  }
+  // A there-and-back pair that runs up and down: its two lines stand 12 apart, so a label centred on either one sat
+  // across both. It goes beside its own line instead, LANE_LABEL_GAP off it, on the outer side (away from the partner
+  // line), at the nearest place clear of every box, label and line; with no such place it stays on its line. A pair
+  // that runs across keeps its label above or below (the outer side already).
+  for (const [i, side] of pairSide) {
+    const e = edges[i]!;
+    if (!e.label || laneAt.has(i)) continue;
+    const ps = pts[i]!, a = ps[0]!, z = ps[ps.length - 1]!;
+    if (Math.abs(z.x - a.x) >= Math.abs(z.y - a.y) || Math.abs(side.x) < 0.01) continue;
+    const dir = side.x > 0 ? 1 : -1, off = LANE_LABEL_GAP + (e.label.length * LABEL_CH) / 2 + 4, others = othersOf(i);
+    const inWidth = (b: Box) => crop || (b.l >= 0 && b.r <= width);
+    let pick: { x: number; y: number; b: Box } | undefined;
+    for (let d = 0; d <= 0.351 && !pick; d += 0.05) {
+      for (const t of d ? [0.5 - d, 0.5 + d] : [0.5]) {
+        const x = a.x + (z.x - a.x) * t + dir * off, y = a.y + (z.y - a.y) * t + 10.5;
+        const b = labelBox(e.label, x, y, false);
+        if (inWidth(b) && !onBox(b) && !others.some((o) => meets(b, o)) && !onLine(b, -1)) { pick = { x, y, b }; break; }
+      }
+    }
+    if (!pick) continue;
+    e.lx = r1(pick.x); e.ly = r1(pick.y); delete e.below; boxes.set(i, pick.b);
   }
   // Two labels never share a place (r7-draw 1): arrows that leave one box close together put their midpoints, and so their
   // labels, side by side. Of the labels that meet another, the one with the shortest way to a free place slides there
