@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
 import { JUMP_JS } from "../src/render.js";
-import { renderDoc, renderLens, markdownToHtml, DEPTH_JS } from "../src/render.js";
+import { renderDoc, renderLens, markdownToHtml } from "../src/render.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -121,12 +121,13 @@ describe("markdown and page", () => {
     expect(markdownToHtml("**b**")).toBe("<p><strong>b</strong></p>");
   });
 
-  it("is one self-contained file that loads no script (diagrams are drawn at build time) and has a hash lens", () => {
+  it("is one self-contained file that loads no script (diagrams are drawn at build time) and reads no lens hash", () => {
     const page = renderDoc(doc);
     expect(page).not.toMatch(/jsdelivr|mermaid@|\bimport\s*\(|<script[^>]+src=/);
-    expect(page).toContain("lens=");
-    // Light by default: dark is the reader's choice (data-theme), not the system setting.
-    expect(page).not.toMatch(/@media \(prefers-color-scheme:dark\)\{:root/);
+    // One view: no #lens= in the page.
+    expect(page).not.toContain("lens=");
+    // r1-page 6 (16b0c6a, P20): the theme follows the system until the reader picks; data-theme is the pick.
+    expect(page).toContain("@media (prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;");
     expect(page).toContain('[data-theme="dark"]');
     expect(page).not.toMatch(/<link[^>]+stylesheet/);
   });
@@ -161,7 +162,7 @@ describe("depth is an author attribute, not a switch", () => {
     const html = renderLens(parseDoc(src, "a.md").doc, "po");
     expect(html).not.toContain('class="depth"');
     expect(html).toContain('data-depth="appendix"');
-    expect(html).toMatch(/<details class="fold"><summary><span class="fold-l">Details · 1 note<\/span><\/summary><div class="fold-body"><details class="rec[^>]*data-record-id="b"/);
+    expect(html).toMatch(/<details class="fold"><summary><span class="fold-l">Details · B<\/span><\/summary><div class="fold-body"><details class="rec[^>]*data-record-id="b"/);
   });
 });
 
@@ -180,7 +181,7 @@ describe("chart render", () => {
     expect(mk("line")).toContain("<polyline");
   });
 
-  it("renders a flow record as static SVG with a list view and link buttons, no CDN", () => {
+  it("renders a flow record as static SVG with a step list and link buttons, no CDN", () => {
     const src = `---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n:::claim{id=c1 section=a}\nHi.\n:::\n\n:::flow{id=f1 section=a caption="Read path"}\n\`\`\`flow\nflowchart LR\n  subgraph g [Svc]\n    A[Client] -->|GET| B[Cache]\n  end\n  B --> C[Store]\n  link C c1\n\`\`\`\n:::\n`;
     const { doc, errors } = parseDoc(src, "f.md");
     expect(errors).toEqual([]);
@@ -192,7 +193,9 @@ describe("chart render", () => {
     expect((html.match(/class="fl-node/g) ?? []).length).toBe(6);
     expect(html).toContain('data-jump="c1"');
     expect(html).toContain('class="fl-gtoggle"');
-    expect(html).toContain("List view");
+    // The step list is the list view, a "Steps · N" fold (r2-drawn 3).
+    expect(html).toContain('<details class="pb-fold"><summary>Steps · 3</summary>');
+    expect(html).not.toContain("List view");
     expect(html).not.toMatch(/mermaid/i);
   });
 
@@ -233,13 +236,14 @@ describe("record graph panel", () => {
   const few = hdr + rec("claim", "c1") + rec("evidence", "e1", "for=c1") + rec("evidence", "e2", "for=c1");
   const many = few + rec("evidence", "e3", "for=c1 audience=eng", "Eng only.") + rec("risk", "r1", "", "Linked: [c](#c1).") + rec("risk", "r2", "audience=eng", "Also [c](#c1).") + rec("risk", "r3", "audience=eng", "And [c](#c1).") + rec("risk", "r4", "audience=eng", "And [c](#c1).");
 
-  it("stays out of the page under 4 edges, and the connections list still shows", () => {
+  it("stays out of the page under 4 edges; the claim's evidence is under its sources chip (S9: no Connections list)", () => {
     const html = renderLens(parseDoc(few, "a.md").doc, "po");
     expect(html).not.toContain("graph-panel");
-    expect(html).toContain("Connections (2)");
+    expect(html).toContain('class="ev-chip" aria-expanded="false" aria-controls="ev-c1"');
+    expect(html).not.toContain("Connections");
   });
 
-  it("draws the shared flow svg with typed nodes and a list per record, no scripts needed", () => {
+  it("draws the shared flow svg with typed nodes and a related row per record, no scripts needed", () => {
     const { doc, errors } = parseDoc(many, "a.md");
     expect(errors).toEqual([]);
     const html = renderLens(doc, "po");
@@ -247,12 +251,12 @@ describe("record graph panel", () => {
     expect(html).toContain("5 records, 4 links");
     expect(html).toContain("fl-node fl-link gk-claim");
     expect(html).toContain('data-jump="c1"');
-    expect(html).toContain("Supported by");
+    // S9 quiet rail (535444f): one .rel row a record, the rest behind "and N more".
+    expect(html).toContain('<div class="rel"><a href="#rec-r1" data-jump="r1" title="Mentioned by">Linked: c.</a><details class="rel-more"><summary aria-label="3 more related records">and 3 more</summary>');
     expect(html).toContain('id="rec-c1"');
-    expect(html).toContain('href="#rec-e1"');
     // One graph, drawn once, with every record the page draws.
     expect(html.split('<details class="graph-panel"').length - 1).toBe(1);
-    expect(html).toContain("Connections (");
+    expect(html).not.toContain("Connections (");
   });
 
   it("is wired into the page script for depth filtering and print", () => {
@@ -278,11 +282,13 @@ describe("status badge", () => {
   const { doc: pdoc } = parseDoc(`:::claim{id=p1 section=s status=pending}\nPending claim.\n:::\n\n:::claim{id=p2 section=s status=approved}\nDone claim.\n:::\n\n:::claim{id=p3 section=s status=draft}\nDraft claim.\n:::\n`, "p.md");
   const plain = renderDoc(pdoc);
   const author = renderDoc(pdoc, { token: "tok", base: "b" });
-  it("puts a badge inside the record summary for pending and draft, none for approved", () => {
+  it("puts a badge inside the record summary for draft, the author's pending mark, none for approved", () => {
+    // U2b (8916d38): review state is the author's; a reader's page carries no pending word.
     const html = renderLens(pdoc, "po");
-    expect(html).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary>[\s\S]*?<span class="status status-pending vh">Needs your review<\/span>[\s\S]*?<\/summary>/);
+    expect(html).not.toContain("status-pending");
     expect(html).toContain('<span class="status status-draft">Draft</span>');
     expect(html).not.toContain("status-approved");
+    expect(author).toMatch(/<details[^>]*data-record-id="p1"[\s\S]*?<summary title="Not approved yet">[\s\S]*?<span class="status status-pending vh">Not approved yet<\/span>[\s\S]*?<\/summary>/);
   });
   it("shows pending to the reader and to the author alike", () => {
     expect(plain).toContain('<html lang="en">');
@@ -326,7 +332,6 @@ describe("drawings first", () => {
     expect(html.indexOf('data-record-id="t1"')).toBeLessThan(html.indexOf('data-record-id="ch"'));
     expect(html).toMatch(/data-record-id="ch"[^>]*data-depth="detail"[^>]*data-hash="[0-9a-f]+" open>/);
   });
-  it.todo("S3b: a section whose records the detail level hid is hidden (the depth switch goes with its script)");
 });
 
 describe("collapsed title clamp", () => {
@@ -334,7 +339,8 @@ describe("collapsed title clamp", () => {
     const page = renderDoc(doc);
     const d = cssDecls(page, ".rec:not([open])>summary .rtitle");
     expect(d).toContain("-webkit-line-clamp:2");
-    expect(page).not.toContain("-webkit-line-clamp:3");
+    // A chart's x labels wrap to three lines under 700px (R4-6); no record title does.
+    expect(page).not.toMatch(/rtitle[^{}]*\{[^}]*-webkit-line-clamp:3/);
   });
 });
 
@@ -355,47 +361,6 @@ describe("narrow header", () => {
     expect(cssDecls(page, ".brand .wm", "@media (max-width:699px){\n")).toContain("display:none");
     expect(page).not.toContain(".title-m");
     expect(narrow.length).toBeGreaterThan(0);
-  });
-});
-
-describe("depth levels store", () => {
-  const api = new Function(`${DEPTH_JS}; return {parseLevels, depthDefault, depthLevel, recHidden};`)() as {
-    parseLevels: (raw: string | null) => Record<string, unknown>;
-    depthDefault: (l: Record<string, unknown>, stored: unknown, ids: string[]) => string | null;
-    depthLevel: (l: Record<string, unknown>, d: unknown, id: string) => string;
-    recHidden: (sw: boolean, depth: string, level: string) => boolean;
-  };
-  it("treats a stored number, string or junk as an empty store", () => {
-    expect(api.parseLevels("5")).toEqual({});
-    expect(api.parseLevels('"x"')).toEqual({});
-    expect(api.parseLevels("[1]")).toEqual({});
-    expect(api.parseLevels("{bad")).toEqual({});
-    expect(api.parseLevels(null)).toEqual({});
-  });
-  it("ignores inherited and invalid values: toString is not a level", () => {
-    const l = api.parseLevels('{"x":"toString","y":"constructor","z":"summary"}');
-    expect(api.depthLevel(l, null, "x")).toBe("detail");
-    expect(api.depthLevel(l, null, "y")).toBe("detail");
-    expect(api.depthLevel(l, null, "z")).toBe("summary");
-    expect(api.depthLevel({}, "toString", "toString")).toBe("detail");
-    expect(api.depthLevel({}, "detail", "toString")).toBe("detail");
-  });
-  it("reads the doc default from its own key, and the old star shape only when no section is called *", () => {
-    const old = api.parseLevels('{"*":"summary"}');
-    expect(api.depthDefault(old, null, ["a", "b"])).toBe("summary");
-    expect(api.depthDefault(old, null, ["*", "a"])).toBeNull();
-    expect(api.depthLevel(old, null, "*")).toBe("summary");
-    expect(api.depthDefault({}, "detail", ["*"])).toBe("detail");
-    expect(api.depthDefault({}, "bogus", ["a"])).toBeNull();
-    const starSec = api.parseLevels('{"*":"detail"}');
-    expect(api.depthLevel(starSec, "summary", "*")).toBe("detail");
-    expect(api.depthLevel(starSec, "summary", "other")).toBe("summary");
-  });
-  it("never hides records in a section without a depth switch", () => {
-    expect(api.recHidden(false, "appendix", "summary")).toBe(false);
-    expect(api.recHidden(true, "appendix", "summary")).toBe(true);
-    expect(api.recHidden(true, "detail", "detail")).toBe(false);
-    expect(api.recHidden(true, "summary", "summary")).toBe(false);
   });
 });
 
