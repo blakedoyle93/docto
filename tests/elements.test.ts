@@ -700,9 +700,11 @@ describe("100 element comments on a 500-record doc", () => {
     const log: string[] = [];
     let scans = 0;
     const proto = El.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
-    const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, qsa: proto.querySelectorAll! };
+    const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, appendChild: proto.appendChild!, qsa: proto.querySelectorAll! };
     proto.getClientRects = function (this: El, ...a: unknown[]) { log.push("read"); return real.rects.apply(this, a); };
     proto.insertBefore = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.insert.apply(this, a); };
+    // A card goes into its record's margin column with appendChild (U4); either way in is a write.
+    proto.appendChild = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.appendChild.apply(this, a); };
     // Every lookup the pass makes, of any kind: tree searches (querySelectorAll, and querySelector through it), id
     // lookups, walks up the tree, and passes over the list of asks itself. That is the work that grows with the page.
     const count = { searches: 0, byId: 0, closest: 0, listScans: 0, listVisited: 0 };
@@ -723,7 +725,7 @@ describe("100 element comments on a 500-record doc", () => {
     try {
       p.applyAsks();
     } finally {
-      Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa, closest: realClosest });
+      Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, appendChild: real.appendChild, querySelectorAll: real.qsa, closest: realClosest });
       docProto.getElementById = realById;
       for (const m of [...WALKS, Symbol.iterator]) delete (list as unknown as Record<string | symbol, unknown>)[m];
     }
