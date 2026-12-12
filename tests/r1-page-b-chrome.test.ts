@@ -64,35 +64,41 @@ const seed = (dir: string) => {
   writeFileSync(join(dir, "reviews", `${FYI}.json`), JSON.stringify({ id: FYI, doc: "plan.md", created: "2026-12-06T10:00:00.000Z", reader: "Mara", lens: "po", kind: "comment", text: "Worth knowing: the provider retries.", status: "pending", fyi: true, anchor: { recordId: "s-lede", quote: "12 seconds", prefix: "gives up at ", suffix: " and frees", scope: "term", recordHash: "" } }));
 };
 
-describe.skipIf(!canRun)("item 4: the reader's header count in Chrome", () => {
+// Re-pinned (r2-chrome 7, 56a3229; review-IK F7, P25): the reader page drops the bar's boxed count. Its count is the Menu's
+// Comments row (#asks-btn, which opens the same list); with none open that row is hidden as a zero (F9). The chip stays in
+// the markup, hidden on a reader's page, and keeps its title for the author's bar.
+describe.skipIf(!canRun)("item 4: the reader's comment count in Chrome", () => {
   for (const w of WIDTHS) for (const theme of THEMES) {
-    it(`${w}px ${theme}: one FYI comment in the text reads "1 comment"; with none there is no count`, async () => {
+    it(`${w}px ${theme}: one FYI comment in the text reads "1 comment" in the Menu; with none the row is hidden`, async () => {
       const p = await serve(false, seed);
       const { ctx, page, problems } = await browser(w);
       try {
         await page.goto(`http://127.0.0.1:${p}/`);
         if (theme === "dark") await dark(page);
         expect(await page.evaluate(() => document.documentElement.dataset.theme ?? "light")).toBe(theme);
-        const chip = page.locator("#cm-chip");
-        await expect.poll(() => chip.isVisible()).toBe(true);
-        expect((await chip.innerText()).replace(/\s+/g, " ").trim()).toBe("1 comment");
-        expect(await chip.getAttribute("title")).toBe("1 open comment on this page: 1 FYI");
         expect(await page.locator(`#q-${FYI}`).count(), "the comment is placed on the page").toBe(1);
-        const b = await chip.boundingBox();
+        expect(await page.locator("#cm-chip").isVisible(), "no boxed count in a reader's bar").toBe(false);
+        await page.locator("#more-btn").click();
+        const row = page.locator("#asks-btn");
+        await expect.poll(() => row.isVisible()).toBe(true);
+        expect((await row.innerText()).replace(/\s+/g, " ").trim()).toBe("1 comment");
+        expect(await page.locator("#cm-chip").getAttribute("title")).toBe("1 open comment on this page: 1 FYI");
+        const b = await row.boundingBox();
         expect(b.height).toBeGreaterThanOrEqual(44);
         expect(await noSideScroll(page)).toBe(true);
-        if (w >= 700) await page.mouse.move(4, 600);
         await page.screenshot({ path: join(SHOTS, `4-count-${w}-${theme}.png`) });
         expect(problems, problems.join("\n")).toEqual([]);
       } finally { await ctx.close(); }
-      // No comments at all: no chip.
+      // No comments at all: the Comments row is hidden.
       for (const s of live.splice(0)) { s.close(); s.closeAllConnections(); }
       const p2 = await serve(false);
       const second = await browser(w);
       try {
         await second.page.goto(`http://127.0.0.1:${p2}/`);
         await second.page.waitForTimeout(300);
-        expect(await second.page.locator("#cm-chip").isVisible()).toBe(false);
+        await second.page.locator("#more-btn").click();
+        await second.page.waitForTimeout(150);
+        expect(await second.page.locator("#asks-btn").isVisible()).toBe(false);
         if (theme === "light") await second.page.screenshot({ path: join(SHOTS, `4-none-${w}-light.png`) });
       } finally { await second.ctx.close(); }
     }, 60_000);
@@ -122,8 +128,12 @@ describe.skipIf(!canRun)("item 7: a reader's comment keeps its text in Chrome", 
         // No stored name: the name step shows after the send.
         await expect.poll(() => page.locator("#ask-name").isVisible()).toBe(true);
         expect(await page.locator("#ask-text").isVisible()).toBe(false);
-        // The reader leaves through the comments list instead of giving a name.
-        await page.locator("#cm-chip").click();
+        // The reader leaves through the comments list instead of giving a name. Re-pinned (r2-chrome 7): on a reader's page
+        // the list opens from the Menu's Comments row. Under 700px the composer's sheet covers the launcher, so the reader
+        // shuts the sheet first (listed under "Calls to check"); the draft must survive that too.
+        if (w < 700) { await page.keyboard.press("Escape"); await expect.poll(() => page.locator("#ask-pop").isVisible()).toBe(false); }
+        await page.locator("#more-btn").click();
+        await page.locator("#asks-btn").click();
         await expect.poll(() => page.locator("#asks-panel").isVisible()).toBe(true);
         console.log(`item 7 retest ${w} ${theme}: composer visible behind the list = ${await page.locator("#ask-pop").isVisible()}`);
         await page.locator("#asks-panel .ap-close").click();
