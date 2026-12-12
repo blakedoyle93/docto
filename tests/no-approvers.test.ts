@@ -28,7 +28,8 @@ describe("approver names in shared copies", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.split("\n")).toContain(`${NOTE} Leave the names out with --no-approvers`);
     expect(readFileSync(join(dir, "s1", "README.txt"), "utf8")).toContain(NOTE);
-    expect(readFileSync(join(dir, "s1", "index.html"), "utf8")).toContain("Approved by Morgan Quill on 2026-12-07");
+    // Said once, in the doc's status slot under the title (R4-1), not as a stamp on every record.
+    expect(readFileSync(join(dir, "s1", "index.html"), "utf8")).toContain('<span class="sl-p">All 2 approved by Morgan Quill, 7 Dec 2026</span>');
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -38,7 +39,7 @@ describe("approver names in shared copies", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(all(join(dir, "s2"))).not.toContain("Morgan Quill");
     const page = readFileSync(join(dir, "s2", "index.html"), "utf8");
-    expect(page).toContain("Approved on 2026-12-07");
+    expect(page).toContain('<span class="sl-p">All 2 approved, 7 Dec 2026</span>');
     expect(readFileSync(join(dir, "s2", "README.txt"), "utf8")).toContain("Approval stamps in the shared page give the day only: the names were left out (--no-approvers).");
     expect(r.stdout).not.toContain("are included in the shared page");
     expect(readFileSync(join(dir, "d.md"), "utf8")).toBe(source);
@@ -50,13 +51,13 @@ describe("approver names in shared copies", () => {
     const withNames = run("library", ".", "-o", "l1");
     expect(withNames.status, withNames.stderr).toBe(0);
     expect(withNames.stdout.split("\n")).toContain(`${NOTE.replace("the shared page", "the library's pages")} Leave the names out with --no-approvers`);
-    expect(all(join(dir, "l1"))).toContain("Approved by Morgan Quill on 2026-12-07");
+    expect(all(join(dir, "l1"))).toContain("All 2 approved by Morgan Quill, 7 Dec 2026");
     rmSync(join(dir, "l1"), { recursive: true, force: true });
     const without = run("library", ".", "-o", "l2", "--no-approvers");
     expect(without.status, without.stderr).toBe(0);
     const text = all(join(dir, "l2"));
     expect(text).not.toContain("Morgan Quill");
-    expect(text).toContain("Approved on 2026-12-07");
+    expect(text).toContain("All 2 approved, 7 Dec 2026");
     expect(readFileSync(join(dir, "d.md"), "utf8")).toBe(source);
     rmSync(dir, { recursive: true, force: true });
   });
