@@ -23,7 +23,6 @@ if (!canRun) console.log("table layout tests skipped: no Playwright");
 const servers: { close: () => void }[] = [];
 afterAll(async () => { for (const s of servers) s.close(); await closeChrome(); });
 
-const LEAD_ROW = (i: number) => `| L${i}a long first cell text | L${i}b long second cell text | L${i}c long third cell text | L${i}d long fourth cell text |`;
 const WIDE_HEAD = Array.from({ length: 12 }, (_, i) => `Column ${i + 1} heading`);
 const wideRow = (r: number) => `| ${WIDE_HEAD.map((_, i) => `r${r}c${i + 1} some longer cell text`).join(" | ")} |`;
 const SRC = `---
@@ -59,21 +58,6 @@ Same header again.
 | Week | Bookings | Refunds | Note |
 |:--|--:|--:|:-:|
 | 4 | 1 | 1 | x |
-:::
-`;
-const SRC_LEAD = `---
-title: Lead
-sections:
-  - id: s
-    title: Numbers
----
-
-:::claim{id=s-lead section=s depth=summary status=approved approved_by=Blake approved_on=2026-12-07}
-${"A long lead sentence that fills the clamp with many words in a row. ".repeat(12)}
-
-| Lead one | Lead two | Lead three | Lead four |
-|---|---|---|---|
-${[1, 2, 3].map(LEAD_ROW).join("\n")}
 :::
 `;
 
@@ -120,7 +104,8 @@ async function open(w: number, scheme: "light" | "dark", opts: { print?: boolean
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
-  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/${opts.hash ?? "#lens=po&depth=all"}`);
+  // Re-pinned (stale-tests pass): no #lens=po&depth=all hash, the page has one view.
+  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/${opts.hash ?? ""}`);
   await page.waitForTimeout(300);
   if (opts.print) { await page.emulateMedia({ media: "print" }); await page.waitForTimeout(200); }
   return { ctx, page, errs };
@@ -217,27 +202,8 @@ describe.skipIf(!canRun)("pipe tables in Chrome", () => {
     } finally { await ctx.close(); }
   });
 
-  it("a table inside a cut-off Summary lead never takes focus while it is hidden, and and the page does not scroll its lead", async () => {
-    const { ctx, page } = await open(390, "light", { src: SRC_LEAD, hash: "#lens=po&depth=summary" });
-    try {
-      const st = await page.evaluate(() => {
-        const r = document.querySelector(".md-table")!;
-        const c = r.closest(".rbody>.body")!;
-        return { clipped: c.scrollHeight > c.clientHeight + 1, over: r.scrollWidth > r.clientWidth + 1, tab: r.getAttribute("tabindex"), lead: !!r.closest("[data-lead]") };
-      });
-      expect(st.lead).toBe(true);
-      expect(st.clipped).toBe(true);
-      expect(st.over).toBe(true);
-      expect(st.tab).toBe("-1");
-      // Its sort buttons are out of the tab order too: a hidden control never takes focus.
-      expect(await page.evaluate(() => [...document.querySelectorAll(".md-table .ts-b")].map((b) => b.getAttribute("tabindex")))).toEqual(["-1", "-1", "-1", "-1"]);
-      for (let i = 0; i < 25; i++) {
-        await page.keyboard.press("Tab");
-        expect(await page.evaluate(() => document.activeElement?.classList.contains("md-table"))).toBe(false);
-      }
-      expect(await page.evaluate(() => document.querySelector(".md-table")!.closest(".rbody>.body")!.scrollTop)).toBe(0);
-    } finally { await ctx.close(); }
-  });
+  // Deleted (stale-tests pass): "a table inside a cut-off Summary lead never takes focus while it is hidden". The Summary level
+  // and its cut-off lead (LEAD_LINES) went in S7 (f72620a): a record is never cut off at a level now.
 
   it("print keeps the row borders and shows every column (nothing hides behind a scroll)", async () => {
     const { ctx, page } = await open(1440, "light", { print: true });

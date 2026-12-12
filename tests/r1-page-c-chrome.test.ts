@@ -90,7 +90,8 @@ describe("item 5: the Menu is three groups", () => {
   it("a reader's Menu has the same three groups with its own rows", () => {
     const g = groups(html(CALM_SRC, false));
     expect(g.map((x) => x.name)).toEqual(["feedback", "doc", "view"]);
-    expect(g[0]!.ids).toEqual([]);
+    // Re-pinned (Reader Record, P0-P5 2026-12-11): a reader's feedback group holds Record feedback.
+    expect(g[0]!.ids).toEqual(["mi-record"]);
     expect(g[1]!.ids).toEqual(["share-btn", "jump-b"]);
     expect(g[2]!.ids).toEqual(["theme"]);
   });
@@ -129,7 +130,9 @@ describe.skipIf(!canRun)("item 5: the grouped Menu in Chrome", () => {
         expect(await page.locator("#mi-undo").isVisible(), "nothing was changed on this visit").toBe(false);
         expect(await page.locator("#mi-guide").isVisible()).toBe(false);
         expect(await page.locator("#mi-new").isVisible()).toBe(true);
-        for (const id of ["mi-note", "share-btn", "jump-b", "mi-new", "theme"]) expect((await page.locator(`#${id}`).boundingBox()).height, id).toBeGreaterThanOrEqual(44);
+        // Re-pinned (U6): where the outline rail shows (1100 and up) Jump to is not in the Menu.
+        expect(await page.locator("#jump-b").isVisible(), "Jump to only without the outline rail").toBe(w < 1100);
+        for (const id of ["mi-note", "share-btn", ...(w < 1100 ? ["jump-b"] : []), "mi-new", "theme"]) expect((await page.locator(`#${id}`).boundingBox()).height, id).toBeGreaterThanOrEqual(44);
         // At 390 the open menu leaves page text to its left.
         const pop = await page.locator("#more-pop").boundingBox();
         expect(pop.x).toBeGreaterThanOrEqual(w < 700 ? 90 : 8);

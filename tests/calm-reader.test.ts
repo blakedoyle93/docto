@@ -7,7 +7,8 @@ import { slackQuoteHtml } from "../src/slack.js";
 import { docPass } from "../src/pass.js";
 import { approvalLine, docApprovalLine } from "../src/approval.js";
 import { parseHtml, type El } from "./fake-dom.js";
-import { honestPage } from "./honest-page.js";
+import { wholePage } from "./whole-page.js";
+import "./fake-dom-shim.js"; // st-browser: fake-dom gap, see the file
 import { CALM_SRC } from "./calm-fixture.js";
 
 const doc = () => { const r = parseDoc(CALM_SRC, "calm.md"); if (r.errors.length) throw new Error(r.errors.map((e) => e.message).join("; ")); return r.doc; };
@@ -70,26 +71,26 @@ describe("approval stamp", () => {
     expect(html).not.toContain('<span class="appr">');
     expect(css()).not.toMatch(/\.rbody>\.rec-foot\{margin-top:-/);
   });
-  it("an author page keeps the node (the author's menu reads it) and CSS hides it", () => {
+  // Re-pinned (r2-editing 11, 5b9ed78): the node is hidden by its own attribute now, not by a stylesheet rule.
+  it("an author page keeps the node (the author's menu reads it), hidden", () => {
     const html = renderDoc(doc(), { token: "t", base: "b" });
-    expect(html).toContain('<span class="appr">Approved by Blake on 2026-12-07</span>');
-    expect(html).toMatch(/html\[data-author\] \.rec-foot>\.appr[^{]*\{display:none/);
+    expect(html).toContain('<span class="appr" hidden>Approved by Blake on 2026-12-07</span>');
   });
-  it("who and when are in a closed disclosure that only the Engineer lens draws", () => {
-    const d = body(lens("eng"), "c-ev").querySelector("details.appr-d")!;
-    expect(d.textContent).toContain("Approved by Blake on 2026-12-07");
-    expect(d.hasAttribute("open")).toBe(false);
-    // The markup is the same in every lens (a record is stored once); CSS shows it in the Engineer lens only.
-    expect(css()).toMatch(/\.nosrc,\.appr-d\{display:none\}/);
-    expect(css()).toMatch(/main\[data-lens="eng"\] \.appr-d\{display:block\}/);
+  // Deleted (stale-tests pass): "who and when are in a closed disclosure that only the Engineer lens draws". The lenses
+  // are gone and so is the reader's Approval fold (5b9ed78); a reader finds who approved on the id's hover title.
+  it("a reader finds who approved a record on its id's hover title", () => {
+    expect(summary(lens("po"), "c-ev").querySelector(".rid")!.getAttribute("title")).toBe("Approved by Blake on 2026-12-07");
+    expect(lens("po").querySelector(".appr-d")).toBeNull();
   });
   it("the doc header says it once when every approved record has one approver", () => {
     // The fixture has one pending evidence item, so it says nothing; with that item approved the line comes back.
-    expect(page()).not.toContain('class="doc-appr"');
+    // Re-pinned (R4-1, P25): the line is folded into the header's status slot's all-clear, "All N approved by NAME, DAY".
+    const slot = (html: string) => parseHtml(html).querySelector("#doc-sl")?.textContent ?? "";
+    expect(slot(page())).toBe("1 to review");
     const settled = parseDoc(CALM_SRC.replace("src=\"Support thread, 3 Aug\" status=pending", "src=\"Support thread, 3 Aug\" status=approved approved_by=Blake approved_on=2026-12-07"), "c.md").doc;
-    expect(renderDoc(settled, undefined, { simple: true })).toMatch(/<span class="doc-appr">Approved by Blake, 7 Dec 2026<\/span>/);
+    expect(slot(renderDoc(settled, undefined, { simple: true }))).toBe("All 12 approved by Blake, 7 Dec 2026");
     const mixed = parseDoc(CALM_SRC.replace("approved_by=Blake approved_on=2026-12-07}\nWhen", "approved_by=Dana approved_on=2026-12-07}\nWhen"), "c.md").doc;
-    expect(renderDoc(mixed, undefined, { simple: true })).not.toContain('<span class="doc-appr">');
+    expect(slot(renderDoc(mixed, undefined, { simple: true }))).not.toContain("approved by");
   });
   it("Approved is never amber", () => {
     expect(css()).toMatch(/\.status-approved\{color:var\(--ink\)\}/);
@@ -97,29 +98,32 @@ describe("approval stamp", () => {
 });
 
 describe("sources chip and evidence", () => {
-  it("a claim with approved evidence has a chip that names the count, controls its group and is off until the script runs", () => {
+  // Re-pinned: the chip names the first source and how many more ("logs.example.com +2"), and sits with its group in .src-wrap.
+  it("a claim with evidence has a chip that names its sources, controls its group and is off until the script runs", () => {
     const po = lens("po");
-    const chip = body(po, "c-ev").querySelectorAll(".rail > .ev-chip")[0]!;
-    expect(chip.textContent).toBe("2 sources");
+    const chip = body(po, "c-ev").querySelectorAll(".src-wrap > .ev-chip")[0]!;
+    expect(chip.textContent).toBe("logs.example.com +2");
     expect(chip.getAttribute("aria-expanded")).toBe("false");
     expect(chip.hasAttribute("hidden")).toBe(true);
-    const group = body(po, "c-ev").querySelectorAll(".rail > .evidence")[0]!;
+    const group = body(po, "c-ev").querySelectorAll(".src-wrap > .evidence")[0]!;
     expect(chip.getAttribute("aria-controls")).toBe(group.getAttribute("id"));
     expect(group.getAttribute("role")).toBe("group");
     expect(group.getAttribute("aria-label")).toBe("Sources for this claim");
     expect(group.hasAttribute("hidden")).toBe(false);
-    expect(group.querySelectorAll(".rec").map((e) => e.getAttribute("data-record-id"))).toEqual(["e-one", "e-two"]);
+    expect(group.querySelectorAll(".rec").map((e) => e.getAttribute("data-record-id"))).toEqual(["e-one", "e-two", "e-pend"]);
   });
-  it("pending evidence is a separate group, never inside the tucked one, and says pending in words", () => {
+  // Re-pinned (U2b, cb938ab): review state is the author's. On a reader's page pending evidence sits with the other
+  // sources and carries no label; the separate group is only the author's, for evidence a conflict names.
+  it("pending evidence is with the claim's other sources on a reader's page, with no review label of its own", () => {
     const po = lens("po");
     const b = body(po, "c-ev");
-    const pend = b.querySelectorAll(".rail > .ev-pending")[0]!;
-    expect(pend.querySelector(".ev-pend-h")!.textContent).toBe("1 needs your review");
-    expect(pend.querySelectorAll(".rec").map((e) => e.getAttribute("data-record-id"))).toEqual(["e-pend"]);
-    expect(b.querySelectorAll(".rail > .evidence")[0]!.querySelector('[data-record-id="e-pend"]')).toBeNull();
-    // The group heading says it once; the item carries no second label.
-    expect(pend.textContent).not.toContain("Needs your review");
-    expect(pend.hasAttribute("hidden")).toBe(false);
+    expect(po.querySelector(".ev-pending")).toBeNull();
+    expect(po.querySelector(".ev-pend-h")).toBeNull();
+    const item = b.querySelectorAll(".src-wrap > .evidence")[0]!.querySelector('[data-record-id="e-pend"]')!;
+    expect(item.querySelector(".status")).toBeNull();
+    expect(item.textContent).not.toContain("review");
+    // What is left to review is said once, in the header.
+    expect(parseHtml(page()).querySelector("#doc-sl")!.textContent).toBe("1 to review");
   });
   it("evidence with no source link says nothing about 'Source' and has no empty label", () => {
     const html = renderLens(doc(), "po");
@@ -128,24 +132,22 @@ describe("sources chip and evidence", () => {
   it("a record with no evidence has no chip", () => {
     expect(body(lens("po"), "c-none").querySelector(".ev-chip")).toBeNull();
   });
-  it("the page script keeps the chip honest: shown, counted, opened at All, tucked at Detail, pending always on screen", async () => {
-    const p = honestPage(doc(), { level: "detail" });
+  // Re-pinned: the Summary/Detail/All levels are gone, so the chip is the one thing that opens and tucks the sources.
+  it("the page script keeps the chip honest: shown, named, shut until pressed, and shut again on a second press", async () => {
+    const p = wholePage(doc());
     const chip = p.rec("c-ev")!.querySelector(".ev-chip")!;
+    const group = p.rec("c-ev")!.querySelector(".evidence")!;
     expect(chip.hidden).toBe(false);
-    expect(chip.textContent).toBe("2 sources");
+    expect(chip.textContent).toBe("logs.example.com +2");
     expect(chip.getAttribute("aria-expanded")).toBe("false");
-    expect(p.shown()).toEqual(expect.not.arrayContaining(["e-one", "e-two"]));
-    expect(p.shown()).toContain("e-pend");
+    // Shut is data-chip="1" (the stylesheet hides the group); the records stay in the page for print and for search.
+    expect(group.getAttribute("data-chip")).toBe("1");
     await p.click(chip);
     expect(chip.getAttribute("aria-expanded")).toBe("true");
-    expect(p.shown()).toEqual(expect.arrayContaining(["e-one", "e-two", "e-pend"]));
+    expect(group.getAttribute("data-chip")).toBe("0");
     await p.click(chip);
-    expect(p.shown()).not.toContain("e-one");
-    await p.level("all");
-    expect(p.rec("c-ev")!.querySelector(".ev-chip")!.getAttribute("aria-expanded")).toBe("true");
-    expect(p.shown()).toEqual(expect.arrayContaining(["e-one", "e-two", "e-pend"]));
-    await p.level("summary");
-    expect(p.shown()).toContain("e-pend");
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(group.getAttribute("data-chip")).toBe("1");
   });
 });
 
@@ -164,10 +166,11 @@ describe("the ring and the No source marker", () => {
     const po = parseHtml(renderLens(parseDoc(src, "c.md").doc, "po"));
     expect(rec(po, "c-ev").querySelector(".src-line .conf")!.classList.contains("conf-disputed")).toBe(true);
   });
-  it("a claim with no evidence says No source, shown in the Engineer lens only", () => {
-    expect(summary(lens("eng"), "c-none").querySelector(".nosrc")!.textContent).toBe("No source");
+  // Re-pinned: no lenses. The marker is on the claim's source line, for every reader.
+  it("a claim with no evidence says No source, on its source line", () => {
+    expect(rec(lens("eng"), "c-none").querySelector(".src-line > .nosrc")!.textContent).toBe("No source");
     expect(lens("eng").querySelectorAll(".nosrc")).toHaveLength(1);
-    expect(css()).toMatch(/main\[data-lens="eng"\] \.nosrc\{display:inline\}/);
+    expect(css()).not.toContain("data-lens");
   });
 });
 
@@ -209,44 +212,53 @@ describe("what is not approved is marked in every view", () => {
     ["lens", (d) => renderLens(d, "po")],
   ];
   const statusOf = (html: string, id: string) => parseHtml(html).querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".status");
+  const slot = (html: string) => parseHtml(html).querySelector("#doc-sl")?.textContent ?? "";
+  // Re-pinned (U2b, cb938ab; R4-1): review state is the author's. A reader's page says how much is left to review once,
+  // in the header's status slot, and puts no word on the pending record; a draft still says Draft. The author's page
+  // marks each pending record for a screen reader ("Not approved yet").
   for (const [name, draw] of modes) {
-    it(`${name}: a pending record says Pending review and a draft says Draft, an approved one says nothing`, () => {
+    it(`${name}: the header says how many are left to review, a draft says Draft, a pending or approved record says nothing on itself`, () => {
       const html = draw(D([ok, pend, draft].join("\n\n")));
-      expect(statusOf(html, "c-pend")!.textContent).toBe("Needs your review");
+      // renderLens draws the body alone: no header, so no slot to read.
+      if (name !== "lens") expect(slot(html)).toMatch(/^\d to review/);
+      expect(statusOf(html, "c-pend")).toBeNull();
       expect(statusOf(html, "c-draft")!.textContent).toBe("Draft");
       expect(statusOf(html, "c-ok")).toBeNull();
     });
     it(`${name}: the header says nothing about approval while any visible record is pending or draft`, () => {
-      for (const extra of [pend, draft]) expect(draw(D([ok, extra].join("\n\n")))).not.toContain('class="doc-appr"');
+      for (const extra of [pend, draft]) { const html = draw(D([ok, extra].join("\n\n"))); expect(html).not.toContain('class="doc-appr"'); expect(slot(html)).not.toContain("approved"); }
     });
   }
+  it("the author's page marks a pending record for a screen reader, and only that one", () => {
+    const html = renderDoc(D([ok, pend, draft].join("\n\n")), { token: "t", base: "b" });
+    expect(statusOf(html, "c-pend")!.textContent).toBe("Not approved yet");
+    expect(statusOf(html, "c-pend")!.classList.contains("vh")).toBe(true);
+    expect(statusOf(html, "c-ok")).toBeNull();
+  });
   it("the header line returns once every visible record is approved, and a hidden pending record does not block it", () => {
-    const all = renderDoc(D(ok), undefined, { simple: true });
-    expect(all).toContain('<span class="doc-appr">Approved by Blake, 7 Dec 2026</span>');
-    expect(renderDoc(D([ok, hiddenPend].join("\n\n")), undefined, { simple: true })).toContain('class="doc-appr"');
+    expect(slot(renderDoc(D(ok), undefined, { simple: true }))).toBe("All 1 approved by Blake, 7 Dec 2026");
+    expect(slot(renderDoc(D([ok, hiddenPend].join("\n\n")), undefined, { simple: true }))).toBe("All 1 approved by Blake, 7 Dec 2026");
   });
   it("mixed approvers: no line", () => {
     const d = D([ok, ok.replace("c-ok", "c-ok2").replace("Blake", "Dana")].join("\n\n"));
     expect(renderDoc(d, undefined, { simple: true })).not.toContain('class="doc-appr"');
+    expect(slot(renderDoc(d, undefined, { simple: true }))).toBe("All 2 approved");
   });
-  it("docPass (the share page's own entry) draws the mark", () => {
+  it("docPass (the share page's own entry) says what is left to review in the header", () => {
     const html = docPass(mk(pend), "p.md").html!;
-    expect(html).toContain('<span class="status status-pending vh">Needs your review</span>');
+    expect(slot(html)).toBe("1 to review");
     expect(html).not.toContain('class="doc-appr"');
   });
-  it("the mark is plain text in the markup, so it prints and shows without the script", () => {
+  it("the count is plain text in the markup, so it prints and shows without the script", () => {
     const html = renderDoc(D(pend), undefined, { simple: true });
-    expect(html).toContain('<span class="status status-pending vh">Needs your review</span>');
+    expect(html).toContain('<span class="sl-p">1 to review</span>');
     expect(css()).not.toMatch(/\.status[^{]*\{[^}]*display:none/);
   });
-  it("an approved claim backed only by pending evidence keeps a mark, in simple and full", () => {
+  // Re-pinned, and listed under "Calls to check": the claim's own "Evidence needs your review" mark is gone on both
+  // pages (render.ts keeps it only for evidence a conflict names). The pending evidence is still counted in the header.
+  it("an approved claim backed only by pending evidence: the header counts the evidence, in simple and full", () => {
     const ev = `:::evidence{id=e-p section=s for=c-ok depth=detail status=pending}\nPending evidence.\n:::`;
-    for (const [, draw] of modes) expect(statusOf(draw(D([ok, ev].join("\n\n"))), "c-ok")!.textContent).toBe("Evidence needs your review");
-  });
-  it("the pending group says it once: its heading, not a second label on each item", () => {
-    const g = parseHtml(page()).querySelector(".ev-pending")!;
-    expect(g.querySelector(".ev-pend-h")!.textContent).toBe("1 needs your review");
-    expect(g.querySelector(".status")).toBeNull();
+    for (const [name, draw] of modes) { const html = draw(D([ok, ev].join("\n\n"))); if (name !== "lens") expect(slot(html)).toBe("1 to review"); expect(statusOf(html, "c-ok")).toBeNull(); }
   });
 });
 
@@ -288,8 +300,10 @@ describe("emoji shortcodes only where a code stands alone", () => {
 });
 
 describe("author handle never sits on the id or the pulls", () => {
-  it("the id and pulls step in by the 44px handle on an author page only", () => {
+  // Re-pinned: the pulls register went with the lenses (S3a); the id still steps in.
+  it("the id steps in by the 44px handle on an author page only", () => {
     const html = renderDoc(doc(), { token: "t", base: "b" });
-    expect(html).toMatch(/html\[data-author\] \.rec>summary>\.rid,html\[data-author\] \.rec>summary>\.pulls\{right:44px\}/);
+    expect(html).toContain("html[data-author] .rec>summary>.rid{right:44px}");
+    expect(html).not.toContain("summary>.pulls{right:44px}");
   });
 });

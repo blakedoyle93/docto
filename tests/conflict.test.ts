@@ -75,8 +75,9 @@ describe("a conflict never leaks a hidden record", () => {
     const { doc } = parseDoc(src, "a.md");
     const html = renderDoc(doc);
     const main = /<main[\s\S]*?<\/main>/.exec(html)?.[0] ?? "";
+    // Re-pinned: one view, drawn once. There are no per-lens templates to leak through any more.
     const templates = [...html.matchAll(/<template id="lens-(\w+)">([\s\S]*?)<\/template>/g)];
-    expect(templates.map((t) => t[1])).toEqual(["po", "eng", "vis"]);
+    expect(templates).toEqual([]);
     expect(main).toContain('class="conflict"');
     for (const part of [main, ...templates.map((t) => t[2] as string), html]) {
       expect(part).not.toContain(SECRET);
@@ -99,7 +100,7 @@ describe("add-conflict", () => {
   it("writes a pending conflict in the first record's section", () => {
     const r = addConflict(DOC, "a.md", { between: "c-a,c-b", text: "Fee model: fixed vs tiers." });
     if (!r.ok) throw new Error(r.errors.join());
-    expect(r.source).toContain(`:::conflict{id=conflict-s-1 section=s audience=po,eng,vis depth=detail between=c-a,c-b status=pending}\nFee model: fixed vs tiers.\n:::`);
+    expect(r.source).toContain(`:::conflict{id=conflict-s-1 section=s depth=detail between=c-a,c-b status=pending}\nFee model: fixed vs tiers.\n:::`);
     expect(parseDoc(r.source, "a.md").errors).toEqual([]);
   });
   it("takes spaces around the comma, and runs as an op", () => {
@@ -146,8 +147,9 @@ describe("conflict in the viewer", () => {
     const two = parseDoc(`${src}\n:::conflict{id=x2 section=s between="c-b,c-a"}\nAgain.\n:::\n`, "a.md").doc;
     expect(renderLens(two, "po")).toMatch(/>2 conflicts<\/a>/);
   });
-  it("says so when a side is not in this lens, and has a tab colour", () => {
-    expect(renderLens(doc, "po")).toMatch(/cf-side cf-out/);
+  // Re-pinned: with one view every side that is in the doc is shown, whatever its audience; "not shown here" is left for a hidden side.
+  it("a side written for another audience is still shown, and the record has a tab colour", () => {
+    expect(renderLens(doc, "po")).not.toMatch(/cf-side cf-out/);
     expect(renderDoc(doc)).toContain(`[data-type="conflict"]{--k:`);
   });
 });

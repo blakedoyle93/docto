@@ -378,14 +378,16 @@ describe("docto listen: a finished walkthrough", () => {
 
 describe("the Menu entry", () => {
   const html = (author: boolean) => renderDoc(parseDoc(CALM_SRC, "d.md").doc, author ? { token: "t", base: "b" } : undefined, author ? {} : { standalone: true });
-  it("is on the author page only, as one button with no hint text", () => {
-    const a = html(true);
+  // Re-pinned (stale-tests pass): S4a e8bbf0a dropped Voice note; S25a ce01a3e made Record feedback the one two-line row; rr-p5 44a8a81 gave
+  // readers the same row (what they say becomes comments for the author).
+  it("is one Record feedback row on author and reader pages, with no Voice note", () => {
+    const a = html(true), rd = html(false);
     expect(a.match(/id="mi-record"/g)).toHaveLength(1);
-    expect(a).toMatch(/<button type="button" class="hm-i" id="mi-record">Record<\/button>/);
-    expect(a.match(/id="mi-voice"/g)).toHaveLength(1);
-    expect(a).toMatch(/<button type="button" class="hm-i" id="mi-voice">Voice note<\/button>/);
-    expect(html(false)).not.toContain("mi-voice");
-    expect(html(false)).not.toContain("mi-record");
+    expect(a).toContain(`<button type="button" class="hm-i hm-rec" id="mi-record"><span class="hm-rec-t">Record feedback</span><span class="hm-rec-s">Talk through what to change.`);
+    expect(rd.match(/id="mi-record"/g)).toHaveLength(1);
+    expect(rd).toContain(`<span class="hm-rec-t">Record feedback</span><span class="hm-rec-s">Talk it through. The author gets your points as comments.</span>`);
+    expect(a).not.toContain("mi-voice");
+    expect(rd).not.toContain("mi-voice");
   });
 });
 
@@ -419,17 +421,27 @@ async function openAuthor(w: number, init?: string) {
 }
 const walkDirs = (r: Rig) => (existsSync(join(r.dir, "walkthroughs")) ? readdirSync(join(r.dir, "walkthroughs")).filter((n) => WT_ID.test(n)) : []);
 async function waitFor(fn: () => boolean, ms = 15_000) { const t = Date.now(); while (!fn() && Date.now() - t < ms) await sleep(100); }
+// Re-pinned (stale-tests pass): since S25a ce01a3e the Menu does not open while recording; the octopus (or the pill, now a Stop button) stops it,
+// and a clean save hides the pill (the agent's progress line takes the slot), so "saved" is not shown: wait for the Stop button to go and the manifest.
+const NO_SCREEN = `navigator.mediaDevices.getDisplayMedia=()=>Promise.reject(new DOMException("cancelled","NotAllowedError"));`;
+async function stopAndSave(page: any, r: Rig, via = "#more-btn") {
+  await page.locator(via).click();
+  await page.waitForFunction(() => document.querySelector("button#rec-pill") === null, null, { timeout: 15_000 });
+  await waitFor(() => walkDirs(r).some((id) => existsSync(join(r.dir, "walkthroughs", id, "manifest.json"))));
+}
 
 describe.skipIf(!canRun)("recording in Chrome", () => {
-  it("1440: tab capture and the mic go to walkthroughs/<id>/, with the pointer log, and the menu shows Record and then Stop", async () => {
+  it("1440: tab capture and the mic go to walkthroughs/<id>/, with the pointer log; the menu shows Record feedback and the octopus then stops", async () => {
     const { r, ctx, page } = await openAuthor(1440);
     try {
+      const label = await page.locator("#more-btn").getAttribute("aria-label");
       await page.locator("#more-btn").click();
-      expect(await page.locator("#mi-record").textContent()).toBe("Record");
+      expect(await page.locator("#mi-record .hm-rec-t").textContent()).toBe("Record feedback");
       await page.screenshot({ path: join(SHOTS, "menu-1440.png") });
       await page.locator("#mi-record").click();
       await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
-      expect(await page.locator("#rec-pill").textContent()).toMatch(/^Recording \d+:\d\d$/);
+      expect(await page.locator("#rec-pill").textContent()).toMatch(/^\d+:\d\dStop$/);
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe("Stop recording");
       // The recorder's own start comes a moment after the click (longer with a fake capture source): what is logged before it is not in the media.
       await page.waitForTimeout(2500);
       // Point at a record and select some of its words.
@@ -439,11 +451,9 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       await page.evaluate(() => { const e = document.querySelector("[data-record-id] p, [data-record-id]")!; const g = getSelection()!; g.removeAllRanges(); const rg = document.createRange(); rg.selectNodeContents(e); g.addRange(rg); });
       await page.waitForTimeout(1500);
       await page.screenshot({ path: join(SHOTS, "recording-1440.png") });
-      await page.locator("#more-btn").click();
-      expect(await page.locator("#mi-record").textContent()).toBe("Stop recording");
-      await page.screenshot({ path: join(SHOTS, "recording-menu-1440.png") });
-      await page.locator("#mi-record").click();
-      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      await stopAndSave(page, r);
+      expect(await page.locator("#more-pop").isHidden(), "the octopus stopped the recording, it did not open the Menu").toBe(true);
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe(label);
       const [id] = walkDirs(r);
       const dir = join(r.dir, "walkthroughs", id!);
       const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
@@ -459,8 +469,8 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
     } finally { await ctx.close(); }
   });
 
-  it("390: the recording line sits beside the launcher and the page does not scroll sideways", async () => {
-    const { ctx, page } = await openAuthor(390);
+  it("390: the recording line sits beside the launcher, the page does not scroll sideways, and the line's Stop saves", async () => {
+    const { r, ctx, page } = await openAuthor(390);
     try {
       await page.locator("#more-btn").click();
       await page.screenshot({ path: join(SHOTS, "menu-390.png") });
@@ -472,24 +482,20 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       expect(pill.x + pill.width).toBeLessThanOrEqual(btn.x);
       expect(pill.x).toBeGreaterThanOrEqual(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.locator("#more-btn").click();
-      await page.locator("#mi-record").click();
-      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      await stopAndSave(page, r, "#rec-pill");
     } finally { await ctx.close(); }
   });
 
   it("a cancelled screen picker records the voice and the log, and says so in one line", async () => {
-    const { r, ctx, page } = await openAuthor(1440, `navigator.mediaDevices.getDisplayMedia=()=>Promise.reject(new DOMException("cancelled","NotAllowedError"));`);
+    const { r, ctx, page } = await openAuthor(1440, NO_SCREEN);
     try {
       await page.locator("#more-btn").click();
       await page.locator("#mi-record").click();
       await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
-      expect(await page.locator("#rec-pill").textContent()).toMatch(/^Recording voice only \d+:\d\d$/);
+      expect(await page.locator("#rec-pill .rec-t").textContent()).toMatch(/^Voice only \d+:\d\d$/);
       await page.screenshot({ path: join(SHOTS, "voice-only-1440.png") });
       await page.waitForTimeout(1500);
-      await page.locator("#more-btn").click();
-      await page.locator("#mi-record").click();
-      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      await stopAndSave(page, r);
       const [id] = walkDirs(r);
       const m = JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"));
       expect(m).toMatchObject({ hasVideo: false, surface: "none" });
@@ -499,19 +505,19 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
     } finally { await ctx.close(); }
   });
 
-  it("a denied microphone with the screen shared says so, records the screen, and writes hasAudio false", async () => {
-    const { r, ctx, page } = await openAuthor(1440, `navigator.mediaDevices.getUserMedia=()=>Promise.reject(new DOMException("denied","NotAllowedError"));`);
+  // Re-pinned (stale-tests pass): since S25a ce01a3e the microphone is required (a recording with no voice has nothing to transcribe):
+  // refused, nothing records and a screen already shared is let go.
+  it("a denied microphone records nothing, lets the shared screen go, and says so with Record again", async () => {
+    const init = `(()=>{const o=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getDisplayMedia=async(x)=>{const s=await o(x);window.__disp=s;return s;};navigator.mediaDevices.getUserMedia=()=>Promise.reject(new DOMException("denied","NotAllowedError"));})();`;
+    const { r, ctx, page } = await openAuthor(1440, init);
     try {
       await page.locator("#more-btn").click();
       await page.locator("#mi-record").click();
-      await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
-      expect(await page.locator("#rec-pill").textContent()).toMatch(/^Recording screen only, no microphone \d+:\d\d$/);
-      await page.waitForTimeout(1500);
-      await page.locator("#more-btn").click();
-      await page.locator("#mi-record").click();
-      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
-      const [id] = walkDirs(r);
-      expect(JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"))).toMatchObject({ hasVideo: true, hasAudio: false });
+      await page.waitForFunction(() => /could not hear you/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      expect(await page.locator("#rec-pill .rec-act").textContent()).toBe("Record again");
+      expect(await page.locator("#rec-pill .rec-dot").count()).toBe(0);
+      expect(await page.evaluate(() => (window as any).__disp.getTracks().every((t: MediaStreamTrack) => t.readyState === "ended"))).toBe(true);
+      expect(walkDirs(r)).toHaveLength(0);
     } finally { await ctx.close(); }
   });
 
@@ -527,44 +533,20 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       expect(calls).toHaveLength(2);
       expect(JSON.parse(calls[0])).toMatchObject({ preferCurrentTab: true, video: { cursor: "always" } });
       expect(JSON.parse(calls[1])).toEqual({ video: true });
-      await page.locator("#more-btn").click();
-      await page.locator("#mi-record").click();
-      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
+      await stopAndSave(page, r);
       const [id] = walkDirs(r);
       expect(JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8")).hasVideo).toBe(true);
     } finally { await ctx.close(); }
   });
 
-  it("a voice note asks for no screen, records the mic only, and the menu says Stop voice note", async () => {
-    const { r, ctx, page } = await openAuthor(1440, `window.__gdm=0;navigator.mediaDevices.getDisplayMedia=()=>{window.__gdm++;return Promise.reject(new DOMException("no","NotAllowedError"));};`);
-    try {
-      await page.locator("#more-btn").click();
-      expect(await page.locator("#mi-voice").textContent()).toBe("Voice note");
-      await page.locator("#mi-voice").click();
-      await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
-      expect(await page.locator("#rec-pill").textContent()).toMatch(/^Recording voice note \d+:\d\d$/);
-      await page.waitForTimeout(1500);
-      await page.locator("#more-btn").click();
-      expect(await page.locator("#mi-voice").textContent()).toBe("Stop voice note");
-      await page.screenshot({ path: join(SHOTS, "voice-note-menu-1440.png") });
-      await page.locator("#mi-voice").click();
-      await page.waitForFunction(() => /Voice note saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
-      expect(await page.evaluate(() => (window as any).__gdm)).toBe(0);
-      expect(await page.locator("#mi-voice").textContent()).toBe("Voice note");
-      const [id] = walkDirs(r);
-      const m = JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"));
-      expect(m).toMatchObject({ doc: "d.md", hasVideo: false, hasAudio: true, surface: "none" });
-      expect(m.mime).toMatch(/^audio\//);
-      expect(typeof m.sig).toBe("string");
-    } finally { await ctx.close(); }
-  });
+  // Deleted (stale-tests pass): Voice note left the Menu in S4a e8bbf0a; a cancelled picker (above) is the voice-only path now.
 
   it("a live reload is held while recording and runs once the recording is saved", async () => {
-    const { r, ctx, page } = await openAuthor(1440);
+    const { r, ctx, page } = await openAuthor(1440, NO_SCREEN);
     try {
       await page.evaluate(() => { (window as any).__marker = "kept"; });
       await page.locator("#more-btn").click();
-      await page.locator("#mi-voice").click();
+      await page.locator("#mi-record").click();
       await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
       // A change that only a fresh load can draw (the first decision brings the decisions strip and its wiring), written from outside.
       writeFileSync(r.file, DOC + "\n:::decision{id=c3 section=a depth=detail status=approved approved_by=Blake approved_on=2026-12-08}\nThird, a decision.\n:::\n");
@@ -572,7 +554,6 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       expect(await page.evaluate(() => (window as any).__marker), "no reload while recording").toBe("kept");
       expect(await page.locator("#rec-pill .rec-dot").count()).toBe(1);
       await page.locator("#more-btn").click();
-      await page.locator("#mi-voice").click();
       await page.waitForFunction(() => (window as any).__marker === undefined, null, { timeout: 15_000 });
       const [id] = walkDirs(r);
       expect(existsSync(join(r.dir, "walkthroughs", id!, "manifest.json"))).toBe(true);
@@ -581,11 +562,11 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
   });
 
   it("a chunk refused with 413 still ends with a manifest and says it stopped early", async () => {
-    const { r, ctx, page } = await openAuthor(1440);
+    const { r, ctx, page } = await openAuthor(1440, NO_SCREEN);
     try {
       await page.route(/\/author\/walkthrough\/[^/]+\/chunk\?seq=([1-9]\d*)$/, (route: any) => route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: "a recording is limited to 1 MB: stop and start a new one" }) }));
       await page.locator("#more-btn").click();
-      await page.locator("#mi-voice").click();
+      await page.locator("#mi-record").click();
       await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
       await page.waitForFunction(() => /stopped early/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 20_000 });
       expect(await page.locator("#rec-pill").textContent()).toContain("limited to 1 MB");
@@ -595,16 +576,17 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
   });
 
   it("stops itself at the time limit (a test sets a short one) and saves", async () => {
-    const { r, ctx, page } = await openAuthor(1440, "window.__wkMaxMs=2500;");
+    const { r, ctx, page } = await openAuthor(1440, "window.__wkMaxMs=2500;" + NO_SCREEN);
     try {
+      const label = await page.locator("#more-btn").getAttribute("aria-label");
       await page.locator("#more-btn").click();
-      await page.locator("#mi-voice").click();
+      await page.locator("#mi-record").click();
       await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 20_000 });
       const [id] = walkDirs(r);
       const m = JSON.parse(readFileSync(join(r.dir, "walkthroughs", id!, "manifest.json"), "utf8"));
       expect(m.hasVideo).toBe(false);
       expect(m.durationMs).toBeGreaterThan(2000);
-      expect(await page.locator("#mi-voice").textContent()).toBe("Voice note");
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe(label);
     } finally { await ctx.close(); }
   });
 
@@ -616,10 +598,7 @@ describe.skipIf(!canRun)("recording in Chrome", () => {
       await page.waitForSelector("#rec-pill .rec-dot", { timeout: 15_000 });
       expect(await page.evaluate(() => (window as any).__n)).toBe(1);
       await page.waitForTimeout(1200);
-      await page.locator("#more-btn").click();
-      await page.locator("#mi-record").click();
-      await page.waitForFunction(() => /saved/.test(document.getElementById("rec-pill")?.textContent ?? ""), null, { timeout: 15_000 });
-      await waitFor(() => walkDirs(r).length > 0);
+      await stopAndSave(page, r);
       expect(walkDirs(r)).toHaveLength(1);
     } finally { await ctx.close(); }
   });

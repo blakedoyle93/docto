@@ -2808,7 +2808,20 @@ async function heldLoad(){
     heldList=(Array.isArray(j.held)?j.held:[]).map(cleanAsk).filter(a=>a&&a.kind==="comment"&&a.from);
   }catch(e){return;}
   heldPaint();
+  // The redraw replaces every card. An open reply form goes back with what was typed in it: a reply put back after a
+  // reload (restoreDraft runs before this answer lands), or one being written when it does.
+  const keep=[],was=document.activeElement;
+  main.querySelectorAll(".query .reply-form").forEach(f=>{const ta=f.querySelector("textarea"),q=f.closest(".query");if(ta&&q)keep.push({id:q.id.slice(2),text:ta.value,focus:!!(was&&f.contains(was))});});
   applyAsks();
+  keep.forEach(k=>{
+    const card=document.getElementById("q-"+k.id),btn=card?card.querySelector(".q-reply"):null;
+    if(!btn)return;
+    openReply(k.id,btn,!k.focus);
+    const f=card.querySelector(".reply-form"),ta=f?f.querySelector("textarea"):null;
+    if(!ta)return;
+    ta.value=k.text;
+    const go=f.querySelector(".go");if(go)go.disabled=!(k.text.trim()&&(me()||false));
+  });
 }
 // What a held comment is on, said in the panel, away from the page: the words or the part, and always which record (its title, or its first words) and section.
 function heldAbout(a){

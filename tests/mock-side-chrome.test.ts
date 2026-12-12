@@ -85,8 +85,13 @@ async function open(w: number, scheme: "light" | "dark", opts: { reduced?: boole
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
   page.on("console", (m: any) => { if (m.type() === "error") errs.push(m.text()); });
-  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=eng&depth=all`);
+  // Re-pinned (stale-tests pass): there is no #lens=eng&depth=all any more (one view), and in the one view long text beside
+  // a drawing folds to a teaser (reader.ts isTeased). The reader opens each one, which shows the prose as All used to.
+  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/`);
   await page.locator(".mock-frame").first().waitFor();
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>('.tz-btn[aria-expanded="false"]').forEach((b) => b.click()));
+  // Re-pinned (stale-tests pass): since r3-drawn 1 783de8a the step list folds to a closed "Steps · N" row under the drawing; the reader opens it.
+  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>("details.pb-fold:not([open])").forEach((d) => { d.open = true; }));
   await page.frameLocator(".mock-frame").first().locator("h1:visible").waitFor();
   await page.waitForTimeout(400);
   if (opts.print) { await page.emulateMedia({ media: "print" }); await page.waitForTimeout(200); }
@@ -310,7 +315,7 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
     try { expect(await start.page.locator("figure.mock").getAttribute("data-device")).toBe("desktop"); expect(await start.page.locator('.mock-dev[data-d="desktop"]').getAttribute("aria-pressed")).toBe("true"); } finally { await start.ctx.close(); }
   });
 
-  it("focus order: size, Present, Skip, the frame, then the steps; the approval mark shows on the pending mock", async () => {
+  it("focus order: size, Present, Skip, the frame, the Steps fold, then the steps; a reader sees no review mark on the pending mock", async () => {
     const { ctx, page } = await open(1440, "light");
     try {
       await page.locator('.mock-dev[data-d="phone"]').focus();
@@ -321,10 +326,13 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
         await page.keyboard.press("Tab");
       }
       const order = seen.filter((x, i) => x !== seen[i - 1]);
-      expect(order.slice(0, 5)).toEqual(["mock-dev", "mock-present", "mock-skip", "frame", "mock-step"]);
-      // The pending mock still wears its mark.
-      const mark = await page.evaluate(() => (document.querySelector('[data-record-id="m1"]') as HTMLElement).innerText.toLowerCase());
-      expect(mark).toMatch(/needs your review/);
+      // Re-pinned (stale-tests pass): since r3-drawn 1 783de8a the steps sit in a "Steps · N" fold, so its summary is the stop before them.
+      expect(order.slice(0, 6)).toEqual(["mock-dev", "mock-present", "mock-skip", "frame", "SUMMARY", "mock-step"]);
+      // Re-pinned (stale-tests pass): this is a reader's page (author: false), and since U2b a reader sees no review word on a pending
+      // record (render.ts pendMark is author-only). The record keeps its pending status in the markup.
+      const mark = await page.evaluate(() => { const r = document.querySelector('[data-record-id="m1"]') as HTMLElement; return { t: r.innerText.toLowerCase(), st: r.dataset.status }; });
+      expect(mark.st).toBe("pending");
+      expect(mark.t).not.toMatch(/needs your review|not approved yet|not reviewed yet/);
     } finally { await ctx.close(); }
   });
 
@@ -347,7 +355,7 @@ describe.skipIf(!canRun)("mock beside the doc, desktop", () => {
 
 describe.skipIf(!canRun)("mock beside the doc, phones", () => {
   for (const w of [390, 320]) for (const scheme of ["light", "dark"] as const) {
-    it(`${w}px ${scheme}: stacked, the device fits the width, no sideways scroll, the trace is capped`, async () => {
+    it(`${w}px ${scheme}: stacked, the device fits the width, no sideways scroll, the trace is capped, no Desktop switch`, async () => {
       const { ctx, page, errs } = await open(w, scheme);
       try {
         const g = await page.evaluate(() => {
@@ -366,8 +374,9 @@ describe.skipIf(!canRun)("mock beside the doc, phones", () => {
         const t = await page.evaluate(() => ({ h: document.querySelector(".mock-trace")!.getBoundingClientRect().height, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, vh: innerHeight }));
         expect(t.h).toBeLessThanOrEqual(t.vh * 0.7 + 2);
         expect(t.sw).toBeLessThanOrEqual(t.cw);
-        await page.locator('.mock-dev[data-d="desktop"]').click();
-        await page.waitForTimeout(200);
+        // Re-pinned (stale-tests pass): since R6-8 2d9ec04 there is no Desktop offer under 700px; the size switch is hidden, the phone stays.
+        expect(await page.locator(".mock-seg").isVisible()).toBe(false);
+        expect(await page.locator("figure.mock").getAttribute("data-device")).toBe("phone");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
         expect(errs).toEqual([]);
         await shot(page, `mock-side-${w}-${scheme}.png`);
@@ -404,19 +413,24 @@ describe.skipIf(!canRun)("mock beside the doc, hostile text", () => {
 
 describe.skipIf(!canRun)("mock beside the doc, review round", () => {
   const two = () => { const a = src(); return a.replace(":::claim{id=c-three", mock().replace("id=m1", "id=m2").replace('caption="Book a tattoo"', 'caption="Cancel a booking"') + "\n:::claim{id=c-three"); };
-  it("1440px: two mocks in one section do not overlap, the first is beside the text, the second stacks in the prose column, each answers a click", async () => {
+  // Re-pinned (stale-tests pass): since r3-drawn 4 8716f93 a second mock in a section sends the first back inline too (DESIGN.md: no two phones
+  // in one viewport); both stack in the prose column where the author put them.
+  it("1440px: two mocks in one section do not overlap, both stack in the prose column in order, neither is sticky, each answers a click", async () => {
     const { ctx, page } = await open(1440, "light", { s: two() });
     try {
       const g = await page.evaluate(() => {
         const r = (id: string) => document.querySelector(`[data-record-id="${id}"]`)!.getBoundingClientRect();
         const a = r("m1"), b = r("m2"), p = r("c-one");
-        return { a: [a.left, a.top, a.right, a.bottom], b: [b.left, b.top, b.right, b.bottom], pl: p.left, pr: p.right, pos2: getComputedStyle(document.querySelector('[data-record-id="m2"]')!).position };
+        const pos = (id: string) => getComputedStyle(document.querySelector(`[data-record-id="${id}"]`)!).position;
+        return { a: [a.left, a.top, a.right, a.bottom], b: [b.left, b.top, b.right, b.bottom], pl: p.left, pr: p.right, pos1: pos("m1"), pos2: pos("m2") };
       });
       const [al, at, ar, ab] = g.a as number[], [bl, bt, br, bb] = g.b as number[];
       const overlap = !(ar <= bl || br <= al || ab <= bt || bb <= at);
       expect(overlap).toBe(false);
-      expect(al).toBeGreaterThan(g.pr);
+      expect(Math.abs(al - g.pl)).toBeLessThan(16);
       expect(Math.abs(bl - g.pl)).toBeLessThan(16);
+      expect(ab).toBeLessThanOrEqual(bt);
+      expect(g.pos1).not.toBe("sticky");
       expect(g.pos2).not.toBe("sticky");
       // Each one answers: the second's own frame and step list.
       await page.locator('[data-record-id="m2"]').scrollIntoViewIfNeeded();

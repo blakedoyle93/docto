@@ -94,7 +94,7 @@ B | Renew | 5 days
 :::
 `;
 
-async function open(w: number, scheme: "light" | "dark", opts: { src?: string; reduced?: boolean; lens?: string } = {}) {
+async function open(w: number, scheme: "light" | "dark", opts: { src?: string; reduced?: boolean } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "docto-wide-")), "d.md");
   writeFileSync(file, opts.src ?? KIT);
   const s = await startServer({ file, port: 0, author: false });
@@ -103,8 +103,12 @@ async function open(w: number, scheme: "light" | "dark", opts: { src?: string; r
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
-  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/#lens=${opts.lens ?? "eng"}&depth=all`);
+  // Re-pinned (stale-tests pass): no #lens=&depth=all hash and no lens option, the page has one view.
+  await page.goto(`http://127.0.0.1:${(s.address() as { port: number }).port}/`);
   await page.waitForTimeout(500);
+  // Re-pinned (stale-tests pass): in the one view a long claim beside a table or code folds to a teaser (reader.ts isTeased); the reader opens each.
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>('.tz-btn[aria-expanded="false"]').forEach((b) => b.click()));
+  await page.waitForTimeout(200);
   if (scheme === "dark") await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   return { ctx, page, errs };
 }
@@ -116,9 +120,7 @@ describe("no instruction text on flows, sequences and options (no browser)", () 
   it("the removed sentences are nowhere in the page", () => {
     for (const s of ["Play it, or step through", "Point at a box", "Drag to see the rest", "Swipe sideways", "pinch to zoom", "Marked row", "the option chosen", "fl-hint", "opt-key"]) expect(html.includes(s), s).toBe(false);
   });
-  it("the strip carries the count and an empty caption until the reader steps", () => {
-    expect(/<span class="pb-k">\d+ steps<\/span><span class="pb-t"><\/span>/.test(html)).toBe(true);
-  });
+  // Deleted (stale-tests pass): the step strip (count and caption) is gone; a sequence plays from its step list since r2-drawn 3 3cdd31f.
   it("the flow tools are minus, a scale button and plus", () => {
     expect(html.includes('data-z="reset"')).toBe(true);
     expect(html.includes('data-z="fit"')).toBe(false);
@@ -213,7 +215,7 @@ describe.skipIf(!canRun)("wide when needed, in Chrome", () => {
   }
 
   it("1440: sort carets show on header hover, focus and the sorted column only", async () => {
-    const { ctx, page } = await open(1440, "light", { lens: "po" });
+    const { ctx, page } = await open(1440, "light");
     try {
       const caret = (n: number) => page.locator(`[data-record-id="c-small"] thead th:nth-child(${n}) .ts-i`).evaluate((i: HTMLElement) => getComputedStyle(i).opacity);
       expect(await caret(1)).toBe("0");
@@ -252,30 +254,24 @@ describe.skipIf(!canRun)("wide when needed, in Chrome", () => {
     } finally { await ctx.close(); }
   });
 
-  it("1440: the step strip is the count, and the caption once stepping", async () => {
-    const { ctx, page } = await open(1440, "light");
-    try {
-      const pb = page.locator('[data-record-id="q1"] .pb');
-      expect(((await pb.locator(".pb-k").textContent()) || "").trim()).toMatch(/^\d+ steps$/);
-      expect(((await pb.locator(".pb-t").textContent()) || "").trim()).toBe("");
-      await pb.locator(".pb-next").click();
-      expect((await pb.locator(".pb-k").textContent()) || "").toMatch(/^Step 1 of/);
-      expect((await pb.locator(".pb-t").textContent()) || "").toContain("Reader");
-    } finally { await ctx.close(); }
-  });
+  // Deleted (stale-tests pass): no step strip since r2-drawn 3 3cdd31f (the sequence plays from its step list; r2-drawn-chrome one-player covers it).
 
-  it("1440: flow tools are an overlay at the top right, hidden until the frame is hovered or focused; zoom is 1.5x a press", async () => {
+  // Re-pinned (stale-tests pass): since c18f0c1 the tools never cover a box: top right, else bottom right (fl-tb), else a band above. This
+  // kit's flow has a box at the top right, so they sit at the bottom right.
+  it("1440: flow tools are an overlay at the bottom right (a box is at the top right), hidden until the frame is hovered or focused; zoom is 1.5x a press", async () => {
     const { ctx, page } = await open(1440, "light", { reduced: false });
     try {
       const fl = page.locator('[data-record-id="f1"] .fl');
       await fl.scrollIntoViewIfNeeded();
       await page.mouse.move(5, 5);
       const tools = fl.locator(".fl-tools");
-      const at = () => tools.evaluate((t: HTMLElement) => { const s = getComputedStyle(t); const p = t.parentElement!.getBoundingClientRect(), b = t.getBoundingClientRect(); return { pos: s.position, op: s.opacity, right: p.right - b.right, top: b.top - p.top, bottomOfTools: b.bottom - p.top }; });
+      const at = () => tools.evaluate((t: HTMLElement) => { const s = getComputedStyle(t); const p = t.parentElement!.getBoundingClientRect(), b = t.getBoundingClientRect(); return { pos: s.position, op: s.opacity, right: p.right - b.right, top: b.top - p.top, bottomOfTools: b.bottom - p.top, below: p.bottom - b.bottom, tb: t.parentElement!.classList.contains("fl-tb") }; });
       const rest = await at();
       expect(rest.pos).toBe("absolute");
       expect(rest.op).toBe("0");
-      expect(rest.top).toBeLessThan(16);
+      expect(rest.tb).toBe(true);
+      expect(rest.below).toBeGreaterThanOrEqual(0);
+      expect(rest.below).toBeLessThan(16);
       expect(rest.right).toBeLessThan(16);
       await fl.hover();
       await page.waitForTimeout(300);

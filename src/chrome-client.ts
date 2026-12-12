@@ -148,10 +148,11 @@ body{padding-bottom:calc(var(--launch) + 2*var(--s4) + env(safe-area-inset-botto
 /* Phone tuck (P18, review-IK F1): at rest the mark sits mostly off the right edge at 70%, its visible part inside the page margin, so it is never on
    the line being read (R6-9: reader prose runs to the margin since R5-1). The button grows 16px to its left while tucked, so 44px of it stays on
    screen to tap (the mark does not move inside it). It comes out on scroll up (the chrome script clears data-tuck; scrolling down sets it again),
-   while it has focus, while the Menu is open and while a pill sits beside it (data-pill). */
+   while it has keyboard focus, while the Menu is open and while a pill sits beside it (data-pill). A press does not bring it out: focus from the press
+   would shrink the button back under the finger before the click lands (the tap on its grown left edge did nothing); the Menu it opens does. */
 .launcher{transition:translate 180ms var(--ease),opacity 180ms var(--ease)}
-.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"])){translate:44px 0;opacity:.7}
-.launcher[data-tuck]:not([data-pill]):not(:focus-within):not(:has(>.launcher-btn[aria-expanded="true"]))>.launcher-btn{width:calc(var(--launch) + 16px);justify-content:flex-end;padding-right:10px}}
+.launcher[data-tuck]:not([data-pill]):not(:has(:focus-visible)):not(:has(>.launcher-btn[aria-expanded="true"])){translate:44px 0;opacity:.7}
+.launcher[data-tuck]:not([data-pill]):not(:has(:focus-visible)):not(:has(>.launcher-btn[aria-expanded="true"]))>.launcher-btn{width:calc(var(--launch) + 16px);justify-content:flex-end;padding-right:10px}}
 @media (prefers-reduced-motion:reduce){
 .launcher-btn .lc-i{animation:none;transition:none}
 .launcher-btn:hover .lc-i,.launcher-btn:focus-visible .lc-i{transform:none}

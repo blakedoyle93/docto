@@ -45,7 +45,8 @@ async function open(w: number, scheme: "light" | "dark", which: keyof typeof PAG
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
-  await page.goto(fileFor(PAGES[which]()) + (opts.hash ?? "#lens=eng&depth=all"));
+  // Re-pinned (stale-tests pass): no #lens=eng&depth=all hash, the page has one view.
+  await page.goto(fileFor(PAGES[which]()) + (opts.hash ?? ""));
   await page.waitForTimeout(400);
   if (opts.print) { await page.emulateMedia({ media: "print" }); await page.waitForTimeout(200); }
   return { ctx, page, errs };
@@ -81,8 +82,11 @@ describe.skipIf(!canRun)("schema in Chrome", () => {
         expect(word("added").length).toBe(1);
         expect(word("removed").length).toBe(1);
         expect(word("changed").length).toBe(2);
-        expect(m.rows.find((r: any) => r.cells[1] === "legacy_flag").cells[0]).toBe("- removed");
-        expect(m.rows.find((r: any) => r.cells[1] === "total").cells.join("|")).toBe("~ changed|total|int||not null, was: bigint");
+        // Re-pinned (r2-drawn 6, 90a35a0; DESIGN.md Schema): under 700px the Change column folds into the first cell, so the
+        // name cell says the mark in words too ("~ total, changed"); 1440 keeps the column.
+        const narrow = w < 700;
+        expect(m.rows.find((r: any) => r.cells[1] === (narrow ? "- legacy_flag, removed" : "legacy_flag")).cells[0]).toBe("- removed");
+        expect(m.rows.find((r: any) => r.cells[1] === (narrow ? "~ total, changed" : "total")).cells.join("|")).toBe(narrow ? "~ changed|~ total, changed|int||not null, was: bigint" : "~ changed|total|int||not null, was: bigint");
         for (const r of m.regs as any[]) { expect(r.role).toBe("region"); expect(r.label).toMatch(/ columns, changes( \(\d of \d\))?$/); expect(r.tab).toBe(Math.round(r.sw) > Math.round(r.cw) ? "0" : "-1"); }
         expect(errs).toEqual([]);
         await shot(page, `schema-${w}-${scheme}.png`);
@@ -116,17 +120,21 @@ describe.skipIf(!canRun)("schema in Chrome", () => {
   });
 
   for (const w of [1440, 390]) for (const scheme of ["light", "dark"] as const) {
-    it(`${w}px ${scheme}: the ERD scrolls inside its region, every box is a tab stop with a ring, focus lights its arrows`, async () => {
+    // Re-pinned (roving tab stops, 6232cc4 / S8 40c2170): a drawing is one tab stop, on a table, and the arrow keys go from
+    // part to part inside it (elements.ts elRove). Was: every box a tab stop.
+    it(`${w}px ${scheme}: the ERD scrolls inside its region, one tab stop on a table with a ring, the arrows reach every box, focus lights its arrows`, async () => {
       const { ctx, page, errs } = await open(w, scheme);
       try {
         await page.locator('[data-record-id="s-refunds"] button[data-set="view:erd"]').click();
         const m = await page.evaluate(() => {
           const reg = document.querySelector('[data-record-id="s-refunds"] .sch-p[data-view="erd"][data-state="changes"] .sch-erd') as HTMLElement;
           const svg = reg.querySelector("svg")!;
-          return { cw: reg.clientWidth, sw: reg.scrollWidth, tab: reg.getAttribute("tabindex"), label: reg.getAttribute("aria-label"), boxes: reg.querySelectorAll('.sch-box[tabindex="0"]').length, edges: reg.querySelectorAll(".sch-edge").length, svgW: svg.getBoundingClientRect().width, natural: Number(svg.getAttribute("width")), font: getComputedStyle(svg.querySelector(".sch-col")!).fontSize };
+          return { cw: reg.clientWidth, sw: reg.scrollWidth, tab: reg.getAttribute("tabindex"), label: reg.getAttribute("aria-label"), boxes: reg.querySelectorAll(".sch-box").length, stops: reg.querySelectorAll('[tabindex="0"]').length, firstStop: reg.querySelector('[tabindex="0"]')?.getAttribute("data-t"), edges: reg.querySelectorAll(".sch-edge").length, svgW: svg.getBoundingClientRect().width, natural: Number(svg.getAttribute("width")), font: getComputedStyle(svg.querySelector(".sch-col")!).fontSize };
         });
         expect(m.label).toBe("ERD, changes: Refunds table added, orders tightened");
         expect(m.boxes).toBe(3);
+        expect(m.stops).toBe(1);
+        expect(m.firstStop).toBe("refunds");
         expect(m.edges).toBe(2);
         // Drawn at its natural size, so the type is as written (12px), never scaled down to fit.
         expect(Math.round(m.svgW)).toBe(m.natural);
@@ -134,7 +142,9 @@ describe.skipIf(!canRun)("schema in Chrome", () => {
         expect(m.tab).toBe(Math.round(m.sw) > Math.round(m.cw) ? "0" : "-1");
         // Tab, as a keyboard reader would: the ring is for :focus-visible, which a click before it would switch off.
         await page.locator('[data-record-id="s-refunds"] button[data-set="view:erd"]').focus();
-        for (let i = 0; i < 6 && (await page.evaluate(() => document.activeElement?.getAttribute("data-t"))) !== "orders"; i++) await page.keyboard.press("Tab");
+        for (let i = 0; i < 6 && !(await page.evaluate(() => !!document.activeElement?.closest(".sch-svg"))); i++) await page.keyboard.press("Tab");
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("data-t"))).toBe("refunds");
+        for (let i = 0; i < 6 && (await page.evaluate(() => document.activeElement?.getAttribute("data-t"))) !== "orders"; i++) await page.keyboard.press("ArrowRight");
         const f = await page.evaluate(() => {
           const svg = document.querySelector('[data-record-id="s-refunds"] .sch-p[data-view="erd"][data-state="changes"] svg')!;
           const box = svg.querySelector('.sch-box[data-t="orders"]')!;
@@ -220,14 +230,6 @@ describe.skipIf(!canRun)("schema in Chrome", () => {
     } finally { await ctx.close(); }
   }, 60_000);
 
-  it("the built page shows it in each lens", async () => {
-    for (const lens of ["po", "eng", "vis"]) {
-      const { ctx, page, errs } = await open(390, "light", "example", { hash: `#lens=${lens}&depth=detail` });
-      try {
-        expect(await page.evaluate(() => document.querySelectorAll('[data-record-id="s-refunds"] .sch').length)).toBeGreaterThan(0);
-        expect(await noSideways(page)).toBe(true);
-        expect(errs).toEqual([]);
-      } finally { await ctx.close(); }
-    }
-  });
+  // Deleted (stale-tests pass): "the built page shows it in each lens". No lenses (simple by default); every other test
+  // here opens the one view.
 });

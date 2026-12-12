@@ -101,14 +101,16 @@ describe("the reader's name", () => {
 });
 
 describe("who and when on a comment and its replies", () => {
-  it("the card shows the author, the time as 'Dec 6, 14:02' and how long ago", async () => {
+  it("the card shows the author and how long ago, with the time 'Dec 6, 14:02' on hover", async () => {
     const t = await boot();
     put(t.dir, "ask-20261206T140200-aaaa01.json", raw("ask-20261206T140200-aaaa01", { created: at(14, 2).toISOString(), reader: "Jonas Weber" }));
     const p = await askPage({ src: DOC("one.md"), base: t.base, now: at(16, 2).getTime() });
     const card = p.rec("c-window").querySelector(".query")!;
     expect(card.querySelector(".q-by")!.textContent).toBe("Jonas Weber");
     const when = card.querySelector("time.q-when")!;
-    expect(when.textContent).toBe("Dec 6, 14:02 · 2 h ago");
+    // Re-pinned: the card's line says how long ago; the date and time are the hover title (the reply line still says both).
+    expect(when.textContent).toBe("· 2 h ago");
+    expect((when as unknown as { title: string }).title).toBe("Dec 6, 14:02");
     expect(when.getAttribute("datetime")).toBe(at(14, 2).toISOString());
     expect(card.getAttribute("aria-label")).toContain("by Jonas Weber");
   });

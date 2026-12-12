@@ -125,27 +125,34 @@ describe("approving writes who and when", () => {
 describe("the viewer shows who approved a record", () => {
   const page = (src: string) => parseHtml(renderDoc(parseDoc(src, "d.md").doc, undefined, { standalone: true }));
   const el = (root: El, id: string) => root.querySelectorAll(".rec").find((r) => r.getAttribute("data-record-id") === id)!;
-  it("an approved record with a name carries the line and the tooltip; one without, and a pending one, carry neither", () => {
+  // Re-pinned (r2-editing 11, 5b9ed78, P25): no stamp on the record. A reader finds who approved on the id's hover title;
+  // the author page keeps the stamp's node, hidden, for the record menu's one quiet line.
+  const authorPage = (src: string) => parseHtml(renderDoc(parseDoc(src, "d.md").doc, { token: "t", base: "b" }));
+  it("an approved record with a name carries the tooltip, and the hidden stamp on an author page; one without, and a pending one, carry neither", () => {
     const a = ok(setAttr(DOC, "d.md", { id: "c1", key: "status", value: "approved", approval: WHO }));
     const b = ok(setAttr(a.source, "d.md", { id: "r1", key: "status", value: "approved" }));
     const doc = page(b.source);
-    // Changed with the calm reader: the stamp is not a bare line in the record's footer any more, it is in a closed disclosure (Engineer lens, by CSS).
-    const line = el(doc, "c1").querySelector(".rec-foot > .appr-d > .appr")!;
-    expect(line.textContent).toBe("Approved by Dana Lee on 2026-12-07");
+    expect(el(doc, "c1").querySelector(".appr")).toBeNull();
     expect(el(doc, "c1").querySelector("summary .rid")!.getAttribute("title")).toBe("Approved by Dana Lee on 2026-12-07");
+    const line = el(authorPage(b.source), "c1").querySelector(".rec-foot > .appr")!;
+    expect(line.textContent).toBe("Approved by Dana Lee on 2026-12-07");
+    expect(line.hidden).toBe(true);
     expect(el(doc, "r1").querySelector(".appr")).toBeNull();
+    expect(el(authorPage(b.source), "r1").querySelector(".appr")).toBeNull();
     expect(el(doc, "r1").querySelector("summary .rid")!.getAttribute("title")).toBeNull();
     expect(el(page(DOC), "c1").querySelector(".appr")).toBeNull();
+    expect(el(authorPage(DOC), "c1").querySelector(".appr")).toBeNull();
   });
   it("a name with markup in it is shown as text; a pending record never shows a stale approval", () => {
     const src = DOC.replace("status=pending}\nA seat", 'status=approved approved_by="<img src=x onerror=alert(1)>" approved_on=2026-12-07}\nA seat').replace("status=pending}\nHolds", "status=pending approved_by=Old approved_on=2026-01-01}\nHolds");
-    const doc = page(src);
+    const doc = authorPage(src);
     expect(el(doc, "c1").querySelector(".appr")!.textContent).toBe("Approved by img src=x onerror=alert(1) on 2026-12-07");
+    expect(el(page(src), "c1").querySelector("summary .rid")!.getAttribute("title")).toBe("Approved by img src=x onerror=alert(1) on 2026-12-07");
     // Cleaned on read as on write: the brackets that could open markup are gone, not just escaped.
     expect(el(doc, "c1").querySelectorAll("img")).toEqual([]);
     expect(el(doc, "r1").querySelector(".appr")).toBeNull();
     // Only the day is written, by hand or not: anything else in approved_on is left out.
-    const odd = page(DOC.replace("status=pending}\nA seat", 'status=approved approved_by=Dana approved_on="yesterday"}\nA seat'));
+    const odd = authorPage(DOC.replace("status=pending}\nA seat", 'status=approved approved_by=Dana approved_on="yesterday"}\nA seat'));
     expect(el(odd, "c1").querySelector(".appr")!.textContent).toBe("Approved by Dana");
   });
 });
@@ -208,21 +215,13 @@ describe("a doc where everything is pending tells its author how to approve", ()
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("author mode: the hint is on the page while everything is pending, with the command as code (no literal backticks) and no Hide button", async () => {
-    const s = await serveDoc(DOC);
-    const p = await openPage(s, { guide: false });
-    const hint = p.document.querySelector(".au-hint")!;
-    expect(hint.querySelector("p")!.textContent).toBe(HINT.replace("<file.md>", "d.md").replace(/`/g, ""));
-    expect(hint.querySelector("p")!.textContent).not.toContain("`");
-    expect(hint.querySelector("code")!.textContent).toBe("docto approve d.md --all-pending");
-    expect(hint.querySelectorAll("button")).toEqual([]);
-  });
-
-  it("author mode: no hint once a record is approved", async () => {
-    const s = await serveDoc(ok(setAttr(DOC, "d.md", { id: "c1", key: "status", value: "approved", approval: WHO })).source);
-    const p = await openPage(s, { guide: false });
-    expect(p.document.querySelector(".au-hint")).toBeNull();
-    // (This served page is the reader's: the stamp is in the closed Engineer-lens disclosure now, not a bare line.)
-    expect(p.rec("c1").querySelector(".rec-foot .appr")!.textContent).toBe("Approved by Dana Lee on 2026-12-07");
+  // Re-pinned (D1 review flow, 3e26ffb): the author page no longer carries the hint, it counts what is left to review.
+  // The hint itself is still what build prints (above).
+  it("author mode: the page carries no pending hint, with everything pending or with one approved", async () => {
+    for (const src of [DOC, ok(setAttr(DOC, "d.md", { id: "c1", key: "status", value: "approved", approval: WHO })).source]) {
+      const p = await openPage(await serveDoc(src), { guide: false });
+      expect(p.document.querySelector(".au-hint")).toBeNull();
+      expect(p.text()).not.toContain("Everything here is pending review");
+    }
   });
 });

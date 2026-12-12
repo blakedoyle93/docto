@@ -24,33 +24,35 @@ const header = (html: string) => /<header class="bar">[\s\S]*?<\/header>/.exec(h
 const menuOf = (html: string) => { const i = html.indexOf('id="more"'); return html.slice(i, html.indexOf("<script", i)); };
 
 describe("the markup", () => {
-  it("every page has one Share control (inside the Menu) with PO, Engineer and Visual options, PO at summary and the others at detail", () => {
+  // Re-pinned (DESIGN.md, The Menu; no lenses or levels): Share is one item, Copy link.
+  it("every page has one Share control (inside the Menu) with one Copy link option", () => {
     for (const html of [READER, PLAIN, AUTHOR]) {
       const h = menuOf(html);
       expect(h.match(/id="share-btn"/g)).toHaveLength(1);
       expect(/id="more-pop"[\s\S]*id="share-btn"/.test(h)).toBe(true);
-      const opts = [...h.matchAll(/data-share="(\w+)" data-depth="(\w+)">([^<]+)</g)].map((m) => m.slice(1));
-      expect(opts).toEqual([["po", "summary", "PO view"], ["eng", "detail", "Engineer view"], ["vis", "detail", "Visual view"]]);
+      const opts = [...h.matchAll(/data-share="(\w+)">([^<]+)</g)].map((m) => m.slice(1));
+      expect(opts).toEqual([["link", "Copy link"]]);
       expect(h).toMatch(/id="share-say"[^>]*role="status"[^>]*aria-live="polite"/);
     }
   });
-  it("the reader header is the wordmark and the lens, and the one Menu is the launcher: no Add record, no select", () => {
+  // Re-pinned: no lens in the header and no View in the Menu (simple by default).
+  it("the reader header is the wordmark, and the one Menu is the launcher: no Add record, no select", () => {
     expect(header(READER)).not.toContain('id="more-btn"');
     const h = menuOf(READER);
     expect(h).toContain('id="more-btn"');
     expect(h).not.toContain('id="top-add"');
     expect(h).not.toContain("lens-sel");
-    expect(h).toContain('class="view" id="view"');
     expect(h).toContain('id="jump"');
   });
-  it("the author header is the lens and the launcher is the one Menu, no Add record; View, Share and everything else is inside the Menu", () => {
+  // Re-pinned (r1-page 5, 529f76a; Why, Contradictions, the graph and View are gone): the author's Menu holds Record feedback,
+  // Write a note, Share, Jump to, Guided steps, New doc and Dark.
+  it("the author header has no Menu and the launcher is the one Menu, no Add record; Share and everything else is inside the Menu", () => {
     const h = menuOf(AUTHOR);
     expect(h).toContain('id="more-btn"');
     expect(h).not.toContain('id="top-add"');
     const more = /id="more-pop"[\s\S]*$/.exec(h)![0];
-    for (const id of ["view", "share-btn", "jump-b", "contra-btn", "why-btn", "mi-guide", "mi-new", "mi-graph", "theme"]) expect(more, id).toContain(`id="${id}"`);
-    expect(AUTHOR.match(/id="contra-btn"/g)).toHaveLength(1);
-    expect(AUTHOR.match(/id="why-btn"/g)).toHaveLength(1);
+    for (const id of ["mi-record", "mi-note", "share-btn", "jump-b", "mi-guide", "mi-new", "theme"]) expect(more, id).toContain(`id="${id}"`);
+    expect(header(AUTHOR)).not.toContain('id="more-btn"');
     expect(AUTHOR.match(/id="theme"/g)).toHaveLength(1);
     expect(AUTHOR.match(/id="jump"/g)).toHaveLength(1);
     // The level for the whole document is chosen in the Menu only: the lens draws no row of its own.
@@ -115,54 +117,58 @@ const RECORD = `(() => { window.__copied = []; Object.defineProperty(navigator, 
 const NO_API = `(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); const e = document.execCommand.bind(document); document.execCommand = (cmd, ...a) => { if (cmd === "copy") { window.__copied.push(document.getElementById("share-url").value); return true; } return e(cmd, ...a); }; })();`;
 
 describe.skipIf(!canRun)("Share, in Chrome", () => {
-  for (const [name, url] of [["served author page", author], ["file:// reader page", reader]] as const) {
-    it(`${name}: each option copies the page address plus its lens and level, and says so politely`, async () => {
-      await withPage(1440, { init: RECORD }, url, async (page) => {
-        const base = (await page.url()).split("#")[0];
-        const want: Record<string, string> = { "PO view": "po&depth=summary", "Engineer view": "eng&depth=detail", "Visual view": "vis&depth=detail" };
-        for (const [label, tail] of Object.entries(want)) {
-          // The popover stays open after a copy (it is where "Link copied" is said), so it is opened once.
-          await openShare(page);
-          await page.locator("#share-pop button", { hasText: label }).click();
-          await page.waitForTimeout(100);
-          const copied: string[] = await page.evaluate(() => (window as any).__copied);
-          expect(copied[copied.length - 1]).toBe(`${base}#lens=${tail}`);
-          expect(await page.locator("#share-say").textContent()).toBe(`Link copied: ${label}`);
-          expect(await page.locator("#share-say").getAttribute("role")).toBe("status");
-        }
-      }, );
-    }, 60000);
-    it(`${name}: with no Clipboard API the link is selected in a text field and copied from it`, async () => {
-      await withPage(1440, { init: NO_API }, url, async (page) => {
-        await openShare(page);
-        await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
-        await page.waitForTimeout(100);
-        const copied: string[] = await page.evaluate(() => (window as any).__copied);
-        expect(copied).toHaveLength(1);
-        expect(copied[0]).toMatch(/#lens=eng&depth=detail$/);
-        expect(await page.locator("#share-say").textContent()).toBe("Link copied: Engineer view");
-      });
-    }, 60000);
-  }
-  it("the real Clipboard API holds the link afterwards (served page, permission granted)", async () => {
-    const target = await serve(false);
+  // Re-pinned (review-J J11): on a local server Copy link reaches no one, so it is not offered and Share is the downloads.
+  it("served author page: no Copy link and no note; Share is the page, Markdown and the zip", async () => {
+    await withPage(1440, { init: RECORD }, author, async (page) => {
+      await openShare(page);
+      expect(await page.locator('#share-pop [data-share="link"]').isVisible()).toBe(false);
+      expect(await page.locator("#share-note").isVisible()).toBe(false);
+      expect((await page.locator("#share-pop a[data-dl]").allTextContents())).toEqual(["Web page", "Markdown file", "Zip with comments"]);
+    });
+  }, 60000);
+  // Re-pinned (no lenses or levels): Copy link copies this page's address, with no view in it.
+  it("file:// reader page: Copy link copies the page address and says so politely", async () => {
+    await withPage(1440, { init: RECORD }, reader, async (page) => {
+      const base = (await page.url()).split("#")[0];
+      await openShare(page);
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
+      await page.waitForTimeout(100);
+      const copied: string[] = await page.evaluate(() => (window as any).__copied);
+      expect(copied).toEqual([base]);
+      expect(await page.locator("#share-say").textContent()).toBe("Link copied");
+      expect(await page.locator("#share-say").getAttribute("role")).toBe("status");
+    });
+  }, 60000);
+  it("file:// reader page: with no Clipboard API the link is selected in a text field and copied from it", async () => {
+    await withPage(1440, { init: NO_API }, reader, async (page) => {
+      await openShare(page);
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
+      await page.waitForTimeout(100);
+      const copied: string[] = await page.evaluate(() => (window as any).__copied);
+      expect(copied).toEqual([(await page.url()).split("#")[0]]);
+      expect(await page.locator("#share-say").textContent()).toBe("Link copied");
+    });
+  }, 60000);
+  // Re-pinned: a served page offers no Copy link (J11), so the real clipboard is checked on the file:// page.
+  it("the real Clipboard API holds the link afterwards (file:// page, permission granted)", async () => {
+    const target = await reader();
     const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
     try {
       const page = await ctx.newPage();
       await page.goto(target);
       await openShare(page);
-      await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
       await page.waitForTimeout(200);
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${target}#lens=eng&depth=detail`);
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(target);
     } finally { await ctx.close(); }
   }, 60000);
   it("when copying is refused outright, the field stays open with the link selected", async () => {
     const REFUSE = `(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); document.execCommand = () => false; })();`;
     await withPage(1440, { init: REFUSE }, reader, async (page) => {
       await openShare(page);
-      await page.locator("#share-pop button", { hasText: "PO view" }).click();
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
       expect(await page.locator("#share-url").isVisible()).toBe(true);
-      expect(await page.locator("#share-url").inputValue()).toMatch(/#lens=po&depth=summary$/);
+      expect(await page.locator("#share-url").inputValue()).toMatch(/reader\.html$/);
       expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).id)).toBe("share-url");
       expect(await page.locator("#share-say").textContent()).toBe("");
       // Arrow keys and End stay in the field; Esc closes, puts focus back and clears it.
@@ -176,19 +182,19 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
   it("the Menu is a menu pattern: Esc, arrows, Tab, focus back, closed items not focusable, Share's options inline", async () => {
     await withPage(1440, {}, reader, async (page) => {
       const items = page.locator("#share-pop button[data-share]");
-      for (let i = 0; i < 3; i++) expect(await items.nth(i).evaluate((e: HTMLElement) => e.getClientRects().length)).toBe(0);
+      expect(await items.count()).toBe(1);
+      expect(await items.first().evaluate((e: HTMLElement) => e.getClientRects().length)).toBe(0);
       await page.locator("#more-btn").focus();
       await page.keyboard.press("Enter");
       const at = () => page.evaluate(() => (document.activeElement as HTMLElement).textContent);
-      expect(await at()).toBe("Summary");
-      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+      // Re-pinned (r1-page 5; R5 menu first): a reader's Menu opens on Record feedback, then Share, which holds Copy link.
+      expect(await at()).toMatch(/^Record feedback/);
+      await page.keyboard.press("ArrowDown");
       expect(await at()).toBe("Share");
       await page.keyboard.press("Enter");
       expect(await page.locator("#share-btn").getAttribute("aria-expanded")).toBe("true");
-      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("PO view");
-      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("Engineer view");
-      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("Visual view");
-      await page.keyboard.press("ArrowUp"); expect(await at()).toBe("Engineer view");
+      await page.keyboard.press("ArrowDown"); expect(await at()).toBe("Copy link");
+      await page.keyboard.press("ArrowUp"); expect(await at()).toBe("Share");
       await page.keyboard.press("Escape");
       expect(await page.locator("#more-pop").isVisible()).toBe(false);
       expect(await page.locator("#share-btn").getAttribute("aria-expanded")).toBe("false");
@@ -216,49 +222,8 @@ describe.skipIf(!canRun)("Share, in Chrome", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("opening a role link, in Chrome", () => {
-  const cases: [string, string, string][] = [["po", "summary", "PO"], ["eng", "detail", "Engineer"], ["vis", "detail", "Visual"], ["eng", "summary", "Engineer"], ["po", "all", "PO"]];
-  for (const [name, url] of [["served page", async () => (await serve(false)) as string], ["file:// page", reader]] as const) {
-    it(`${name}: a link lands in its lens and level on first load, even over a level the reader chose before`, async () => {
-      for (const [lens, depth] of cases) {
-        await withPage(1440, {}, async () => (await url()) + `#lens=${lens}&depth=${depth}`, async (page) => {
-          const st = await page.evaluate(() => ({ lens: document.getElementById("doc")!.dataset.lens, on: [...document.querySelectorAll("#view .doc-depth button[aria-pressed=true]")].map((b) => (b as HTMLElement).dataset.level) }));
-          expect(st.lens, `${lens}/${depth}`).toBe(lens);
-          expect(st.on, `${lens}/${depth}`).toEqual([depth]);
-        });
-      }
-    }, 300000);
-  }
-  it("a level the reader chose earlier (kept in the browser) does not beat the level in the link", async () => {
-    let base = "";
-    await withPage(1440, {}, async () => (base = await serve(false)), async (page) => {
-      await page.locator("#more-btn").click();
-      await page.locator('#view .doc-depth button[data-level="all"]').click();
-      await page.waitForTimeout(200);
-      await page.goto("about:blank");
-      await page.goto(base + "#lens=po&depth=summary");
-      await page.waitForTimeout(300);
-      expect(await page.locator('#view .doc-depth button[aria-pressed="true"]').getAttribute("data-level")).toBe("summary");
-    });
-  }, 60000);
-  it("a bad lens in the link shows the first lens, and the depth is still taken", async () => {
-    await withPage(1440, {}, async () => (await reader()) + "#lens=nope&depth=summary", async (page) => {
-      expect(await page.evaluate(() => document.getElementById("doc")!.dataset.lens)).toBe("po");
-    });
-  }, 60000);
-  it("the link a Share option copies, opened, is the view it names", async () => {
-    await withPage(1440, { init: RECORD }, reader, async (page) => {
-      await openShare(page);
-      await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
-      const link: string = await page.evaluate(() => (window as any).__copied[0]);
-      await page.goto("about:blank");
-      await page.goto(link);
-      await page.waitForTimeout(300);
-      expect(await page.evaluate(() => document.getElementById("doc")!.dataset.lens)).toBe("eng");
-      expect(await page.locator('#view .doc-depth button[aria-pressed="true"]').getAttribute("data-level")).toBe("detail");
-    });
-  }, 60000);
-});
+// Deleted (stale-tests pass): "opening a role link, in Chrome" (5 tests). #lens= and depth= links are gone with the lenses and
+// levels; Copy link copies the page address (above).
 
 const bar = (page: any) => page.evaluate(() => {
   const r = document.querySelector(".bar")!.getBoundingClientRect();
@@ -271,7 +236,7 @@ const bar = (page: any) => page.evaluate(() => {
 
 describe.skipIf(!canRun)("the author's top bar, in Chrome", () => {
   for (const w of [1440, 390, 320]) {
-    it(`${w}: the bar shows only the lens (the Menu is the launcher), targets are 44px on a phone, nothing scrolls sideways`, async () => {
+    it(`${w}: the bar shows no Menu (the Menu is the launcher), targets are 44px on a phone, nothing scrolls sideways`, async () => {
       await withPage(w, { touch: w < 700 }, author, async (page) => {
         const b = await bar(page);
         expect(b.over).toBe(false);
@@ -291,17 +256,7 @@ describe.skipIf(!canRun)("the author's top bar, in Chrome", () => {
   it("light and dark both draw the bar without a page error", async () => {
     for (const scheme of ["light", "dark"] as const) await withPage(1440, { scheme }, author, async (page) => { expect((await bar(page)).over).toBe(false); });
   }, 60000);
-  it("the lens control still switches the pull, and the Menu's level sets it for the whole doc and shuts the Menu", async () => {
-    await withPage(1440, {}, author, async (page) => {
-      await page.locator('.lens input[value="eng"] + label').click();
-      expect(await page.evaluate(() => document.getElementById("doc")!.dataset.lens)).toBe("eng");
-      await page.locator("#more-btn").click();
-      await page.locator('#view .doc-depth button[data-level="summary"]').click();
-      await page.waitForTimeout(200);
-      expect(await page.evaluate(() => document.location.hash)).toContain("depth=summary");
-      expect(await page.locator("#more-pop").isVisible()).toBe(false);
-    });
-  }, 60000);
+  // Deleted (stale-tests pass): "the lens control still switches the pull, and the Menu's level sets it". No lenses or levels.
 });
 
 describe.skipIf(!canRun)("the More menu, in Chrome", () => {
@@ -326,12 +281,14 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
         const open = await rects(page);
         before.forEach((v, i) => expect(Math.abs(v - open[i]!), `box ${i}`).toBeLessThan(0.5));
         // Keyboard entry lands on the first item; the items are in the order the brief names.
-        expect(await label(page)).toBe("Summary");
+        // Re-pinned (r1-page 5, 529f76a): three groups, feedback first. Jump to is there only where the outline rail is not (390);
+        // Guided steps only while the steps have something left to ask (none here); Import comments shows on a served author page.
+        expect(await label(page)).toMatch(/^Record feedback/);
         const names: string[] = [];
         for (let i = 0; i < 16; i++) { const l = await label(page); if (names.includes(l)) break; names.push(l); await page.keyboard.press("ArrowDown"); }
-        expect(names.map((n) => n.replace(/\d+$|\s*\(.*\)$/g, "").trim())).toEqual(["Summary", "Detail", "All", "Share", "Jump to", "Contradictions", "Why we chose this", "Guided steps", "New doc", "Record", "Voice note", "Record graph", "Comments", "Dark"]);
+        expect(names.map((n) => (n.startsWith("Record feedback") ? "Record feedback" : n))).toEqual(["Record feedback", "Write a note", "Share", ...(w < 1000 ? ["Jump to"] : []), "Import comments", "New doc", "Dark"]);
         for (const e of await page.locator("#more-pop button, #more-pop a").all()) if (await e.isVisible()) expect((await e.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        await page.keyboard.press("Home"); expect(await label(page)).toBe("Summary");
+        await page.keyboard.press("Home"); expect(await label(page)).toMatch(/^Record feedback/);
         await page.keyboard.press("End"); expect(await label(page)).toBe("Dark");
         await page.keyboard.press("Escape");
         expect(await page.locator("#more-pop").isVisible()).toBe(false);
@@ -345,8 +302,9 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
       });
     }, 60000);
   }
-  it("Jump to opens the sections inside the menu, a section link goes there, and the menu shuts", async () => {
-    await withPage(1440, {}, author, async (page) => {
+  // Re-pinned (U6): at 1440 the outline rail is the way to a section and Jump to is not in the Menu; it is at 390.
+  it("390: Jump to opens the sections inside the menu, a section link goes there, and the menu shuts", async () => {
+    await withPage(390, {}, author, async (page) => {
       await page.locator("#more-btn").click();
       expect(await page.locator("#jump-pop").isVisible()).toBe(false);
       await page.locator("#jump-b").click();
@@ -361,30 +319,9 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
       expect(await page.evaluate(() => document.activeElement!.textContent)).toBe(title);
     });
   }, 60000);
-  it("Contradictions, Why we chose this and Record graph each do what they did, and focus is never lost", async () => {
-    await withPage(1440, {}, author, async (page) => {
-      await page.locator("#more-btn").click();
-      await page.locator("#contra-btn").click();
-      expect(await page.locator("#contra").isVisible()).toBe(true);
-      expect(await page.locator("#more-pop").isVisible()).toBe(false);
-      await page.keyboard.press("Escape");
-      expect(await page.locator("#contra").isVisible()).toBe(false);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
-      await page.locator("#more-btn").click();
-      await page.locator("#why-btn").click();
-      expect(await page.evaluate(() => document.body.classList.contains("view-why"))).toBe(true);
-      await page.locator("#more-btn").click();
-      expect(await page.locator("#why-btn").getAttribute("aria-pressed")).toBe("true");
-      await page.locator("#why-btn").click();
-      expect(await page.evaluate(() => document.body.classList.contains("view-why"))).toBe(false);
-      await page.locator("#more-btn").click();
-      await page.locator("#mi-graph").click();
-      expect(await page.locator(".graph-panel").evaluate((e: HTMLDetailsElement) => e.open)).toBe(true);
-      expect(await page.locator(".graph-panel > summary").isVisible()).toBe(true);
-      expect(await page.evaluate(() => document.activeElement!.tagName)).toBe("SUMMARY");
-    });
-  }, 60000);
-  it("the theme toggle is in the menu and works; Guided steps and New doc open from it", async () => {
+  // Deleted (stale-tests pass): "Contradictions, Why we chose this and Record graph each do what they did". All three left the Menu.
+  // Re-pinned: Guided steps is in the Menu only while the steps have something left to ask (author-client.ts); this doc has none.
+  it("the theme toggle is in the menu and works; New doc opens from it; Guided steps is not offered with nothing left to ask", async () => {
     await withPage(1440, {}, author, async (page) => {
       await page.locator("#more-btn").click();
       await page.locator("#theme").click();
@@ -398,8 +335,7 @@ describe.skipIf(!canRun)("the More menu, in Chrome", () => {
       await page.locator(".au-bar .au-barx").click();
       expect(await page.locator(".au-bar").isVisible()).toBe(false);
       await page.locator("#more-btn").click();
-      await page.locator("#mi-guide").click();
-      expect(await page.locator("#more-pop").isVisible()).toBe(false);
+      expect(await page.locator("#mi-guide").isVisible()).toBe(false);
     });
   }, 60000);
 });
@@ -414,52 +350,50 @@ const CONTRAST = `(() => {
   window.__edge = (el) => { const bg = bgOf(el.parentElement); const c = rgba(getComputedStyle(el).borderTopColor); const f = [0, 1, 2].map((i) => c[i] * c[3] + bg[i] * (1 - c[3])); const a = L(f), b = L(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
 })();`;
 
-describe.skipIf(!canRun)("every bar control reads in every state, both themes", () => {
+// Re-pinned: the bar's lens is gone (no lenses); the controls a reader reads are the Menu's items now. The open Menu is the mark.
+describe.skipIf(!canRun)("every Menu control reads in every state, both themes", () => {
   for (const scheme of ["light", "dark"] as const) {
-    it(`${scheme}: text is 4.5:1 at rest, on hover and open; the selected lens is a paper segment, not a solid`, async () => {
+    it(`${scheme}: Menu item text is 4.5:1 at rest and on hover; the open Menu is the mark held large, no fill`, async () => {
       await withPage(1440, { scheme }, author, async (page) => {
         await page.evaluate(CONTRAST);
-        const ratio = (sel: string) => page.locator(sel).first().evaluate((e: Element) => (window as any).__ratio(e));
-        // The Menu is the logo launcher now: it has no text to read, so only its open fill is checked (a tint over paper, never a solid).
-        const sels = ['.lens input[value="po"] + label', '.lens input[value="eng"] + label'];
-        for (const sel of sels) expect(await ratio(sel), `rest ${sel}`).toBeGreaterThanOrEqual(4.5);
-        for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
-        await page.mouse.move(5, 400); await page.waitForTimeout(300);
         await page.locator("#more-btn").click(); await page.waitForTimeout(300);
         expect(await page.locator("#more-btn").evaluate((e: Element) => getComputedStyle(e).backgroundImage), "open Menu is the mark held large, no fill").toBe("none");
+        const ratio = (sel: string) => page.locator(sel).first().evaluate((e: Element) => (window as any).__ratio(e));
+        const sels = [".hm-rec-t", "#mi-note", "#share-btn", "#mi-new", "#theme"];
+        for (const sel of sels) expect(await ratio(sel), `rest ${sel}`).toBeGreaterThanOrEqual(4.5);
+        for (const sel of sels) { await page.locator(sel).first().hover(); await page.waitForTimeout(300); expect(await ratio(sel), `hover ${sel}`).toBeGreaterThanOrEqual(4.5); }
         await page.keyboard.press("Escape");
-        expect(await page.locator(".lens input:checked + label").evaluate((e: Element) => getComputedStyle(e).fontWeight)).toBe("600");
       });
     }, 90000);
   }
 });
 
 describe.skipIf(!canRun)("320 wide", () => {
-  it("the author's Menu keeps every word whole and inside the screen, with the level buttons in it", async () => {
+  // Re-pinned: the level buttons are gone; every one-line item (all but Record feedback's two-line row) keeps its words on one line.
+  it("the author's Menu keeps every word whole and inside the screen", async () => {
     await withPage(320, { touch: true }, author, async (page) => {
       await page.locator("#more-btn").tap();
       const r = await page.evaluate(() => {
         const pop = document.querySelector("#more-pop") as HTMLElement;
         const b = pop.getBoundingClientRect();
-        const lines = [...pop.querySelectorAll("#view button")].map((x) => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size; });
+        const items = [...pop.querySelectorAll(":scope .hm-i:not(.hm-rec)")].filter((x) => x.getClientRects().length > 0);
+        const lines = items.map((x) => { const g = document.createRange(); g.selectNodeContents(x); return new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size; });
         return { lines, n: lines.length, l: b.left, r: b.right, wide: pop.scrollWidth > pop.clientWidth + 1 };
       });
-      expect(r.n).toBe(3);
-      expect(r.lines.every((n) => n === 1)).toBe(true);
+      expect(r.n).toBeGreaterThanOrEqual(4);
+      expect(r.lines.every((n) => n === 1), JSON.stringify(r)).toBe(true);
       expect(r.l).toBeGreaterThanOrEqual(0); expect(r.r).toBeLessThanOrEqual(320); expect(r.wide).toBe(false);
     });
   }, 60000);
   for (const [name, html] of [["plain build", PLAIN_S], ["reader build", READER]] as const) {
-    it(`${name}: 44px targets, a lens that is not squeezed, no sideways scroll`, async () => {
+    // Re-pinned: no lens in the bar.
+    it(`${name}: 44px targets, no sideways scroll`, async () => {
       await withPage(320, { touch: true }, async () => fileUrl(`w320-${name[0]}.html`, html), async (page) => {
         const r = await page.evaluate(() => {
           const vis = (e: Element) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
-          const lens = document.querySelector(".lens .opts")!.getBoundingClientRect();
-          return { over: document.documentElement.scrollWidth > innerWidth + 1, lens: lens.width, small: [...document.querySelectorAll(".bar button")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44), segs: [...document.querySelectorAll(".lens label")].map((l) => Math.round(l.getBoundingClientRect().width)) };
+          return { over: document.documentElement.scrollWidth > innerWidth + 1, small: [...document.querySelectorAll(".bar button")].filter(vis).map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, w, h]) => (w as number) < 44 || (h as number) < 44) };
         });
-        // Wave 2: Review N sits beside the Menu, so at 320 each segment is a 44px target (PO, Eng, Vis), not 56px.
-        expect(r.over).toBe(false); expect(r.lens).toBeGreaterThanOrEqual(132); expect(r.small).toEqual([]);
-        for (const w of r.segs) expect(w).toBeGreaterThanOrEqual(44);
+        expect(r.over).toBe(false); expect(r.small).toEqual([]);
       });
     }, 60000);
   }
@@ -475,34 +409,25 @@ describe.skipIf(!canRun)("the reader keeps its pink focus ring", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page", () => {
-  it("Why we chose this has a visible way back in its own heading, and the menu item carries no count or On while pressed", async () => {
-    await withPage(1440, {}, author, async (page) => {
-      await page.locator("#more-btn").click(); await page.locator("#why-btn").click();
-      expect(await page.locator("#why-back").isVisible()).toBe(true);
-      await page.locator("#more-btn").click();
-      expect(await page.locator("#why-btn .why-c").isVisible()).toBe(false);
-      expect(await page.locator("#why-btn").evaluate((e: Element) => getComputedStyle(e, "::after").content)).toMatch(/none|normal/);
-      await page.keyboard.press("Escape");
-      await page.locator("#why-back").click();
-      expect(await page.evaluate(() => document.body.classList.contains("view-why"))).toBe(false);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("doc");
-    });
-  }, 60000);
+describe.skipIf(!canRun)("Share honesty, order and focus on the author page", () => {
+  // Deleted (stale-tests pass): "Why we chose this has a visible way back in its own heading". The Why view is gone.
+  // Re-pinned (review-J J11): a served author page offers no Copy link and needs no caption; a file:// page says the link only
+  // opens on this computer, and the link it copies has no query.
   it("Share says where a link opens, drops the query and never shows a home path", async () => {
-    const seen: string[] = [];
     await withPage(1440, { init: RECORD }, async () => (await serve(true)) + "?guide=1", async (page) => {
       await openShare(page);
-      const note = await page.locator("#share-note").textContent();
-      expect(note).toMatch(/author page/); expect(note).toMatch(/only works on this computer/);
-      await page.locator("#share-pop button", { hasText: "PO view" }).click();
-      seen.push(...(await page.evaluate(() => (window as any).__copied)));
-      expect(seen[0]).not.toContain("?");
+      expect(await page.locator("#share-note").isVisible()).toBe(false);
+      expect(await page.locator('#share-pop [data-share="link"]').isVisible()).toBe(false);
       expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
     });
-    await withPage(1440, {}, reader, async (page) => {
+    await withPage(1440, { init: RECORD }, async () => (await reader()) + "?guide=1", async (page) => {
       await openShare(page);
       expect(await page.locator("#share-note").textContent()).toBe("This link only opens on this computer.");
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
+      await page.waitForTimeout(100);
+      const seen: string[] = await page.evaluate(() => (window as any).__copied);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).not.toContain("?");
       expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
     });
   }, 60000);
@@ -510,34 +435,31 @@ describe.skipIf(!canRun)("Why, Share honesty, order and focus on the author page
     const SLOW = `(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => new Promise((r) => setTimeout(r, 300)) }, configurable: true }); })();`;
     await withPage(1440, { init: SLOW }, reader, async (page) => {
       await openShare(page);
-      await page.locator("#share-pop button", { hasText: "PO view" }).click();
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
       await page.keyboard.press("Escape");
       await page.waitForTimeout(500);
       await openShare(page);
       expect(await page.locator("#share-say").textContent()).toBe("");
     });
   }, 60000);
-  it("390: Tab order is reading order (lens, then the comments count; the launcher is last in the page, as it is last on screen)", async () => {
+  // Re-pinned: the lens is gone, so the header holds no control before the comments count; what stays is that the launcher
+  // is last in the page, as it is last on screen.
+  it("390: the launcher is last in the page, as it is last on screen", async () => {
     await withPage(390, { touch: false }, author, async (page) => {
-      await page.locator('.lens input:checked').focus();
-      await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("cm-chip");
-      const pos = await page.evaluate(() => [".lens .opts", "#cm-chip"].map((s) => { const b = document.querySelector(s)!.getBoundingClientRect(); return [b.y, b.x]; }));
-      for (let i = 1; i < pos.length; i++) { const [ay, ax] = pos[i - 1]!, [by, bx] = pos[i]!; expect(by > ay + 10 || (Math.abs(by - ay) <= 10 && bx > ax), `step ${i}`).toBe(true); }
       expect(await page.evaluate(() => !!(document.querySelector("main")!.compareDocumentPosition(document.getElementById("more-btn")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+      const b = (await page.locator("#more-btn").boundingBox())!;
+      expect(b.y + b.height).toBeGreaterThan(800 / 2);
     });
   }, 60000);
-  it("the buttons that open panels name them, and a redraw hands focus back to More", async () => {
+  // Re-pinned: Record graph left the Menu, and a #lens= hash no longer redraws the page; New doc still names its panel and
+  // puts focus in it.
+  it("the button that opens a panel names it, and focus goes into the panel", async () => {
     await withPage(1440, {}, author, async (page) => {
       expect(await page.locator("#au-bar").count()).toBe(1);
       await page.locator("#more-btn").click();
-      expect(await page.locator("#mi-graph").getAttribute("aria-controls")).toBe("graph-panel");
-      expect(await page.locator("#graph-panel").count()).toBe(1);
+      expect(await page.locator("#mi-new").getAttribute("aria-controls")).toBe("au-bar");
       await page.locator("#mi-new").click();
       expect(await page.evaluate(() => !!document.activeElement!.closest(".au-bar"))).toBe(true);
-      await page.evaluate(() => { location.hash = "#lens=eng"; });
-      await page.waitForTimeout(400);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("more-btn");
     });
   }, 60000);
 });
@@ -548,7 +470,7 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
     const LATE = `(() => { Object.defineProperty(navigator, "clipboard", { value: { writeText: () => new Promise((_, no) => setTimeout(() => no(new Error("no")), 400)) }, configurable: true }); })();`;
     await withPage(1440, { init: LATE }, reader, async (page) => {
       await openShare(page);
-      await page.locator("#share-pop button", { hasText: "PO view" }).click();
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
       await page.keyboard.press("Escape");
       await page.waitForTimeout(800);
       await openShare(page);
@@ -557,13 +479,8 @@ describe.skipIf(!canRun)("last round, in Chrome", () => {
       expect(await page.locator("#share-pop").innerText()).not.toMatch(/\/(Users|var|tmp|private)\//);
     });
   }, 60000);
-  it("print: Back to the doc and the reader's View button are not on paper", async () => {
-    await withPage(1440, {}, author, async (page) => {
-      await page.locator("#more-btn").click(); await page.locator("#why-btn").click();
-      expect(await page.locator("#why-back").isVisible()).toBe(true);
-      await page.emulateMedia({ media: "print" });
-      expect(await page.locator("#why-back").isVisible()).toBe(false);
-    });
+  // Re-pinned: the Why view and its Back to the doc are gone; the reader's launcher is still off paper.
+  it("print: the reader's Menu launcher is not on paper", async () => {
     await withPage(1440, {}, reader, async (page) => {
       expect(await page.locator("#more-btn").isVisible()).toBe(true);
       await page.emulateMedia({ media: "print" });

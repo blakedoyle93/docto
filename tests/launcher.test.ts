@@ -20,11 +20,12 @@ const headerOf = (html: string) => /<header class="bar">[\s\S]*?<\/header>/.exec
 
 describe("the launcher: markup", () => {
   for (const [name, html] of [["reader", READER], ["author", AUTHOR]] as const) {
-    it(`${name}: one launcher button named Docto menu, closed, outside the header, holding the same items`, () => {
+    // Re-pinned: the visible name is Doctopus (the CLI stays docto), and the header's old review button is gone.
+    it(`${name}: one launcher button named Doctopus menu, closed, outside the header, holding the same items`, () => {
       expect(html.match(/id="more-btn"/g)).toHaveLength(1);
-      expect(html).toMatch(/<button type="button" class="[^"]*launcher-btn[^"]*" id="more-btn" aria-label="Docto menu" aria-expanded="false" aria-controls="more-pop">/);
+      expect(html).toMatch(/<button type="button" class="[^"]*launcher-btn[^"]*" id="more-btn" aria-label="Doctopus menu" aria-expanded="false" aria-controls="more-pop">/);
       expect(headerOf(html)).not.toContain("more-btn");
-      expect(headerOf(html)).toContain('id="review-btn"');
+      expect(headerOf(html)).not.toContain('id="review-btn"');
       const pop = html.slice(html.indexOf('id="more-pop"'), html.indexOf('id="more-pop"') + 3000);
       for (const id of ["share-btn", "jump-b", "theme"]) expect(pop, id).toContain(`id="${id}"`);
     });
@@ -65,8 +66,8 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
         const vh = w < 700 ? 800 : 900;
         const btn = await rect(page, "#more-btn");
         expect(btn.w).toBeGreaterThanOrEqual(44); expect(btn.h).toBeGreaterThanOrEqual(44);
-        // Under 700px the rest state is the phone tuck (r2-chrome F1): 55% of the 56px mark past the 16px inset.
-        expect(w - btn.r, "16px from the right edge").toBeCloseTo(w < 700 ? 16 - 0.55 * 56 : 16, 0);
+        // Under 700px the rest state is the phone tuck (r2-chrome F1). Re-pinned (R6-9): it slides 44px past the 16px inset.
+        expect(w - btn.r, "16px from the right edge").toBeCloseTo(w < 700 ? 16 - 44 : 16, 0);
         expect(vh - btn.b, "16px from the bottom edge").toBeCloseTo(16, 0);
         // The header keeps no Menu and does not scroll sideways.
         expect(await page.evaluate(() => document.querySelector(".bar #more-btn"))).toBeNull();
@@ -168,16 +169,21 @@ describe.skipIf(!canRun)("the launcher in Chrome", () => {
     try {
       await ph.page.evaluate(() => scrollTo(0, 600)); await ph.page.waitForTimeout(250);
       // Reduced motion keeps the phone tuck's place (r2-chrome F1) and drops the slide.
-      expect(await ph.page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.transitionDuration; })).toBe("55%|0s");
+      expect(await ph.page.evaluate(() => { const c = getComputedStyle(document.getElementById("more")!); return c.translate + "|" + c.transitionDuration; })).toBe("44px|0s");
     } finally { await ph.ctx.close(); }
   }, 60000);
-  it("phone tuck: at rest 55% off the right edge at 70% opacity (r2-chrome F1), out at once on scroll up, tucked again on scroll down", async () => {
+  // Re-pinned (R6-9): the tuck is 44px, not 55%, so the visible part stays inside the page margin.
+  it("phone tuck: at rest 44px off the right edge at 70% opacity (r2-chrome F1, R6-9), out at once on scroll up, tucked again on scroll down", async () => {
     const { ctx, page } = await open(READER, 390, "light", { reduced: false });
     try {
       const st = () => page.evaluate(() => { const e = document.getElementById("more")!, c = getComputedStyle(e); return { tuck: e.hasAttribute("data-tuck"), t: c.translate, o: c.opacity }; });
-      expect(await st()).toEqual({ tuck: true, t: "55%", o: "0.7" });
+      expect(await st()).toEqual({ tuck: true, t: "44px", o: "0.7" });
       await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(700);
       expect((await st()).tuck, "still tucked after scrolling stops").toBe(true);
+      // R5-9: the browser's own scrolling never brings it out; only scrolling after the reader's first wheel, touch, key or press does.
+      await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(250);
+      expect((await st()).tuck, "an unarmed scroll up keeps it tucked").toBe(true);
+      await page.evaluate(() => { dispatchEvent(new WheelEvent("wheel", { deltaY: 1 })); scrollTo(0, 500); }); await page.waitForTimeout(250);
       await page.evaluate(() => scrollTo(0, 400)); await page.waitForTimeout(250);
       expect((await st()).tuck, "scroll up brings it out at once").toBe(false);
       await page.evaluate(() => scrollTo(0, 1000)); await page.waitForTimeout(300);

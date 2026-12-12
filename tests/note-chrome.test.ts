@@ -93,8 +93,9 @@ const shot = (page: any, name: string) => process.env.DOCTO_SHOTS ? page.screens
 
 describe.skipIf(!canRun)("a note in the page", () => {
   for (const w of [1440, 390]) for (const scheme of ["light", "dark"] as const) {
-    it(`${w}px ${scheme}: plain text on the claim's left edge, no chip, ring, label or No source, pending and draft marked`, async () => {
-      const { ctx, page, errs } = await open(w, scheme, "#lens=eng&depth=all");
+    // Re-pinned (U2b, cb938ab): review state is the author's, so on this reader page a pending note carries no mark; a draft does.
+    it(`${w}px ${scheme}: plain text on the claim's left edge, no chip, ring, label or No source, draft marked, pending unmarked for a reader`, async () => {
+      const { ctx, page, errs } = await open(w, scheme, "");
       try {
         const m = await page.evaluate(() => {
           const vis = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.closest("[hidden]"); };
@@ -136,7 +137,7 @@ describe.skipIf(!canRun)("a note in the page", () => {
         expect(m.ids["n-plain"]!.bw).toBe("0px");
         expect(m.ids["n-plain"]!.marks).toEqual([]);
         expect(m.ids["n-plain"]!.style).toBe("normal");
-        expect(m.ids["n-pend"]!.marks).toEqual(["Needs your review"]);
+        expect(m.ids["n-pend"]!.marks).toEqual([]);
         expect(m.ids["n-draft"]!.marks).toEqual(["Draft"]);
         for (const id of ["n-info", "n-tip"]) expect(m.ids[id]!.bw, id).toBe("2px");
         expect(m.ids["n-warn"]!.bw).toBe("4px");
@@ -157,39 +158,25 @@ describe.skipIf(!canRun)("a note in the page", () => {
     });
   }
 
-  it("Summary shows the depth=summary note and not the detail ones; All shows every note", async () => {
-    const { ctx, page, errs } = await open(1440, "light", "#lens=po&depth=summary");
+  // Deleted (stale-tests pass): "Summary shows the depth=summary note and not the detail ones; All shows every note". No levels:
+  // every note is on the one view (the test below).
+  // Re-pinned (one view, no lenses; U2b): every note is on the page, and print shows it plain; a reader sees no pending mark.
+  it("the one view carries every note, and print shows it plain", async () => {
+    const { ctx, page } = await open(1440, "light", "");
     try {
       const shown = () => page.evaluate(() => [...document.querySelectorAll('[data-type="note"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.closest("[hidden]"); }).map((e) => e.getAttribute("data-record-id")));
-      expect(await shown()).toEqual(["n-sum"]);
-      await shot(page, "note-summary-1440-light.png");
-      await page.goto(page.url().split("#")[0] + "#lens=po&depth=all");
-      await page.reload();
-      await page.waitForTimeout(300);
       expect((await shown()).sort()).toEqual(["n-draft", "n-info", "n-pend", "n-plain", "n-sum", "n-tip", "n-warn"]);
-      expect(errs).toEqual([]);
+      expect(await page.locator("#rec-n-pend .status:visible").count()).toBe(0);
+      await page.emulateMedia({ media: "print" });
+      await page.waitForTimeout(200);
+      expect(await page.locator("#rec-n-plain").isVisible()).toBe(true);
+      expect(await page.locator("#rec-n-pend").isVisible()).toBe(true);
     } finally { await ctx.close(); }
-  });
-
-  it("every lens carries a note by default, and print shows it plain with its pending mark", async () => {
-    for (const lens of ["po", "eng", "vis"]) {
-      const { ctx, page } = await open(1440, "light", `#lens=${lens}&depth=all`);
-      try {
-        expect(await page.locator("#rec-n-plain").isVisible(), lens).toBe(true);
-        expect(await page.locator("#rec-n-pend .status").first().textContent(), lens).toBe("Needs your review");
-        if (lens === "po") {
-          await page.emulateMedia({ media: "print" });
-          await page.waitForTimeout(200);
-          expect(await page.locator("#rec-n-plain").isVisible()).toBe(true);
-          expect(await page.locator("#rec-n-pend .status").first().isVisible()).toBe(true);
-        }
-      } finally { await ctx.close(); }
-    }
   });
 
   for (const scheme of ["light", "dark"] as const) {
     it(`${scheme}: each callout rule is 3:1 against the page, the tint differs from it, and warn says Caution on screen`, async () => {
-      const { ctx, page } = await open(1440, scheme, "#lens=po&depth=all");
+      const { ctx, page } = await open(1440, scheme, "");
       try {
         const m = await page.evaluate(() => {
           const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
@@ -217,7 +204,7 @@ describe.skipIf(!canRun)("a note in the page", () => {
   }
 
   it("forced colours: the callout rules are still drawn, and the lead word is still there", async () => {
-    const { ctx, page } = await open(1440, "light", "#lens=po&depth=all");
+    const { ctx, page } = await open(1440, "light", "");
     try {
       await page.emulateMedia({ forcedColors: "active" });
       await page.waitForTimeout(200);

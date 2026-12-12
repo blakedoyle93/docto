@@ -24,6 +24,10 @@ const GRID_SRC = CALM_SRC.replace("title: Ferry bookings that vanish\n", "title:
 A claim nobody has approved yet: the Saturday gate count is still a guess.
 :::
 
+:::claim{id=c-rel section=what depth=summary status=approved}
+The hold runs out before the provider answers on a slow Saturday, which is the [availability risk](#r-avail).
+:::
+
 :::decision{id=d-verbal section=risks depth=summary date=2026-12-02 decided_by="Mara Okafor" source=verbal state=made status=approved}
 Keep the hold at ten minutes until the provider confirms the charge.
 :::
@@ -31,7 +35,10 @@ Keep the hold at ten minutes until the provider confirms the charge.
 :::impact{id=i-orders section=data depth=summary who="Paid orders that lost their seats" count=214 of=9120 unit="orders in 8 weeks" source="Orders export" confidence=5 status=approved}
 :::
 `;
-const MOCK_SRC = readFileSync(join(__dirname, "..", "examples", "reap-mock", "doc.md"), "utf8");
+// Re-pinned (R3-E, 2026-12-11; DESIGN.md Mock): only a section's one mock goes beside the text, and reap-mock's journey
+// section also holds a flow and a second mock (so it stacks). The fixture is that section's first mock alone, with a claim.
+const REAP = readFileSync(join(__dirname, "..", "examples", "reap-mock", "doc.md"), "utf8");
+const MOCK_SRC = `---\ntitle: One mock\nsections:\n  - id: journey\n    title: Journey\n---\n\n:::claim{id=c-lead section=journey depth=summary status=approved approved_by=Blake approved_on=2026-12-07}\nA reader walks the booking path below, one screen at a time, and sees where the hold is placed and when it is let go.\n:::\n\n` + /:::mock\{id=m-path [\s\S]*?\n:::\n/.exec(REAP)![0];
 
 describe("markup: the grid tokens and what moved out of the record", () => {
   const html = render(GRID_SRC);
@@ -45,19 +52,22 @@ describe("markup: the grid tokens and what moved out of the record", () => {
     expect(html).not.toMatch(/\.sec-head>h2::before\{[^}]*brand-pink/);
     expect(html).toMatch(/\.sec-head>h2::before\{[^}]*counter\(sec\)/);
   });
-  it("Review N in the top bar is the one pending readout: the Menu carries no dot and no count, and nothing sits under the title", () => {
-    // Wave 2: Review N replaced the chip under the title, the Menu's dot and name, and each section's count.
+  // Re-pinned (R4-1, P25): the old Review N button is gone from the bar; the doc header's status slot is the one pending
+  // readout ("N to review"). The launcher is named Doctopus menu.
+  it("the status slot is the one pending readout: the Menu carries no dot and no count, and the bar has no Review button", () => {
     const btn = /<button[^>]*id="more-btn"[\s\S]*?<\/button>/.exec(html)![0];
-    expect(btn).toContain('aria-label="Docto menu"'); // the launcher's name, with no count in it
+    expect(btn).toContain('aria-label="Doctopus menu"'); // the launcher's name, with no count in it
     expect(btn).not.toContain('class="menu-dot"');
     expect(html).not.toContain('class="pend-n"');
     const bar = html.slice(html.indexOf('<header class="bar"'), html.indexOf("</header>"));
-    expect(bar).toMatch(/<button type="button" class="review-btn" id="review-btn" data-ids="[^"]*\bc-pend\b/);
+    expect(bar).not.toContain("review-btn");
+    expect(/<div class="doc-sl" id="doc-sl"[\s\S]*?<\/div>/.exec(html)![0].replace(/<[^>]+>/g, "")).toMatch(/^2 to review/);
   });
-  it("a pending record has no visible 'Needs your review' row and its section does not count it", () => {
+  // Re-pinned (U2b, cb938ab): review state is the author's. A reader's page puts no word on a pending record, not even a
+  // screen-reader one; its section does not count it.
+  it("a pending record has no 'Needs your review' row and its section does not count it", () => {
     const rec = /<details class="rec[^"]*" id="rec-c-pend"[\s\S]*?<\/summary>/.exec(html)![0];
-    expect(rec).not.toMatch(/class="status status-pending"/);
-    expect(rec).toMatch(/class="status status-pending vh">Needs your review/);
+    expect(rec).not.toMatch(/status-pending/);
     expect(html).not.toContain('class="sec-pend"');
   });
   it("a decision row has no outlined pill and no initials avatar", () => {
@@ -104,37 +114,46 @@ async function open(w: number, scheme: "light" | "dark", html: string, o: { js?:
 const shot = (page: any, name: string, full = true) => process.env.DOCTO_SHOTS ? page.screenshot({ path: join(process.env.DOCTO_SHOTS, name), fullPage: full }) : Promise.resolve();
 const GRID = render(GRID_SRC);
 const MOCK = render(MOCK_SRC);
-const ALL = "#lens=po&depth=all";
 
 describe.skipIf(!canRun)("one left edge, the composite, no sideways scroll", () => {
   for (const w of [1440, 1100, 390, 320]) for (const scheme of ["light", "dark"] as const) {
     it(`${w}px ${scheme}: wordmark, h1, meta, h2, text, chart and rail share the grid; nothing overlaps; no sideways scroll`, async () => {
-      const { ctx, page, errs } = await open(w, scheme, GRID, { hash: ALL });
+      const { ctx, page, errs } = await open(w, scheme, GRID);
       try {
         const m = await page.evaluate(() => {
           const box = (q: string, outer = false) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { l: r.left + (outer ? 0 : parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)), r: r.right, w: r.width, t: r.top, b: r.bottom }; };
           const rect = (e: Element) => e.getBoundingClientRect();
-          const rails = [...document.querySelectorAll("main .rbody > .rail > :is(.conns,.ev-chip,.evidence,.ev-pending,.query,.rail-note)")].filter((e) => rect(e).width > 0);
+          // Re-pinned (S9 quiet rail, 535444f): sources and pending evidence sit under the text; the rail holds the relations row
+          // (.rel) and comments. c-rel links to r-avail so this fixture draws one.
+          const rails = [...document.querySelectorAll("main .rbody > .rail > :is(.rel,.query)")].filter((e) => rect(e).width > 0);
           const overlaps: string[] = [];
           for (const rl of rails) { const body = rl.closest(".rbody")!.querySelector(":scope > .body"); if (!body) continue; const a = rect(rl), b = rect(body); if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) overlaps.push(rl.className); }
+          const bi = document.querySelector(".bar-in") as HTMLElement;
           return {
+            barIn: bi.getBoundingClientRect().left + parseFloat(getComputedStyle(bi).paddingLeft), lead: parseFloat(getComputedStyle(document.body).paddingLeft),
             mark: box(".bar .mark"), h1: box("h1"), meta: box(".meta .doc-date", true), h2: box(".doc-section>.sec-head>h2"), body: box(".rec[data-type=claim]>.rbody>.body"), chart: box(".rec[data-type=chart]>.rbody"),
             rails: rails.map((e) => ({ l: rect(e).left, r: rect(e).right, w: rect(e).width, cls: e.className })), overlaps, vw: innerWidth, sw: document.documentElement.scrollWidth,
           };
         });
         const dump = JSON.stringify(m);
         const edge = m.body!.l;
-        for (const k of ["mark", "h1", "meta", "h2", "chart"] as const) expect(Math.abs(m[k]!.l - edge), `${k} left vs text ${dump}`).toBeLessThanOrEqual(1.5);
+        // Re-pinned (U6, 6bb70f2): the logo sits at the bar's own left edge; from 1100 that is left of the centred text.
+        expect(Math.abs(m.mark!.l - m.barIn), `mark at the bar's edge ${dump}`).toBeLessThanOrEqual(1.5);
+        expect(m.mark!.l).toBeLessThanOrEqual(edge + 1.5);
+        for (const k of ["h1", "meta", "h2", "chart"] as const) expect(Math.abs(m[k]!.l - edge), `${k} left vs text ${dump}`).toBeLessThanOrEqual(1.5);
         expect(m.sw, `no sideways scroll ${dump}`).toBeLessThanOrEqual(m.vw);
         expect(m.overlaps, `rail overlaps text ${dump}`).toEqual([]);
         if (w >= 1100) {
-          // The composite is centred: the margins either side of text-start and rail-end match (within the scrollbar and rounding).
+          // Re-pinned (U6, 6bb70f2): the contents column is the page's left column (--lead: folded 64px under 1280, open 232px
+          // from 1280), and the composite is centred on what is left: the margins either side of text-start and rail-end match.
           const railEnd = edge + m.chart!.w;
-          expect(Math.abs(edge - (m.vw - railEnd)), `centred ${dump}`).toBeLessThanOrEqual(3);
+          expect(Math.abs(edge - m.lead - (m.vw - railEnd)), `centred ${dump}`).toBeLessThanOrEqual(3);
           expect(m.body!.w, `text 58ch ${dump}`).toBeGreaterThan(540);
           expect(m.body!.w, `text 58ch ${dump}`).toBeLessThan(590);
+          // The rail is sized on what is left (27%, 220 to 380px) since U6, so folding the contents hands it the width.
           expect(m.chart!.w, `wide = text + gap + rail ${dump}`).toBeGreaterThan(m.body!.w + 40 + 219);
-          expect(m.chart!.w).toBeLessThan(m.body!.w + 40 + 281);
+          expect(m.chart!.w).toBeLessThan(m.body!.w + 40 + 381);
+          expect(Math.abs(m.chart!.w - m.body!.w - 40 - Math.min(380, Math.max(220, (m.vw - (m.lead === 232 ? 232 : 64)) * 0.27))), `rail is 27% of what is left ${dump}`).toBeLessThanOrEqual(2);
           expect(m.rails.length, `rail notes drawn ${dump}`).toBeGreaterThan(0);
           for (const r of m.rails) { expect(r.l, `rail starts after the text and the gap ${dump}`).toBeGreaterThanOrEqual(edge + m.body!.w + 39); expect(r.r, `rail ends at rail-end ${dump}`).toBeLessThanOrEqual(railEnd + 1); }
         } else {
@@ -149,7 +168,7 @@ describe.skipIf(!canRun)("one left edge, the composite, no sideways scroll", () 
 
 describe.skipIf(!canRun)("left margin: ordinal, outline with scroll-spy (1440 and up only)", () => {
   it("1440: each section has a margin ordinal and no pink tick; the outline lists them; aria-current follows the scroll", async () => {
-    const { ctx, page } = await open(1440, "light", GRID, { hash: ALL });
+    const { ctx, page } = await open(1440, "light", GRID);
     try {
       const o = await page.evaluate(() => {
         const h2 = document.querySelector(".doc-section>.sec-head>h2")!;
@@ -175,23 +194,34 @@ describe.skipIf(!canRun)("left margin: ordinal, outline with scroll-spy (1440 an
       await shot(page, "grid-outline-1440-light.png", false);
     } finally { await ctx.close(); }
   }, 60000);
-  for (const w of [1100, 390]) it(`${w}: no outline, no ordinal`, async () => {
-    const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
+  // Re-pinned (U6, 6bb70f2): from 1100 the contents column is always there, folded to a 64px rail by default under 1280 (the
+  // crumb is its toggle, aria-expanded false, the list not shown); at 390 there is none. No ordinal at either width.
+  for (const w of [1100, 390]) it(`${w}: no open outline, no ordinal`, async () => {
+    const { ctx, page } = await open(w, "light", GRID);
     try {
-      const o = await page.evaluate(() => { const nav = document.querySelector("nav.outline"); return { nav: nav ? getComputedStyle(nav).display : "none", content: getComputedStyle(document.querySelector(".doc-section>.sec-head>h2")!, "::before").content }; });
-      expect(o.nav).toBe("none");
+      const o = await page.evaluate(() => {
+        const nav = document.querySelector("nav.outline") as HTMLElement | null, list = document.getElementById("outline-list");
+        const lr = list ? list.getBoundingClientRect() : null;
+        return { nav: nav ? getComputedStyle(nav).display : "none", navR: nav ? nav.getBoundingClientRect().right : 0, exp: document.querySelector('[aria-controls="outline-list"]')?.getAttribute("aria-expanded") ?? null, listShown: !!lr && lr.width > 0 && lr.height > 0 && getComputedStyle(list!).visibility !== "hidden", content: getComputedStyle(document.querySelector(".doc-section>.sec-head>h2")!, "::before").content };
+      });
+      if (w >= 1100) {
+        expect(o.nav).toBe("block");
+        expect(o.navR).toBeLessThanOrEqual(64);
+        expect(o.exp).toBe("false");
+        expect(o.listShown).toBe(false);
+      } else expect(o.nav).toBe("none");
       expect(o.content).toMatch(/^(none|normal)$/);
     } finally { await ctx.close(); }
   }, 60000);
 });
 
 describe.skipIf(!canRun)("the crumb in the bar", () => {
-  it("1440: empty while the title is in view; once it leaves, 'Title · Section' (aria-hidden, so it is not read twice); gone again on return", async () => {
-    const { ctx, page } = await open(1440, "light", GRID, { hash: ALL });
+  // Re-pinned (U6, 6bb70f2): the crumb is the contents column's toggle now, a named button, so it is no longer aria-hidden.
+  it("1440: empty while the title is in view; once it leaves, 'Title · Section'; gone again on return", async () => {
+    const { ctx, page } = await open(1440, "light", GRID);
     try {
       const read = () => page.evaluate(() => { const c = document.querySelector(".bar .crumb") as HTMLElement; const cs = getComputedStyle(c); return { hidden: c.getAttribute("aria-hidden"), op: Number(cs.opacity), vis: cs.visibility, text: c.textContent!.trim(), h1s: document.querySelectorAll("h1").length }; });
       const top = await read();
-      expect(top.hidden).toBe("true");
       expect(top.op === 0 || top.vis === "hidden").toBe(true);
       expect(top.h1s).toBe(1);
       await page.evaluate(() => { const sec = document.querySelector(".doc-section[data-section=risks]") as HTMLElement; window.scrollTo(0, sec.getBoundingClientRect().top + scrollY - 120); });
@@ -208,7 +238,7 @@ describe.skipIf(!canRun)("the crumb in the bar", () => {
     } finally { await ctx.close(); }
   }, 60000);
   it("390: the bar still fits on one row with the crumb in it", async () => {
-    const { ctx, page } = await open(390, "light", GRID, { hash: ALL });
+    const { ctx, page } = await open(390, "light", GRID);
     try {
       await page.evaluate(() => window.scrollTo(0, 900));
       await page.waitForTimeout(300);
@@ -219,63 +249,41 @@ describe.skipIf(!canRun)("the crumb in the bar", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("review is said once: Review N in the bar", () => {
-  it("at 1440 the button says Review N, at 390 the count alone (the word stays in its name); the Menu is the launcher, named Docto menu", async () => {
-    for (const w of [1440, 390]) {
-      const { ctx, page } = await open(w, "light", GRID);
-      try {
-        const m = await page.evaluate(() => {
-          const b = document.querySelector("#more-btn") as HTMLElement, r = document.querySelector("#review-btn") as HTMLElement, bar = document.querySelector(".bar")!.getBoundingClientRect(), rb = r.getBoundingClientRect();
-          return { text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), dot: !!b.querySelector(".menu-dot"), rv: r.innerText.replace(/\s+/g, " ").trim(), rvLabel: r.getAttribute("aria-label"), inBar: rb.top >= bar.top && rb.bottom <= bar.bottom, h: rb.height, w: rb.width, word: r.querySelector(".rv-w")!.getBoundingClientRect().width };
-        });
-        expect(m.dot).toBe(false);
-        expect(m.label).toBe("Docto menu");
-        expect(m.text).toBe("");
-        expect(m.inBar).toBe(true);
-        expect(m.rv).toBe("Review 2");
-        if (w === 1440) expect(m.word).toBeGreaterThan(20); else expect(m.word).toBeLessThanOrEqual(1);
-        expect(m.rvLabel).toBe("Review: 2 records need your review. Go to the next one");
-        expect(m.h).toBeGreaterThanOrEqual(44);
-        expect(m.w).toBeGreaterThanOrEqual(44);
-      } finally { await ctx.close(); }
-    }
-  }, 60000);
-});
+// Deleted (stale-tests pass): "review is said once: Review N in the bar". The old review button is gone; the status slot
+// is pinned in the markup tests above and in calm-chrome.
 
-describe.skipIf(!canRun)("the approval wall: a dashed amber rule on every pending record, in every mode", () => {
-  const modes: { name: string; html: string; hash: string; js?: boolean; media?: "print" }[] = [
-    { name: "PO detail", html: GRID, hash: "#lens=po&depth=detail" },
-    { name: "Engineer all", html: GRID, hash: "#lens=eng&depth=all" },
-    { name: "Visual detail", html: GRID, hash: "#lens=vis&depth=detail" },
-    { name: "calm (simple) view", html: render(GRID_SRC, { standalone: true, simple: true }), hash: "" },
-    { name: "JS off", html: GRID, hash: "", js: false },
-    { name: "print", html: GRID, hash: ALL, media: "print" },
+// Re-pinned (U2b, cb938ab; R4-1): review state is the author's, so a reader's page draws no dashed amber rule and no row on
+// a pending record; the header's status slot counts it, in every mode. The three lens runs are one page now (12 became 8).
+describe.skipIf(!canRun)("the approval wall: a pending record is counted in the status slot, in every mode", () => {
+  const modes: { name: string; html: string; js?: boolean; media?: "print" }[] = [
+    { name: "the plain page", html: GRID },
+    { name: "calm (simple) view", html: render(GRID_SRC, { standalone: true, simple: true }) },
+    { name: "JS off", html: GRID, js: false },
+    { name: "print", html: GRID, media: "print" },
   ];
-  for (const md of modes) for (const w of [1440, 390]) it(`${md.name} at ${w}: the pending claim carries a dashed amber left rule and Review N lists it`, async () => {
-    const { ctx, page } = await open(w, "light", md.html, { hash: md.hash, js: md.js, media: md.media });
+  for (const md of modes) for (const w of [1440, 390]) it(`${md.name} at ${w}: the pending claim is on the page with no rule or row, and the status slot counts it`, async () => {
+    const { ctx, page } = await open(w, "light", md.html, { js: md.js, media: md.media });
     try {
       const m = await page.evaluate(() => {
         const rec = document.querySelector("#rec-c-pend") as HTMLElement | null;
         if (!rec) return null;
-        const cs = getComputedStyle(rec);
-        const probe = document.createElement("i"); probe.style.color = "var(--warn)"; document.body.appendChild(probe); const warn = getComputedStyle(probe).color; probe.remove();
-        return { style: cs.borderLeftStyle, width: parseFloat(cs.borderLeftWidth), color: cs.borderLeftColor, warn, shown: rec.getBoundingClientRect().height > 0, count: document.querySelector(".sec-pend")?.textContent ?? null, ids: document.querySelector("#review-btn")?.getAttribute("data-ids") ?? "", rows: [...document.querySelectorAll("#rec-c-pend .status-pending")].filter((e) => e.getBoundingClientRect().width > 2).length };
+        const cs = getComputedStyle(rec), sl = document.getElementById("doc-sl")!;
+        return { style: cs.borderLeftStyle, shown: rec.getBoundingClientRect().height > 0, count: document.querySelector(".sec-pend")?.textContent ?? null, slot: sl.textContent, slotShown: sl.getBoundingClientRect().height > 0, rows: [...document.querySelectorAll("#rec-c-pend .status-pending")].filter((e) => e.getBoundingClientRect().width > 2).length };
       });
       expect(m, "pending record is on the page").not.toBeNull();
       expect(m!.shown).toBe(true);
-      expect(m!.style).toBe("dashed");
-      expect(m!.width).toBeGreaterThanOrEqual(2);
-      expect(m!.color).toBe(m!.warn);
+      expect(m!.style).not.toBe("dashed");
       expect(m!.rows).toBe(0);
       expect(m!.count).toBeNull();
-      expect(m!.ids.split(" ")).toContain("c-pend");
+      expect(m!.slot).toBe("2 to review");
+      expect(m!.slotShown).toBe(true);
     } finally { await ctx.close(); }
   }, 60000);
 });
 
 describe.skipIf(!canRun)("decisions, tiles, lede, meta, per-section depth", () => {
   it("1440: a decision row has no pill and no avatar; the stat tile is not a box; the meta line is capped at the measure; the lede has room", async () => {
-    const { ctx, page } = await open(1440, "light", GRID, { hash: ALL });
+    const { ctx, page } = await open(1440, "light", GRID);
     try {
       const m = await page.evaluate(() => {
         const dm = document.querySelector("#rec-d-verbal .tr-meta")!;
@@ -283,7 +291,7 @@ describe.skipIf(!canRun)("decisions, tiles, lede, meta, per-section depth", () =
         const tcs = getComputedStyle(tile);
         const meta = document.querySelector(".meta")!.getBoundingClientRect();
         const body = document.querySelector(".rbody>.body")!.getBoundingClientRect();
-        const lede = document.querySelector(".lens-summary")!.getBoundingClientRect();
+        const lede = document.querySelector(".view-lede")!.getBoundingClientRect();
         const dstateBorder = dm.querySelector(".dstate") ? getComputedStyle(dm.querySelector(".dstate")!).borderTopWidth : "0px";
         return { av: dm.querySelectorAll(".av").length, pillBorder: dstateBorder, tileLeft: tcs.borderLeftWidth, tileTop: tcs.borderTopWidth, tileRadius: tcs.borderTopLeftRadius, metaW: meta.width, bodyW: body.width, gap: lede.top - meta.bottom, text: dm.textContent };
       });
@@ -297,37 +305,21 @@ describe.skipIf(!canRun)("decisions, tiles, lede, meta, per-section depth", () =
     } finally { await ctx.close(); }
   }, 60000);
   it("390: the meta line wraps inside the column and the lede keeps its room", async () => {
-    const { ctx, page } = await open(390, "light", GRID, { hash: ALL });
+    const { ctx, page } = await open(390, "light", GRID);
     try {
-      const m = await page.evaluate(() => { const meta = document.querySelector(".meta")!.getBoundingClientRect(); const lede = document.querySelector(".lens-summary")!.getBoundingClientRect(); return { r: meta.right, vw: innerWidth, gap: lede.top - meta.bottom }; });
+      const m = await page.evaluate(() => { const meta = document.querySelector(".meta")!.getBoundingClientRect(); const lede = document.querySelector(".view-lede")!.getBoundingClientRect(); return { r: meta.right, vw: innerWidth, gap: lede.top - meta.bottom }; });
       expect(m.r).toBeLessThanOrEqual(m.vw);
       expect(m.gap + 12).toBeGreaterThanOrEqual(16);
       await shot(page, "grid-top-390-light.png", false);
     } finally { await ctx.close(); }
   }, 60000);
-  it("1440: the section's own Summary/Detail/All is quiet until the heading is hovered or focused, or its level differs; it stays reachable by keyboard", async () => {
-    const { ctx, page } = await open(1440, "light", GRID, { hash: "#lens=po&depth=detail" });
-    try {
-      const st = () => page.evaluate(() => { const d = document.querySelector(".doc-section .depth") as HTMLElement; const sec = d.closest(".doc-section") as HTMLElement; return { op: Number(getComputedStyle(d).opacity), diff: sec.hasAttribute("data-diff"), docRow: !!document.querySelector(".doc-depth") }; });
-      const s0 = await st();
-      expect(s0.docRow).toBe(true);
-      expect(s0.diff).toBe(false);
-      expect(s0.op).toBe(0);
-      await page.focus(".doc-section .depth button");
-      expect((await st()).op, "focus-within reveals it").toBe(1);
-      await page.click(".doc-section .depth button[data-level=summary]");
-      await page.mouse.move(2, 2);
-      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-      const s1 = await st();
-      expect(s1.diff, "this section now differs from the document").toBe(true);
-      expect(s1.op).toBe(1);
-    } finally { await ctx.close(); }
-  }, 60000);
+  // Deleted (stale-tests pass): "1440: the section's own Summary/Detail/All is quiet until the heading is hovered". The
+  // levels are gone (simple by default).
 });
 
 describe.skipIf(!canRun)("the mock panel from 1200", () => {
   for (const [w, beside] of [[1200, true], [1199, false], [1100, false], [390, false]] as const) it(`${w}px: the mock is ${beside ? "beside" : "under"} the text; no sideways scroll`, async () => {
-    const { ctx, page, errs } = await open(w, "light", MOCK, { hash: "#lens=eng&depth=all" });
+    const { ctx, page, errs } = await open(w, "light", MOCK, {});
     try {
       const m = await page.evaluate(() => {
         const mk = [...document.querySelectorAll(".rec[data-type=mock]")].find((e) => e.getBoundingClientRect().width > 0) as HTMLElement | undefined;
@@ -349,7 +341,7 @@ describe.skipIf(!canRun)("the mock panel from 1200", () => {
 
 describe.skipIf(!canRun)("print and reduced motion", () => {
   it("print: no bar, no outline; rail notes inline; nothing wider than the page", async () => {
-    const { ctx, page } = await open(1440, "light", GRID, { hash: ALL, media: "print" });
+    const { ctx, page } = await open(1440, "light", GRID, { media: "print" });
     try {
       const m = await page.evaluate(() => ({ bar: getComputedStyle(document.querySelector(".bar")!).display, nav: getComputedStyle(document.querySelector("nav.outline")!).display, sw: document.documentElement.scrollWidth, vw: innerWidth, grid: [...document.querySelectorAll(".rec>.rbody")].some((e) => getComputedStyle(e).display === "grid"), ord: getComputedStyle(document.querySelector(".doc-section>.sec-head>h2")!, "::before").content }));
       expect(m.bar).toBe("none");
@@ -386,28 +378,28 @@ A pending claim under the heading.
 An approved claim.
 :::
 `;
-describe.skipIf(!canRun)("a pending lede keeps its visible row and Review N lists it", () => {
-  const modes: { name: string; html: string; hash: string; js?: boolean; media?: "print" }[] = [
-    ...(["po", "eng", "vis"] as const).flatMap((l) => (["summary", "detail", "all"] as const).map((d) => ({ name: `${l} ${d}`, html: render(LEDE_SRC), hash: `#lens=${l}&depth=${d}` }))),
-    { name: "simple", html: render(LEDE_SRC, { standalone: true, simple: true }), hash: "" },
-    { name: "JS off", html: render(LEDE_SRC), hash: "", js: false },
-    { name: "print", html: render(LEDE_SRC), hash: ALL, media: "print" },
+// Re-pinned (U2b, cb938ab; R4-1): no visible row and no Review N on a reader's page. The pending lede and claim are on the
+// page, no heading counts them, and the status slot says how many are left. The nine lens x level runs are one page now (22
+// became 8).
+describe.skipIf(!canRun)("a pending lede is on the page and the status slot counts it", () => {
+  const modes: { name: string; html: string; js?: boolean; media?: "print" }[] = [
+    { name: "plain", html: render(LEDE_SRC) },
+    { name: "simple", html: render(LEDE_SRC, { standalone: true, simple: true }) },
+    { name: "JS off", html: render(LEDE_SRC), js: false },
+    { name: "print", html: render(LEDE_SRC), media: "print" },
   ];
   for (const md of modes) for (const w of [1440, 390]) it(`${md.name} at ${w}`, async () => {
-    const { ctx, page } = await open(w, "light", md.html, { hash: md.hash, js: md.js, media: md.media });
+    const { ctx, page } = await open(w, "light", md.html, { js: md.js, media: md.media });
     try {
       const m = await page.evaluate(() => {
         const vis = (e: Element) => e.getBoundingClientRect().height > 0;
-        const rules = [...document.querySelectorAll(".lens-summary>.rec[data-status=pending], .doc-section>.rec[data-status=pending]")].filter(vis);
-        const lede = document.querySelector(".lens-summary>.rec[data-status=pending]");
-        const row = lede ? [...lede.querySelectorAll(":scope > summary .status-pending")].filter((e) => e.getBoundingClientRect().width > 2 && !e.classList.contains("vh")) : [];
-        const ids = (document.querySelector("#review-btn")?.getAttribute("data-ids") ?? "").split(" ");
-        return { rules: rules.map((e) => e.getAttribute("data-record-id")), ledeShown: !!lede && vis(lede), row: row.map((e) => e.textContent), ids, secCounts: document.querySelectorAll(".sec-pend").length };
+        const pend = [...document.querySelectorAll(".rec[data-status=pending]")].filter(vis).map((e) => e.getAttribute("data-record-id"));
+        const rows = [...document.querySelectorAll(".rec[data-status=pending] > summary .status-pending")].filter((e) => e.getBoundingClientRect().width > 2 && !e.classList.contains("vh")).length;
+        return { pend, rows, slot: document.getElementById("doc-sl")!.textContent, secCounts: document.querySelectorAll(".sec-pend").length };
       });
-      if (m.ledeShown) expect(m.row).toEqual(["Needs your review"]);
-      // Every pending rule on screen is one Review N goes to; no heading counts them any more.
-      expect(m.rules.length).toBeGreaterThan(0);
-      for (const id of m.rules) expect(m.ids).toContain(id);
+      expect(m.pend).toEqual(expect.arrayContaining(["s-lede", "c-one"]));
+      expect(m.rows).toBe(0);
+      expect(m.slot).toBe("2 to review");
       expect(m.secCounts).toBe(0);
     } finally { await ctx.close(); }
   }, 60000);
@@ -415,47 +407,13 @@ describe.skipIf(!canRun)("a pending lede keeps its visible row and Review N list
 
 // Polish pass (docs/design): the quiet depth control, the lede's room, the chart in the rail, the record anchor, the outline.
 describe.skipIf(!canRun)("polish: depth control, lede, chart in the rail, anchor, outline", () => {
-  for (const w of [1440, 390, 320]) {
-    it(`${w}px: the document's Show Summary/Detail/All is the lens control's look, not a bordered box; the lede has room under it`, async () => {
-      const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
-      try {
-        const m = await page.evaluate(() => {
-          const dd = document.querySelector("main .doc-depth")!;
-          const track = dd.querySelector(".dd-b") as HTMLElement;
-          const btns = [...dd.querySelectorAll("button")] as HTMLElement[];
-          const on = dd.querySelector('button[aria-pressed="true"]') as HTMLElement;
-          const off = btns.find((b) => b !== on)!;
-          const lens = getComputedStyle(document.querySelector(".lens .opts")!);
-          const lensOn = getComputedStyle(document.querySelector(".lens input:checked+label")!);
-          const lede = document.querySelector(".lens-summary")!.getBoundingClientRect();
-          return {
-            track: getComputedStyle(track).backgroundColor, lensTrack: lens.backgroundColor,
-            borders: btns.map((b) => getComputedStyle(b).borderTopWidth), offBg: getComputedStyle(off).backgroundColor,
-            onBg: getComputedStyle(on).backgroundColor, lensOnBg: lensOn.backgroundColor, onShadow: getComputedStyle(on).boxShadow, lensShadow: lensOn.boxShadow, onW: getComputedStyle(on).fontWeight,
-            h: btns.map((b) => b.getBoundingClientRect().height), hit: btns.map((b) => { const r = b.getBoundingClientRect(); return r.height + 12; }),
-            gap: lede.top - dd.getBoundingClientRect().bottom, sw: document.documentElement.scrollWidth, vw: innerWidth,
-          };
-        });
-        const dump = JSON.stringify(m);
-        expect(m.track, `same tint track as the lens ${dump}`).toBe(m.lensTrack);
-        expect(m.borders.every((b: string) => b === "0px"), `no box border ${dump}`).toBe(true);
-        expect(m.offBg, `unselected segment is transparent ${dump}`).toBe("rgba(0, 0, 0, 0)");
-        expect(m.onBg).toBe(m.lensOnBg);
-        expect(m.onShadow).toBe(m.lensShadow);
-        expect(Number(m.onW)).toBeGreaterThanOrEqual(600);
-        expect(Math.max(...m.h), `32px to look at ${dump}`).toBeLessThanOrEqual(33);
-        expect(Math.min(...m.hit), `44px to hit ${dump}`).toBeGreaterThanOrEqual(44);
-        expect(m.gap, `the lede is not jammed under the control ${dump}`).toBeGreaterThanOrEqual(24);
-        expect(m.sw).toBeLessThanOrEqual(m.vw);
-        await shot(page, `polish-top-${w}-light.png`, false);
-      } finally { await ctx.close(); }
-    }, 60000);
-  }
+  // Deleted (stale-tests pass): "the document's Show Summary/Detail/All is the lens control's look ... the lede has room
+  // under it", 3 widths. The levels and the lens control are gone (simple by default).
 
   for (const scheme of ["light", "dark"] as const) {
     it(`1440 ${scheme}: a chart puts one caption, the legend and the source in the rail; the plot stays on the text column; the title row does not say it twice`, async () => {
       const src = GRID_SRC.replace("unit=\"%\" caption=\"Checkout completion by week\"", "unit=\"%\" compare=last compare-label=\"Last month\" caption=\"Checkout completion by week\" source=c-ev").replace("week,done\nMon,62\nTue,48\nWed,71", "week,done,last\nMon,62,55\nTue,48,50\nWed,71,66");
-      const { ctx, page } = await open(1440, scheme, render(src), { hash: ALL });
+      const { ctx, page } = await open(1440, scheme, render(src));
       try {
         const m = await page.evaluate(() => {
           const r = (q: string) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, disp: cs.display }; };
@@ -476,7 +434,7 @@ describe.skipIf(!canRun)("polish: depth control, lede, chart in the rail, anchor
 
   for (const w of [1099, 390]) {
     it(`${w}px: under 1100 the chart keeps one column and the title row is the caption`, async () => {
-      const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
+      const { ctx, page } = await open(w, "light", GRID);
       try {
         const m = await page.evaluate(() => { const t = document.querySelector(".rec[data-type=chart]>summary .rtitle") as HTMLElement; const c = document.querySelector(".rec[data-type=chart] figcaption .fc-t") as HTMLElement; return { title: getComputedStyle(t).display, cap: getComputedStyle(c).display, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
         expect(m.title).not.toBe("none"); expect(m.cap).toBe("none");
@@ -487,7 +445,7 @@ describe.skipIf(!canRun)("polish: depth control, lede, chart in the rail, anchor
 
   for (const w of [1440, 390, 320]) {
     it(`${w}px: a record that scrolls to the top clears the sticky bar and its hung pending rule`, async () => {
-      const { ctx, page } = await open(w, "light", GRID, { hash: ALL });
+      const { ctx, page } = await open(w, "light", GRID);
       try {
         const m = await page.evaluate(() => {
           const rec = document.getElementById("rec-c-pend")!;
@@ -504,7 +462,7 @@ describe.skipIf(!canRun)("polish: depth control, lede, chart in the rail, anchor
   }
 
   it("1440: the outline and the margin ordinals are quiet (graphite, 4.5:1 on paper, lining figures), line up with their text, and a wrapped outline title hangs under its text", async () => {
-    const { ctx, page } = await open(1440, "light", GRID, { hash: ALL });
+    const { ctx, page } = await open(1440, "light", GRID);
     try {
       const m = await page.evaluate(() => {
         const lum = (rgb: string) => { const v = rgb.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0]! + 0.7152 * v[1]! + 0.0722 * v[2]!; };

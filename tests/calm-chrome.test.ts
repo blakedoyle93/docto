@@ -27,9 +27,10 @@ const decision = (id: string, attrs: string) => `\n:::decision{id=${id} section=
 
 describe("the header is one line", () => {
   const h = headerOf(render(CALM_SRC));
-  it("holds the wordmark, the lens as three radios and one Menu, and no title, no select, no Share or Jump button of its own", () => {
+  // Re-pinned: one view (simple by default), so the lens radios are gone from the bar.
+  it("holds the wordmark and no lens, no title, no select, no Share or Jump button of its own", () => {
     expect(h).toContain('class="wm"');
-    expect(h.match(/type="radio" name="lens"/g)).toHaveLength(3);
+    expect(h).not.toContain('name="lens"');
     expect(h).not.toContain("more-btn"); // the one Menu is the floating launcher (tests/launcher.test.ts)
     expect(h).not.toContain("<h1");
     expect(h).not.toContain("lens-sel");
@@ -42,14 +43,14 @@ describe("the header is one line", () => {
     expect(html.indexOf("<h1")).toBeGreaterThan(html.indexOf("</header>"));
     expect(html).not.toContain("title-m");
   });
-  it("Share, Jump to, Contradictions, Why we chose this and the theme are all in the Menu, with their old ids", () => {
+  // Re-pinned (DESIGN.md, The Menu, 2026-12-08): one view, so no Contradictions or Why we chose this item.
+  it("Share, Jump to and the theme are all in the Menu, with their old ids; no Contradictions or Why item", () => {
     const page = render(CALM_SRC + decision("d1", "date=2026-12-04"));
     const more = page.slice(page.indexOf('id="more-pop"'), page.indexOf("<script", page.indexOf('id="more-pop"')));
-    for (const id of ["share-btn", "share-pop", "share-say", "jump-b", "jump-list", "why-btn", "theme"]) expect(more, id).toContain(`id="${id}"`);
+    for (const id of ["share-btn", "share-pop", "share-say", "jump-b", "jump-list", "theme"]) expect(more, id).toContain(`id="${id}"`);
+    for (const id of ["why-btn", "contra-btn"]) expect(more, id).not.toContain(`id="${id}"`);
   });
-  it("lens labels carry a short form for a 320px screen, and the real name stays for a screen reader", () => {
-    expect(h).toMatch(/<label for="lens-in-eng" title="[^"]+"><span class="l-f">Engineer<\/span><span class="l-s" aria-hidden="true">Eng<\/span><\/label>/);
-  });
+  // Deleted (stale-tests pass): "lens labels carry a short form for a 320px screen". No lenses.
 });
 
 describe("sections: no rule, one tick", () => {
@@ -70,10 +71,14 @@ describe("sections: no rule, one tick", () => {
 });
 
 describe("the meta line", () => {
-  it("the meta line carries no pending count: Review N in the bar does, in every lens page, in simple mode and with the author page", () => {
+  // Re-pinned (R4-1, P25): the old Review N button is gone from the bar. What is left to review is said once, in the doc
+  // header's status slot (#doc-sl, "N to review"), on every page.
+  const slot = (html: string) => /<div class="doc-sl" id="doc-sl"[\s\S]*?<\/div>/.exec(html)?.[0].replace(/<[^>]+>/g, "") ?? "";
+  it("the meta line carries no pending count: the status slot does, on the plain page, in simple mode and on the author page", () => {
     for (const html of [render(CALM_SRC), render(CALM_SRC, undefined, { simple: true, standalone: true }), render(CALM_SRC, { token: "t", base: "http://127.0.0.1:1" }, {})]) {
-      expect(metaOf(html)).not.toMatch(/pend/);
-      expect(headerOf(html)).toMatch(/<button type="button" class="review-btn" id="review-btn"[^>]*aria-label="Review: \d+ records? needs? your review\. Go to the next one"><span class="rv-w">Review<\/span> <span class="rv-n">\d+<\/span><\/button>/);
+      expect(/<div class="meta">[\s\S]*?<\/div>/.exec(html)![0]).not.toMatch(/pend|review/);
+      expect(headerOf(html)).not.toContain("review-btn");
+      expect(slot(html)).toMatch(/^\d+ to review/);
     }
   });
   it("with nothing pending there is no Review button and no Menu dot", () => {
@@ -82,19 +87,21 @@ describe("the meta line", () => {
     expect(html).not.toContain('id="pend"');
     expect(html).not.toContain('class="menu-dot"');
   });
-  it("a pending record puts Review 1 in the bar; the Menu carries no dot and no count", () => {
+  // Re-pinned: the count is the status slot's ("1 to review"), and the launcher is named Doctopus menu.
+  it("a pending record puts 1 to review in the status slot; the Menu carries no dot and no count", () => {
     const html = render(FRONT("status: decided\n") + MIXED);
-    expect(headerOf(html)).toMatch(/id="review-btn" data-ids="c3" aria-label="Review: 1 record needs your review\. Go to the next one"/);
+    expect(slot(html)).toBe("1 to review");
     expect(headerOf(html)).not.toContain('class="menu-dot"');
-    expect(html).toMatch(/id="more-btn" aria-label="Docto menu" aria-expanded/); // the launcher's name carries no count
+    expect(html).toMatch(/id="more-btn" aria-label="Doctopus menu" aria-expanded/); // the launcher's name carries no count
   });
   it("'Decided' is not said while anything is pending, and is said once everything is approved", () => {
     expect(metaOf(render(FRONT("status: decided\n") + MIXED))).not.toMatch(/Decided/);
     expect(metaOf(render(FRONT("status: decided\n") + APPROVED))).toMatch(/Decided/);
   });
+  // Re-pinned (R4-1, P25): the approver line is the status slot's all-clear, "All N approved by NAME, DAY".
   it("the approver line is the doc header rule's, said only when every visible record is approved", () => {
-    expect(metaOf(render(FRONT("status: decided\n") + APPROVED))).toContain("Approved by Blake, 7 Dec 2026");
-    expect(metaOf(render(FRONT("status: decided\n") + MIXED))).not.toContain("Approved by");
+    expect(slot(render(FRONT("status: decided\n") + APPROVED))).toBe("All 2 approved by Blake, 7 Dec 2026");
+    expect(metaOf(render(FRONT("status: decided\n") + MIXED))).not.toMatch(/approved by/i);
   });
   it("decisions since: plural and singular are right, and 'changes' agrees with its count", () => {
     const front = FRONT("shared: 2026-12-03\n");
@@ -104,13 +111,12 @@ describe("the meta line", () => {
     const two = text(metaOf(render(front + decision("d1", "date=2026-12-04 supersedes=d0") + decision("d2", "date=2026-12-05") + decision("d0", "date=2026-12-01"))));
     expect(two).toMatch(/2 decisions since, 1 of them changes this doc/);
     expect(two).not.toMatch(/\b1 changes\b/);
-    const plain = text(metaOf(render(front + decision("d2", "date=2026-12-05"))));
-    expect(plain).toMatch(/1 decision since\s*$/);
+    // Re-pinned: the status slot follows the meta line inside .doc-meta, so read the decisions link itself.
+    const plain = text(/<a class="dstrip"[\s\S]*?<\/a>/.exec(metaOf(render(front + decision("d2", "date=2026-12-05"))))![0]);
+    expect(plain).toBe("1 decision since");
   });
-  it("the pull line is not drawn (it is a live region for a screen reader and the lens control's title)", () => {
-    const html = render(CALM_SRC);
-    expect(html).toMatch(/<p class="slugline vh" id="slugline">/);
-  });
+  // Deleted (stale-tests pass): "the pull line is not drawn (a live region and the lens control's title)". The lens
+  // control and the pull line are gone (simple by default; 41f8ca3).
 });
 
 describe("type tune", () => {
@@ -167,11 +173,13 @@ const dir = mkdtempSync(join(tmpdir(), "docto-calm-chrome-"));
 const TRAIL = readFileSync(join(__dirname, "..", "examples", "decision-trail.md"), "utf8");
 const pages = new Map<string, string>();
 const fileUrl = (name: string, html: string) => { const f = join(dir, name); if (pages.get(f) !== html) { writeFileSync(f, html); pages.set(f, html); } return "file://" + f; };
-async function open(w: number, scheme: "light" | "dark", html: string, o: { js?: boolean; media?: "print"; forced?: boolean; hash?: string; h?: number } = {}) {
+async function open(w: number, scheme: "light" | "dark", html: string, o: { js?: boolean; media?: "print"; forced?: boolean; hash?: string; h?: number; own?: boolean } = {}) {
   const { ctx } = await chromeContext(pw, chrome, { viewport: { width: w, height: o.h ?? (w < 700 ? 800 : 900) }, colorScheme: scheme, reducedMotion: "reduce", javaScriptEnabled: o.js !== false, hasTouch: w < 700, isMobile: w < 700 });
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on("pageerror", (e: Error) => errs.push(String(e)));
+  // The undo toast starts hidden except on the load that follows this tab's own change (author-client.ts, authorWire): `own` is that load.
+  if (o.own) await page.addInitScript(() => sessionStorage.setItem("docto-au-own", "1"));
   await page.goto(fileUrl(`p-${html.length}-${Math.abs([...html.slice(0, 4000)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 7))}.html`, html) + (o.hash ?? ""));
   // Light by default whatever the system says: dark is the reader's choice, so a dark run sets it.
   if (scheme === "dark") await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
@@ -187,15 +195,19 @@ const TRAIL_HTML = render(TRAIL);
 describe.skipIf(!canRun)("one left edge: wordmark, title, meta, headings, body", () => {
   for (const w of [1440, 390, 320]) for (const scheme of ["light", "dark"] as const) {
     it(`${w}px ${scheme}: the wordmark, h1, the first meta item, an h2 and a body paragraph start on one x`, async () => {
-      const { ctx, page, errs } = await open(w, scheme, CALM, { hash: "#lens=po&depth=all" });
+      const { ctx, page, errs } = await open(w, scheme, CALM);
       try {
         const m = await page.evaluate(() => {
           // Text starts at the content edge; the pending item is a dashed box, so its edge is the box's own (its text sits inside it).
           const left = (q: string, box = false) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return Math.round((r.left + (box ? 0 : parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft))) * 10) / 10; };
-          return { mark: left(".bar .mark"), h1: left("h1"), meta: left(".meta > :not([hidden])"), h2: left(".doc-section>.sec-head>h2"), body: left(".rbody>.body"), vw: innerWidth, sw: document.documentElement.scrollWidth };
+          const bi = document.querySelector(".bar-in") as HTMLElement;
+          return { barIn: Math.round((bi.getBoundingClientRect().left + parseFloat(getComputedStyle(bi).paddingLeft)) * 10) / 10, mark: left(".bar .mark"), h1: left("h1"), meta: left(".meta > :not([hidden])"), h2: left(".doc-section>.sec-head>h2"), body: left(".rbody>.body"), vw: innerWidth, sw: document.documentElement.scrollWidth };
         });
         // The meta line is only drawn when it has something to say (a status, a date): Review N took its pending count.
-        const edges = [m.mark, m.h1, m.h2, m.body, ...(m.meta === null ? [] : [m.meta])];
+        // Re-pinned (U6, 6bb70f2): the logo sits at the bar's own left edge, not on the text's; the text keeps one edge.
+        expect(Math.abs(m.mark! - m.barIn), `logo at the bar's edge ${JSON.stringify(m)}`).toBeLessThanOrEqual(1);
+        expect(m.mark!).toBeLessThanOrEqual(m.h1! + 1);
+        const edges = [m.h1, m.h2, m.body, ...(m.meta === null ? [] : [m.meta])];
         expect(edges.every((e) => e !== null), JSON.stringify(m)).toBe(true);
         for (const e of edges) expect(Math.abs(e! - edges[0]!), `box dump ${JSON.stringify(m)}`).toBeLessThanOrEqual(1);
         expect(m.sw, `no sideways scroll at ${w}`).toBeLessThanOrEqual(m.vw);
@@ -224,10 +236,8 @@ describe.skipIf(!canRun)("the header at 1440, 390 and 320", () => {
       expect(b.sw).toBeLessThanOrEqual(b.vw);
       expect(b.bg).toBe("0px");
       for (const t of b.targets) { expect(t.h, `${t.n} height`).toBeGreaterThanOrEqual(44); expect(t.w, `${t.n} width`).toBeGreaterThanOrEqual(44); }
-      // What is drawn: the short name up to 419px (Review N needs the room beside the Menu), the full name above it. The full name is always in the page for a screen reader.
-      const drawn = await page.evaluate(() => [...document.querySelectorAll(".lens label")].map((l) => { const f = l.querySelector(".l-f") as HTMLElement, sh = l.querySelector(".l-s") as HTMLElement; return getComputedStyle(sh).display !== "none" ? sh.textContent : getComputedStyle(f).display !== "none" && f.getBoundingClientRect().width > 2 ? f.textContent : "?"; }));
-      expect(drawn).toEqual(w <= 419 ? ["PO", "Eng", "Vis"] : ["PO", "Engineer", "Visual"]);
-      expect(await page.locator("#lens-in-eng + label .l-f").textContent()).toBe("Engineer");
+      // Re-pinned: no lens in the bar (one view), so no lens labels to draw.
+      expect(await page.locator(".bar .lens").count()).toBe(0);
     } finally { await ctx.close(); }
   }, 60000);
   it("the bar is stuck under scroll with a hairline and no rule at the top of the page", async () => {
@@ -286,51 +296,44 @@ describe.skipIf(!canRun)("the meta line wraps cleanly at 390 and 320", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("approval wall in the bar: Review N is visible, dashed amber, in every mode", () => {
-  const cases: [string, string][] = [["a lens page", CALM], ["simple mode", render(CALM_SRC, undefined, { simple: true, standalone: true })]];
-  for (const [name, html] of cases) for (const lens of ["po", "eng", "vis"]) {
-    it(`${name}, lens ${lens}: Review N is the first item of the bar's tools, dashed amber, on screen`, async () => {
-      const { ctx, page } = await open(390, "dark", html, { hash: `#lens=${lens}&depth=detail` });
+// Re-pinned (R4-1, P25): the old Review N button is gone from the bar. What is left to review is said once, as plain text,
+// in the doc header's status slot (#doc-sl), on every page and with JS off. The lens runs are one page now (6 became 2).
+describe.skipIf(!canRun)("approval wall: the status slot says what is left to review, in every mode", () => {
+  const cases: [string, string][] = [["the plain page", CALM], ["simple mode", render(CALM_SRC, undefined, { simple: true, standalone: true })]];
+  for (const [name, html] of cases) {
+    it(`${name}: the status slot says 1 to review, on the first screen at 390`, async () => {
+      const { ctx, page } = await open(390, "dark", html);
       try {
-        const r = await page.evaluate(() => {
-          const first = document.querySelector(".bar .tools")!.firstElementChild as HTMLElement;
-          const b = first.getBoundingClientRect(), cs = getComputedStyle(first);
-          return { id: first.id, label: first.getAttribute("aria-label"), border: cs.borderTopStyle, color: cs.color, onScreen: b.width > 0 && b.top >= 0 && b.bottom <= innerHeight, h: b.height };
-        });
-        expect(r.id).toBe("review-btn");
-        expect(r.label).toMatch(/needs? your review/);
-        expect(r.border).toBe("dashed");
+        const r = await page.evaluate(() => { const e = document.getElementById("doc-sl")!; const b = e.getBoundingClientRect(); return { text: e.textContent, onScreen: b.width > 0 && b.top >= 0 && b.bottom <= innerHeight }; });
+        expect(r.text).toBe("1 to review");
         expect(r.onScreen).toBe(true);
-        expect(r.h).toBeGreaterThanOrEqual(44);
-        expect(r.color).toBe("rgb(255, 181, 71)");
+        expect(await page.locator("#review-btn").count()).toBe(0);
       } finally { await ctx.close(); }
     }, 60000);
   }
-  it("with JS off Review N is in the page", async () => {
+  it("with JS off the status slot is in the page", async () => {
     const { ctx, page } = await open(390, "light", CALM, { js: false });
     try {
-      expect(await page.locator("#review-btn").isVisible()).toBe(true);
+      expect(await page.locator("#doc-sl").isVisible()).toBe(true);
       expect(await page.locator(".menu-dot").count()).toBe(0);
     } finally { await ctx.close(); }
   }, 60000);
-  it("in print the bar is not drawn, and the pending evidence keeps its amber group", async () => {
+  // Re-pinned (U2b, cb938ab): no amber pending group on a reader's page; the pending evidence prints with its claim's sources.
+  it("in print the bar is not drawn, the status slot is, and the pending evidence prints with the sources", async () => {
     const { ctx, page } = await open(1000, "light", CALM, { media: "print" });
     try {
-      const r = await page.evaluate(() => { const n = document.querySelector('.ev-pending') as HTMLElement; return { shown: n.getBoundingClientRect().width > 0 && /needs your review/.test(n.textContent!), bar: getComputedStyle(document.querySelector(".bar .lens")!).display, menu: getComputedStyle(document.querySelector(".bar .tools")!).display, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
-      expect(r.shown).toBe(true);
+      const r = await page.evaluate(() => ({ slot: document.getElementById("doc-sl")!.getBoundingClientRect().width > 0, pend: (document.querySelector("#ev-c-ev #rec-e-pend") as HTMLElement).getBoundingClientRect().width > 0, bar: getComputedStyle(document.querySelector(".bar")!).display, sw: document.documentElement.scrollWidth, vw: innerWidth }));
+      expect(r.slot).toBe(true);
+      expect(r.pend).toBe(true);
       expect(r.bar).toBe("none");
-      expect(r.menu).toBe("none");
       expect(r.sw).toBeLessThanOrEqual(r.vw);
     } finally { await ctx.close(); }
   }, 60000);
-  it("at 1440 Review N is amber and says the word; the Menu is the launcher, Docto menu to a screen reader", async () => {
+  it("at 1440 the status slot says the count in words; the Menu is the launcher, Doctopus menu to a screen reader", async () => {
     const { ctx, page } = await open(1440, "light", CALM);
     try {
-      const r = await page.evaluate(() => { const d = document.getElementById("review-btn")!; const cs = getComputedStyle(d); return { color: cs.color, border: cs.borderTopColor, text: d.innerText.replace(/\s+/g, " ").trim(), label: document.getElementById("more-btn")!.getAttribute("aria-label") }; });
-      expect(r.color).toBe("rgb(138, 82, 0)");
-      expect(r.border).toBe("rgb(138, 82, 0)");
-      expect(r.text).toMatch(/^Review \d+$/);
-      expect(r.label).toBe("Docto menu");
+      expect(await page.locator("#doc-sl").innerText()).toBe("1 to review");
+      expect(await page.locator("#more-btn").getAttribute("aria-label")).toBe("Doctopus menu");
     } finally { await ctx.close(); }
   }, 60000);
 });
@@ -348,10 +351,13 @@ describe.skipIf(!canRun)("the Menu: a disclosure with focus management", () => {
       await page.waitForTimeout(150);
       expect(await page.locator("#more-btn").getAttribute("aria-expanded")).toBe("true");
       expect(await page.locator("#more-pop").isVisible()).toBe(true);
-      expect(await label(page)).toBe("Share");
-      await page.keyboard.press("ArrowDown"); expect(await label(page)).toMatch(/^Jump to/);
+      // Re-pinned (r1-page 5, 529f76a; R5 menu first): a reader's Menu opens on Record feedback, then Share; Jump to is
+      // there only where the outline rail is not (390), and Dark is last.
+      expect(await label(page)).toMatch(/^Record feedback/);
+      await page.keyboard.press("ArrowDown"); expect(await label(page)).toBe("Share");
+      await page.keyboard.press("ArrowDown"); expect(await label(page)).toBe(w < 1000 ? "Jump to" : "Dark");
       await page.keyboard.press("End"); expect(await label(page)).toBe("Dark");
-      await page.keyboard.press("Home"); expect(await label(page)).toBe("Share");
+      await page.keyboard.press("Home"); expect(await label(page)).toMatch(/^Record feedback/);
       await page.keyboard.press("ArrowUp"); expect(await label(page)).toBe("Dark");
       for (const e of await page.locator("#more-pop button, #more-pop a").all()) if (await e.isVisible()) expect((await e.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const pop = (await page.locator("#more-pop").boundingBox())!;
@@ -364,53 +370,34 @@ describe.skipIf(!canRun)("the Menu: a disclosure with focus management", () => {
       expect(await closed()).toBe(0);
     } finally { await ctx.close(); }
   }, 60000);
-  it("Share is inside the Menu: it copies the page address plus the lens and level and says so politely", async () => {
+  // Re-pinned (DESIGN.md, The Menu): Share is one item, Copy link, and the link has no view in it (no lens, no level).
+  it("Share is inside the Menu: Copy link copies the page address with no view in the hash and says so politely", async () => {
     const { ctx, page } = await open(1440, "light", CALM);
     try {
       await page.evaluate(() => { (window as any).__c = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t: string) => { (window as any).__c.push(t); return Promise.resolve(); } }, configurable: true }); });
       await page.locator("#more-btn").click();
       await page.locator("#share-btn").click();
-      await page.locator("#share-pop button", { hasText: "Engineer view" }).click();
+      await page.locator("#share-pop button", { hasText: "Copy link" }).click();
       await page.waitForTimeout(100);
-      expect((await page.evaluate(() => (window as any).__c))[0]).toMatch(/#lens=eng&depth=detail$/);
-      expect(await page.locator("#share-say").textContent()).toBe("Link copied: Engineer view");
+      const copied = (await page.evaluate(() => (window as any).__c))[0] as string;
+      expect(copied).toMatch(/^file:\/\//);
+      expect(copied).not.toMatch(/lens=|depth=|\?/);
+      expect(await page.locator("#share-say").textContent()).toBe("Link copied");
       expect(await page.locator("#share-say").getAttribute("role")).toBe("status");
     } finally { await ctx.close(); }
   }, 60000);
-  it("the segmented lens switches the pull, and the lens control carries the pull line as its title", async () => {
-    const { ctx, page } = await open(1440, "light", CALM);
-    try {
-      await page.locator("#lens-in-eng + label").click();
-      await page.waitForTimeout(300);
-      expect(await page.evaluate(() => document.getElementById("doc")!.dataset.lens)).toBe("eng");
-      expect(await page.locator(".lens").getAttribute("title")).toMatch(/Engineer pull/);
-    } finally { await ctx.close(); }
-  }, 60000);
+  // Deleted (stale-tests pass): "the segmented lens switches the pull, and the lens control carries the pull line". No lenses.
 });
 
-describe.skipIf(!canRun)("forced colours and reduced motion", () => {
-  it("forced colours: the selected lens is outlined and bold, the tick is CanvasText, Review N keeps its border", async () => {
-    const { ctx, page } = await open(1440, "light", CALM, { forced: true });
-    try {
-      const r = await page.evaluate(() => {
-        const sel = getComputedStyle(document.querySelector(".lens input:checked + label")!);
-        const tick = getComputedStyle(document.querySelector(".sec-head>h2")!, "::before");
-        const rv = getComputedStyle(document.querySelector("#review-btn")!);
-        return { outline: sel.outlineStyle + " " + sel.outlineWidth, weight: sel.fontWeight, tick: tick.backgroundColor, dot: rv.borderTopWidth + " " + rv.borderTopStyle };
-      });
-      expect(r.outline).toBe("solid 2px");
-      expect(Number(r.weight)).toBeGreaterThanOrEqual(700);
-      expect(r.tick).not.toBe("rgba(0, 0, 0, 0)");
-      expect(r.dot).toBe("1px dashed");
-    } finally { await ctx.close(); }
-  }, 60000);
-});
+// Deleted (stale-tests pass): "forced colours: the selected lens is outlined and bold, the tick is CanvasText, Review N keeps
+// its border". The lens, the pink tick (calm pass 2, commit 2) and the Review N button are all gone.
 
 describe.skipIf(!canRun)("first screen", () => {
+  // Re-pinned: the summary lede that opens the page is .view-lede now (was .lens-summary, lenses gone).
   for (const w of [1440, 390]) it(`${w}px: the first section heading starts under the title and meta, with a budget the page can keep`, async () => {
     const { ctx, page } = await open(w, "light", CALM);
     try {
-      const y = await page.evaluate(() => Math.round(document.querySelector(".doc-section>.sec-head>h2, .lens-summary .body")!.getBoundingClientRect().top));
+      const y = await page.evaluate(() => Math.round(document.querySelector(".doc-section>.sec-head>h2, .view-lede .rec")!.getBoundingClientRect().top));
       expect(y, `first content at y ${y}`).toBeLessThanOrEqual(w >= 1000 ? 330 : 420);
     } finally { await ctx.close(); }
   }, 60000);
@@ -420,19 +407,7 @@ describe.skipIf(!canRun)("first screen", () => {
 const AUTHOR_UNDO = render(CALM_SRC, { token: "t", base: "http://127.0.0.1:1", undo: "an edit" }, {});
 
 describe("critic fixes: plain markup and tokens", () => {
-  it("the selected lens segment carries a 1px ink ring, 3:1 against the unselected track in both themes", () => {
-    const html = render(CALM_SRC);
-    expect(html).toMatch(/\.lens input:checked\+label\{[^}]*box-shadow:0 0 0 1px var\(--ink\)/);
-    const tokens = (block: string) => new Map([...block.matchAll(/(--[a-z0-9-]+):([^;}]+)/g)].map((m) => [m[1]!, m[2]!.trim()]));
-    const rgb = (t: Map<string, string>, k: string) => { const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(t.get(k)!)!; return { c: [0, 2, 4].map((i) => parseInt(m[1]!.slice(i, i + 2), 16) / 255), a: m[2] ? parseInt(m[2], 16) / 255 : 1 }; };
-    const lum = (c: number[]) => { const l = c.map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * l[0]! + 0.7152 * l[1]! + 0.0722 * l[2]!; };
-    for (const block of [LIGHT_PALETTE, DARK_PALETTE]) {
-      const t = tokens(block), paper = rgb(t, "--paper").c, tint = rgb(t, "--brand-tint");
-      const track = tint.c.map((x, i) => x * tint.a + paper[i]! * (1 - tint.a));
-      const [hi, lo] = [lum(rgb(t, "--ink").c), lum(track)].sort((a, b) => b - a) as [number, number];
-      expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(3);
-    }
-  });
+  // Deleted (stale-tests pass): "the selected lens segment carries a 1px ink ring". No lenses.
   it("the author's Menu has a hidden 'Undo last change' item, and the undo toast is a polite status", () => {
     expect(render(CALM_SRC, { token: "t", base: "b" }, {})).toContain('id="mi-undo"');
     expect(readFileSync(join(__dirname, "..", "src", "author-client.ts"), "utf8")).toMatch(/class:"au-panel au-undo",role:"status"/);
@@ -458,19 +433,10 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
     } finally { await ctx.close(); }
   }, 60000);
 
-  it("the selected lens is drawn with an ink ring in light and dark", async () => {
-    for (const scheme of ["light", "dark"] as const) {
-      const { ctx, page } = await open(1440, scheme, CALM);
-      try {
-        const r = await page.evaluate(() => ({ sh: getComputedStyle(document.querySelector(".lens input:checked + label")!).boxShadow, ink: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(), bg: getComputedStyle(document.body).color }));
-        expect(r.sh).toContain(scheme === "light" ? "rgb(20, 26, 56)" : "rgb(242, 238, 230)");
-        expect(r.sh).toMatch(/0px 0px 0px 1px/);
-      } finally { await ctx.close(); }
-    }
-  }, 90000);
+  // Deleted (stale-tests pass): "the selected lens is drawn with an ink ring in light and dark". No lenses.
 
   it("1440: the undo toast's left edge is the board's left edge, the same x as the title", async () => {
-    const { ctx, page } = await open(1440, "light", AUTHOR_UNDO);
+    const { ctx, page } = await open(1440, "light", AUTHOR_UNDO, { own: true });
     try {
       const r = await page.evaluate(() => ({ t: document.querySelector(".au-undo")!.getBoundingClientRect().left, h: document.querySelector(".doc-head h1")!.getBoundingClientRect().left }));
       expect(Math.abs(r.t - r.h), JSON.stringify(r)).toBeLessThanOrEqual(1);
@@ -478,7 +444,7 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
   }, 60000);
 
   it("320x640: a keyboard walk of the whole author page never lands a focused control under the undo toast", async () => {
-    const { ctx, page } = await open(320, "light", AUTHOR_UNDO, { h: 640 });
+    const { ctx, page } = await open(320, "light", AUTHOR_UNDO, { h: 640, own: true });
     try {
       expect(await page.locator(".au-undo").getAttribute("role")).toBe("status");
       const hidden: string[] = [];
@@ -499,7 +465,7 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
   }, 120000);
 
   it("Escape dismisses the toast and puts focus back where it was; the Menu still offers the undo and brings the toast back", async () => {
-    const { ctx, page } = await open(1440, "light", AUTHOR_UNDO);
+    const { ctx, page } = await open(1440, "light", AUTHOR_UNDO, { own: true });
     try {
       await page.locator("#more-btn").focus();
       await page.locator('.au-undo [data-au="undo"]').focus();
@@ -515,8 +481,8 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
   }, 60000);
 
   it("the toast goes after 10 seconds, but not while focus is in it", async () => {
-    const a = await open(1440, "light", AUTHOR_UNDO);
-    const b = await open(1440, "light", AUTHOR_UNDO);
+    const a = await open(1440, "light", AUTHOR_UNDO, { own: true });
+    const b = await open(1440, "light", AUTHOR_UNDO, { own: true });
     try {
       await b.page.locator('.au-undo [data-au="undo"]').focus();
       await a.page.waitForTimeout(10800);
@@ -528,40 +494,6 @@ describe.skipIf(!canRun)("critic fixes in Chrome", () => {
     } finally { await a.ctx.close(); await b.ctx.close(); }
   }, 60000);
 
-  it("Review N lands on a pending record that carries one quiet Approve; approving the last one takes Review N away", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "docto-calm-au-")), "d.md");
-    writeFileSync(file, FRONT("") + `:::claim{id=c1 section=a depth=summary status=pending}\nOne.\n:::\n\n:::claim{id=c2 section=a depth=summary status=pending}\nTwo.\n:::\n`);
-    const sv = await startServer({ file, port: 0, author: true });
-    servers.push(sv);
-    const { ctx } = await chromeContext(pw, chrome, { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-    try {
-      const page = await ctx.newPage();
-      const errs: string[] = [];
-      page.on("pageerror", (e: Error) => errs.push(String(e)));
-      await page.goto(`http://127.0.0.1:${(sv.address() as { port: number }).port}/`);
-      await page.waitForTimeout(500);
-      // No Approve until Review N goes somewhere, then only on that record.
-      expect(await page.locator('[data-au="approve"]').count()).toBe(0);
-      await page.locator("#review-btn").click();
-      await page.waitForTimeout(300);
-      expect(await page.locator('[data-au="approve"]').count()).toBe(1);
-      expect(await page.locator('[data-record-id="c1"] [data-au="approve"]').isVisible()).toBe(true);
-      await page.locator("#review-btn").click();
-      await page.waitForTimeout(300);
-      expect(await page.locator('[data-au="approve"]').count()).toBe(1);
-      expect(await page.locator('[data-record-id="c2"] [data-au="approve"]').isVisible()).toBe(true);
-      await page.locator('[data-record-id="c2"] [data-au="approve"]').click();
-      await page.waitForTimeout(1200);
-      expect(readFileSync(file, "utf8")).toMatch(/id=c2 [^}]*status=approved[^}]*approved_by=/);
-      expect(await page.locator("#review-btn").getAttribute("aria-label")).toBe("Review: 1 record needs your review. Go to the next one");
-      await page.locator("#review-btn").click();
-      await page.waitForTimeout(300);
-      await page.locator('[data-record-id="c1"] [data-au="approve"]').click();
-      await page.waitForTimeout(1200);
-      expect(readFileSync(file, "utf8")).toMatch(/id=c1 [^}]*status=approved/);
-      expect(await page.locator("#review-btn").count()).toBe(0);
-      expect(await page.locator('[data-au="approve"]').count()).toBe(0);
-      expect(errs).toEqual([]);
-    } finally { await ctx.close(); }
-  }, 90000);
+  // Deleted (stale-tests pass): "Review N lands on a pending record that carries one quiet Approve". The old review button is
+  // gone (simple by default; sign-off lives in the author's Menu).
 });

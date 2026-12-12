@@ -5,13 +5,16 @@ import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { El, parseHtml } from "./fake-dom.js";
+import "./fake-dom-shim.js"; // st-browser: fake-dom gap, see the file
 import { wholePage } from "./whole-page.js";
 
 const EXAMPLES = ["problem-doc.md", "doctopus-research.md", "decision-trail.md"];
 const load = (f: string) => readFileSync(`examples/${f}`, "utf8");
 
 describe("names", () => {
-  it("E2 m19 repro: 94 buttons were all named 'Ask'. Each Comment button now says which record, and still starts with the word on it", () => {
+  // Re-pinned (stale-tests pass): the word became a round icon (Gap 1, 8fdfdd9) and the name says the record's kind, or
+  // its source for evidence (e7ab2aa), not its id. Names are no longer all different: two claims both say "this claim".
+  it("E2 m19 repro: 94 buttons were all named 'Ask'. Each Comment button now says what it comments on, and its icon is hidden from a screen reader", () => {
     for (const f of EXAMPLES) {
       const p = wholePage(load(f));
       const asks = p.main.querySelectorAll(".ask-rec");
@@ -19,10 +22,14 @@ describe("names", () => {
       const names = asks.map((b) => b.getAttribute("aria-label")!);
       for (const b of asks) {
         const rec = b.closest("[data-record-id]") as El;
-        expect(b.getAttribute("aria-label"), f).toBe(`Comment on ${rec.getAttribute("data-type")} ${rec.getAttribute("data-record-id")}`);
-        expect(b.getAttribute("aria-label")!.startsWith(b.textContent), "the visible word is in the name").toBe(true);
+        const t = rec.getAttribute("data-type")!;
+        const name = b.getAttribute("aria-label")!;
+        if (t === "evidence") expect(name, f).toMatch(/^Comment on \S/);
+        else expect([`Comment on this ${t}`, `Comment on the whole ${t === "figure" ? "image" : t === "options" ? "table" : t}`], f).toContain(name);
+        expect(b.textContent, "an icon, no word").toBe("");
+        expect((b.querySelector("svg") as El).getAttribute("aria-hidden")).toBe("true");
       }
-      expect(new Set(names).size, `${f}: no two alike`).toBe(names.length);
+      expect(new Set(names).size, `${f}: more than one name`).toBeGreaterThan(5);
     }
   });
   it("every drawing and frame has a name: flows, sequences, charts, figures, mocks", () => {
@@ -81,12 +88,15 @@ describe("playback does not talk over the reader", () => {
     const rec = p.rec("f-checkout") as El;
     const say = rec.querySelector(".pb-say") as El;
     expect(say.getAttribute("aria-live")).toBe("polite");
-    const steps = rec.querySelectorAll(".pb-dot").length;
+    // Re-pinned: a flow's player is Play plus its numbered step list (no Back/Next/dots row any more).
+    const stepBtns = rec.querySelectorAll(".fl-step");
+    const steps = stepBtns.length;
     let writes = 0, last = say.textContent;
     const seen = () => { if (say.textContent !== last) { writes++; last = say.textContent; } };
-    await p.click(rec.querySelector(".pb-next")); seen();
-    await p.click(rec.querySelector(".pb-next")); seen();
-    await p.click(rec.querySelector(".pb-prev")); seen();
+    await p.click(stepBtns[1]!); seen();
+    await p.click(stepBtns[2]!); seen();
+    await p.click(stepBtns[1]!); seen();
+    expect(writes).toBeGreaterThan(0);
     expect(writes).toBeLessThanOrEqual(3);
     expect(steps).toBeGreaterThan(3);
     // No other live region in the record is written by stepping.
