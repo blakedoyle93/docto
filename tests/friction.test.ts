@@ -272,7 +272,7 @@ describe("docto delete", () => {
 });
 
 describe("author toolbar: edit text and delete", () => {
-  it("the page carries record bodies only in author mode, never a hidden one, and the script offers both edits as dry runs", async () => {
+  it("the page carries record bodies only in author mode, never a hidden one, and the script offers both edits", async () => {
     const { renderDoc } = await import("../src/render.js");
     const { authorScript } = await import("../src/author-client.js");
     const src = BASE + "\n:::claim{id=secret section=b visibility=hidden}\nNot for readers </script><script>alert(1)</script>.\n:::\n\n:::claim{id=c4 section=b refs=\"github:a/b#4\"}\nHas </script> in it.\n:::\n";
@@ -287,7 +287,9 @@ describe("author toolbar: edit text and delete", () => {
     expect(html).not.toContain("Not for readers");
     const js = authorScript();
     expect(js).toContain('key:"text"');
-    expect(js).toContain('propose("delete",{id})');
+    // U3 (00081c0): Delete writes at once and the Undo toast takes it back; deleting a claim with its sources still previews first.
+    expect(js).toContain('dx.write("delete",{id},{quick:auTypeWord(rec)+" deleted."})');
+    expect(js).toContain('auPost("delete",{id:id,"with-evidence":"1"},true)');
   });
 });
 

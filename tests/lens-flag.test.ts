@@ -70,6 +70,7 @@ describe("help", () => {
   it("--depth and audience read as author attributes", () => {
     const h = run("help", "add", "claim").stdout + run("help", "set").stdout;
     expect(h).toContain("author attribute: summary, detail or appendix; detail folds next to what it explains");
-    expect(h).toContain("read, ignored by the viewer");
+    // a49dbdb: audience is an old attribute, still read from old files.
+    expect(h).toContain("old attribute, po, eng, vis comma separated: still read from old files, ignored by the viewer");
   });
 });

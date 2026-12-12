@@ -19,7 +19,9 @@ const mk = (n: number): SayLine => ({ at: new Date(1_800_000_000_000 + n).toISOS
 
 describe("say input", () => {
   it("accepts every listed stage and only those", () => {
-    for (const s of LIVE_STAGES) expect(makeSay({ to: "ask-1", stage: s }).ok).toBe(true);
+    // An asking line carries the question, so it needs text; every other stage may be bare.
+    for (const s of LIVE_STAGES) expect(makeSay({ to: "ask-1", stage: s, ...(s === "asking" ? { text: "Which hold?" } : {}) }).ok, s).toBe(true);
+    expect(makeSay({ to: "ask-1", stage: "asking" })).toEqual({ ok: false, error: "asking needs text: the question" });
     for (const s of ["", "Heard", "done ", "approved", "heard\n", undefined, 3, null]) {
       const r = makeSay({ to: "ask-1", stage: s });
       expect(r.ok, String(s)).toBe(false);
