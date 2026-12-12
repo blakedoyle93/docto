@@ -22,6 +22,8 @@
 >
 > Source: [news.ycombinator.com/item](https://news.ycombinator.com/item?id=28670838). (not reviewed)
 
+*(not reviewed)* Most readers open a long doc for one answer and leave once they have it. Nobody has measured this for our docs yet.
+
 ## What each parent gets right
 
 *(not reviewed)* Notion sets the bar for a calm page. A comment thread sits in the right margin beside the phrase it is about, and resolve shows only on hover.

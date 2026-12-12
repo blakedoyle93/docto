@@ -15,6 +15,8 @@ Example for the dated figure and doc refs.
 
 The timer on the right is the seat hold. It must never reach zero while the bank is still approving.
 
+Links: [GitHub acme/app#12](https://github.com/acme/app/issues/12), [Notion](https://www.notion.so/acme/Checkout-hold-rules-1a2b3c4d)
+
 ## Rules we inherit
 
 The Pay step relies on the hold being renewed during bank approval, so it shows no "time is up" state while approval runs.
