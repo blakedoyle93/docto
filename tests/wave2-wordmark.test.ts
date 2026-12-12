@@ -1,5 +1,5 @@
-// Wave 2 slice 1, item 2: the wordmark is lowercase "docto" in Darumadrop One (Google Fonts, SIL OFL 1.1), embedded in
-// the single HTML as a woff2 subset of four glyphs (c, d, o, t). Used in the viewer's top bar, the library page and
+// Wave 2 slice 1, item 2: the wordmark is the lowercase name, "doctopus" since the rename (it was "docto"), in Darumadrop One
+// (Google Fonts, SIL OFL 1.1), embedded in the single HTML as a woff2 subset of the name's seven letters (c, d, o, p, s, t, u). Used in the viewer's top bar, the library page and
 // the README hero. The OFL notice ships with it.
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { renderDoc } from "../src/render.js";
 import { CALM_SRC } from "./calm-fixture.js";
 import { parseHtml, type El } from "./fake-dom.js";
 import { WORDMARK_FONT_CSS } from "../src/fonts.js";
+import { WORDMARK } from "../src/brand.js";
 import { renderLibrary } from "../src/library-view.js";
 import { collectLibrary } from "../src/library.js";
 import { NOW, claim, docSource, put, tempDir } from "./library-fixtures.js";
@@ -59,9 +60,10 @@ const fontOf = (css: string): Buffer => {
 };
 
 describe("the wordmark face", () => {
-  it("is a woff2 that maps exactly c, d, o and t, and is small", () => {
+  it("is a woff2 that maps exactly the letters of the wordmark, and is small", () => {
     const buf = fontOf(WORDMARK_FONT_CSS);
-    expect(woff2CodePoints(buf)).toEqual([..."cdot"].map((c) => c.charCodeAt(0)));
+    expect(WORDMARK).toBe("doctopus");
+    expect(woff2CodePoints(buf)).toEqual([...new Set(WORDMARK)].sort().map((c) => c.charCodeAt(0)));
     expect(buf.length).toBeLessThan(3000);
   });
   it("is in the viewer page, used by the top bar's lowercase wordmark, with no request to a font server", () => {
@@ -69,7 +71,7 @@ describe("the wordmark face", () => {
     fontOf(html);
     expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic/);
     const wm = parseHtml(html).querySelector("header.bar .wm") as El;
-    expect(wm.textContent).toBe("docto");
+    expect(wm.textContent).toBe("doctopus");
     expect(html).toMatch(/\.wm\{[^}]*font-family:"Darumadrop One"/);
   });
   it("is on the library page too", () => {
@@ -77,7 +79,7 @@ describe("the wordmark face", () => {
     put(root, "a.md", docSource({ title: "Seat holds", body: claim("c1", "Holds expire.") }), "2026-12-01");
     const html = renderLibrary(collectLibrary(root, { now: NOW }));
     fontOf(html);
-    expect((parseHtml(html).querySelector("header.bar .wm") as El).textContent).toBe("docto");
+    expect((parseHtml(html).querySelector("header.bar .wm") as El).textContent).toBe("doctopus");
     expect(html).toMatch(/\.wm\{[^}]*font-family:"Darumadrop One"/);
   });
 });

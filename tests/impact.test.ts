@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parseDoc } from "../src/parse.js";
 import { lintDoc } from "../src/lint.js";
 import { OPS, addImpact, runOp } from "../src/edit.js";
-import { DEPTH_JS, renderDoc, renderLens } from "../src/render.js";
+import { renderDoc, renderLens } from "../src/render.js";
 import { recordTitle } from "../src/records.js";
 import { authorScript } from "../src/author-client.js";
 
@@ -146,15 +146,15 @@ describe("impact: view", () => {
     expect(h).not.toMatch(/tile-of|class="ring"|tile-s/);
   });
 
-  it("consecutive impacts share one tile row; a record between them starts a new row", () => {
+  it("a section's impacts lead it as one tile row, in the order written; the text between them comes after", () => {
+    // The section plan (one draw) puts what is drawn first and folds the detail run after it: the claim written
+    // between the tiles no longer splits them into two rows.
     const h = renderLens(doc(three).doc, "po");
     const rows = [...h.matchAll(/<div class="tiles"[^>]*>/g)];
-    expect(rows).toHaveLength(2);
-    const first = h.slice(h.indexOf('<div class="tiles"'), h.indexOf('id="rec-c1"'));
-    expect(first).toContain('id="rec-i1"');
-    expect(first).toContain('id="rec-i2"');
-    expect(first).not.toContain('id="rec-i3"');
-    expect(h.indexOf('id="rec-c1"')).toBeLessThan(h.indexOf('id="rec-i3"'));
+    expect(rows).toHaveLength(1);
+    const row = h.slice(h.indexOf('<div class="tiles"'), h.indexOf('id="rec-c1"'));
+    expect([...row.matchAll(/id="rec-(i\d)"/g)].map((m) => m[1])).toEqual(["i1", "i2", "i3"]);
+    expect(h.indexOf('id="rec-i3"')).toBeLessThan(h.indexOf('id="rec-c1"'));
   });
 
   it("escapes every attribute", () => {
@@ -163,11 +163,10 @@ describe("impact: view", () => {
     expect(h).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 
-  it("a section that holds only tiles is not hidden by the depth switch, and an emptied row is", () => {
+  it("a section that holds only tiles counts them as its records, and a row whose tiles are all hidden is hidden", () => {
     const html = renderDoc(doc(three).doc);
     expect(html).toContain(':scope > .rec, :scope > .tiles > .rec');
     expect(html).toContain('sec.querySelectorAll(".tiles").forEach');
-    expect(DEPTH_JS).toContain("recHidden");
   });
 });
 

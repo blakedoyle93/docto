@@ -202,6 +202,30 @@ function fmtNum(n: number): string {
 }
 
 /** What a record needs to know about the rest of the page. */
+interface Near { prev: Map<DocRecord, DocRecord>; next: Map<DocRecord, DocRecord>; conflicts: Map<string, DocRecord[]>; byId: Map<string, DocRecord> }
+const nearMemo = new WeakMap<object, Near>();
+/**
+ * Each listed record's neighbours in its section (nested and hidden records are not between two), the conflicts of each
+ * section and the records by id: read from the doc once per draw. Asked for by every top-level record, so working it out
+ * there read the whole list once per record (tests/limits-review.test.ts: time in proportion to size).
+ */
+function nearOf(ctx: { doc: Doc; childIds: Set<string> }): Near {
+  let m = nearMemo.get(ctx);
+  if (m) return m;
+  m = { prev: new Map(), next: new Map(), conflicts: new Map(), byId: new Map() };
+  const last = new Map<string, DocRecord>();
+  for (const x of ctx.doc.records) {
+    if (!m.byId.has(x.id)) m.byId.set(x.id, x);
+    if (x.type === "conflict") { const l = m.conflicts.get(x.section); if (l) l.push(x); else m.conflicts.set(x.section, [x]); }
+    if (x.visibility === "hidden" || ctx.childIds.has(x.id)) continue;
+    const p = last.get(x.section);
+    if (p) { m.prev.set(x, p); m.next.set(p, x); }
+    last.set(x.section, x);
+  }
+  nearMemo.set(ctx, m);
+  return m;
+}
+
 interface DrawCtx { /** Listing group of each top-level record (order.ts): 0 is pinned. */ groups: Map<string, number>; doc: Doc; graph: RecordGraph; confidence: ConfidenceIndex; byParent: Map<string, DocRecord[]>; /** Ids of records drawn nested inside another. */ childIds: Set<string>; ids: Set<string>; decisions: DecisionModel; /** Sections that draw a visual. */ visSecs: Set<string>; /** Summary records drawn above the sections. */ lede: Set<string>; figures?: Map<string, FigureLoad> | undefined; /** The records other docs lend this one, by holding record id (cite-doc.ts). */ docRefs?: Map<string, DocRefLoad[]> | undefined; changes?: Changelog | undefined; /** Cited code to show under an evidence record (excerpt.ts), by record id. Only a build the person opted in gives this. */ excerpts?: Map<string, Excerpt> | undefined; figureRefs?: boolean | undefined; simple?: boolean | undefined; /** The author page: the approval line stays in the record's footer (the author's menu reads it). */ author?: boolean | undefined; /** Today as YYYY-MM-DD, from the caller's clock: without it nothing is called stale. */ today?: string | undefined }
 
 /** What the page needs from the disk, read by the caller: this module never touches a file. */
@@ -471,14 +495,13 @@ function renderRecord(r: DocRecord, children: DocRecord[], ctx: DrawCtx, par?: D
   if (!par) {
     // A chart drawn right beside this record already shows where it draws from: no row for it.
     // Neighbours as the page lists them: nested records (evidence under a claim) and hidden ones are not between the two.
-    const near = ctx.doc.records.filter((x) => x.section === r.section && x.visibility !== "hidden" && !ctx.childIds.has(x.id));
-    const at = near.indexOf(r);
-    const skip = new Set(([near[at - 1], near[at + 1]] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
+    const near = nearOf(ctx);
+    const skip = new Set(([near.prev.get(r), near.next.get(r)] as (DocRecord | undefined)[]).flatMap((x) => (x && x.type === "chart" ? [x.id] : [])));
     // A decision's meta line already says what it replaces and what replaced it: a partner in the same section gets no rail note too (P6).
     if (r.type === "decision") for (const x of decisionPartners(ctx.decisions, r)) if (x.section === r.section) skip.add(x.id);
     // A conflict and its two sides in one section: the record's own Between line says it, no rail note on any of the three (P3). Across sections the notes stay.
-    if (r.type === "conflict") for (const id of r.between ?? []) { if (ctx.doc.records.find((x) => x.id === id)?.section === r.section) skip.add(id); }
-    for (const x of ctx.doc.records) if (x.type === "conflict" && x.section === r.section && x.between?.includes(r.id)) skip.add(x.id);
+    if (r.type === "conflict") for (const id of r.between ?? []) { if (near.byId.get(id)?.section === r.section) skip.add(id); }
+    for (const x of near.conflicts.get(r.section) ?? []) if (x.between?.includes(r.id)) skip.add(x.id);
     const d = citeDrift(r);
     const rel = relationsHtml(ctx.simple ? { nodes: [], edges: [] } : graph, r.id, skip, d ? `Code changed ${d.since ? `since ${d.since}` : "since the last check"}` : undefined);
     if (rel) rail = `<div class="rail">${rel}</div>`;
