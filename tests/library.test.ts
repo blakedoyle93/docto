@@ -206,7 +206,10 @@ describe("library: the index page", () => {
     expect(/<title>([^<]*)<\/title>/.exec(html)![1]).toBe(`Library · ${NAME}`);
     const csp = tags.find((t) => t.tag === "meta" && t.attrs["http-equiv"] === "Content-Security-Policy")!.attrs.content!;
     const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1]!;
-    expect(csp).toContain(`script-src 'sha256-${createHash("sha256").update(script, "utf8").digest("base64")}'`);
+    // Two scripts are named by hash, and only those run: the theme script in the head (no flash of the wrong theme) and the page's own.
+    const sha = (t: string) => `'sha256-${createHash("sha256").update(t, "utf8").digest("base64")}'`;
+    const head = /<head>[\s\S]*?<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+    expect(csp).toContain(`script-src ${sha(head)} ${sha(script)};`);
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("connect-src 'none'");
     expect(csp).not.toContain("unsafe-eval");
@@ -221,7 +224,8 @@ describe("library: the index page", () => {
         expect(h.startsWith("data:") || h.startsWith("#") || slugs.has(h.split("#")[0]!), h).toBe(true);
       }
     }
-    expect(tags.filter((t) => t.tag === "script")).toHaveLength(2);
+    // The theme script in the head, the data block and the page script.
+    expect(tags.filter((t) => t.tag === "script").map((t) => t.attrs.type ?? "")).toEqual(["", "application/json", "module"]);
     expect(tags.filter((t) => t.tag === "link").every((t) => t.attrs.rel === "icon")).toBe(true);
   });
 
@@ -331,7 +335,7 @@ describe("library: hostile text stays text", () => {
   const tags = scanHtml(html);
 
   it("no tag, attribute or address in the page comes from a doc's text", () => {
-    expect(tags.filter((t) => t.tag === "script")).toHaveLength(2);
+    expect(tags.filter((t) => t.tag === "script")).toHaveLength(3);
     expect(tags.filter((t) => t.tag === "img" || t.tag === "iframe" || t.tag === "object" || t.tag === "b")).toHaveLength(0);
     for (const t of tags) for (const k of Object.keys(t.attrs)) expect(k.startsWith("on"), `${t.tag} ${k}`).toBe(false);
   });
