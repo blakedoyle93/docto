@@ -10,7 +10,14 @@ import { decisionModel } from "../src/decisions.js";
 import { parseDoc } from "../src/parse.js";
 import { setAttr } from "../src/edit.js";
 import { parseHtml, type El } from "./fake-dom.js";
-import { honestPage, parse } from "./honest-page.js";
+import type { Doc as RecDoc } from "../src/records.js";
+
+// Was honest-page's parse (that harness ran the removed Summary/Detail/All script; it is lane st-unit's file).
+function parse(body: string, front = "sections:\n  - id: s\n    title: Section\n  - id: t\n    title: Other\n"): RecDoc {
+  const res = parseDoc(`---\ntitle: T\n${front}---\n\n${body}\n`, "t.md");
+  if (res.errors.length) throw new Error(res.errors.map((e) => e.message).join("; "));
+  return res.doc;
+}
 
 const cli = join(process.cwd(), "dist", "cli.js");
 const dec = (id: string, attrs: string, text = `${id} text.`, section = "s") => `:::decision{id=${id} section=${section} ${attrs}}\n${text}\n:::`;
@@ -31,10 +38,13 @@ describe("a proposal is labelled Proposed, a decision Decision", () => {
   it("on the trail and in the Why view", () => {
     const root = page(body);
     const kind = (sel: string) => Object.fromEntries(root.querySelectorAll(sel).map((e) => [e.getAttribute("data-decision") ?? e.id, text(e.querySelector(".tr-k"))]));
-    // r1 item 1: the trail drops the Decision kicker and keeps Proposed.
-    expect(kind("#trail .tr")).toEqual({ "d-made": null, "d-prop": "Proposed", "d-rej": null });
+    // r1 item 1: the trail drops the Decision kicker. Re-pinned (R5-7): Proposed is no kicker either; every state word
+    // sits under the title in the row's meta line ("Proposed", "Rejected"), and a decided row says none.
+    expect(kind("#trail .tr")).toEqual({ "d-made": null, "d-prop": null, "d-rej": null });
+    const state = Object.fromEntries(root.querySelectorAll("#trail .tr").map((e) => [e.getAttribute("data-decision"), text(e.querySelector(".tr-meta .dstate"))]));
+    expect(state).toEqual({ "d-made": null, "d-prop": "Proposed", "d-rej": "Rejected" });
     expect(kind("#why .why-i")).toEqual({ "why:d-rej": "Decision", "why:d-prop": "Proposed", "why:d-made": "Decision" });
-    expect(root.querySelectorAll("#trail .tr-k-proposed")).toHaveLength(1);
+    expect(root.querySelectorAll("#trail .dstate-proposed")).toHaveLength(1);
   });
   it("P2 M12 repro: a proposed record in a section no longer carries the DECISION label", () => {
     const root = parseHtml(renderLens(parse(dec("d1", "state=proposed", "Check domains and trademarks.")), "po"));
@@ -42,68 +52,8 @@ describe("a proposal is labelled Proposed, a decision Decision", () => {
   });
 });
 
-describe("Summary never hides a section's decisions without saying so", () => {
-  // A section with a summary-depth lead and three detail-depth decisions: at Summary the depth switch hid all three.
-  const body = [
-    `:::claim{id=c1 section=s depth=summary}\nThe lead.\n:::`,
-    dec("d1", "depth=detail date=2026-12-01 source=verbal"), dec("d2", "depth=detail date=2026-12-05 source=verbal"), dec("d3", "depth=detail state=proposed"),
-    `:::claim{id=k1 section=t depth=summary}\nOther lead.\n:::`, `:::claim{id=k2 section=t depth=detail}\nOther detail.\n:::`,
-  ].join("\n\n");
-  const stubOf = (p: ReturnType<typeof honestPage>, sec = "s") => p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === sec)!.children.find((c) => c.classList.contains("dec-stub")) ?? null;
-
-  it("P2 M6 repro: all decisions at depth=detail leave a line 'N decisions, latest <date>. Show'", async () => {
-    const p = honestPage(parse(body));
-    await p.level("summary");
-    expect(p.shown()).toEqual(["c1", "k1"]);
-    const stub = stubOf(p)!;
-    expect(stub.hidden).toBe(false);
-    expect(stub.textContent).toBe("3 decisions, latest 5 Dec 2026. Show");
-    expect(stub.getAttribute("aria-expanded")).toBe("false");
-    // The decisions behind the line are one click away, so they are not in the "N hidden" count.
-    expect(p.main.querySelector('[data-section="s"] .depth-note')!.textContent).toBe("");
-  });
-  it("the line opens the decisions in place and closes them again", async () => {
-    const p = honestPage(parse(body));
-    await p.level("summary");
-    await p.click(stubOf(p));
-    expect(p.shown()).toEqual(["c1", "d1", "d2", "d3", "k1"]);
-    expect(stubOf(p)!.textContent).toBe("Hide the 3 decisions");
-    expect(stubOf(p)!.getAttribute("aria-expanded")).toBe("true");
-    await p.click(stubOf(p));
-    expect(p.shown()).toEqual(["c1", "k1"]);
-    expect(p.storage.keys().filter((k) => /deco/.test(k))).toEqual([]);
-  });
-  it("a section that holds only decisions is not dropped from the page at Summary", async () => {
-    const only = [`:::claim{id=c1 section=s depth=summary}\nLead.\n:::`, `:::claim{id=c2 section=s depth=detail}\nMore.\n:::`,
-      dec("d1", "depth=detail date=2026-12-01 source=verbal", "One.", "t"), dec("d2", "depth=appendix date=2026-11-01 source=verbal", "Two.", "t")].join("\n\n");
-    const p = honestPage(parse(only));
-    await p.level("summary");
-    const sec = p.main.querySelectorAll(".doc-section").find((s) => s.getAttribute("data-section") === "t")!;
-    expect(sec.hidden).toBe(false);
-    expect(stubOf(p, "t")!.textContent).toBe("2 decisions, latest 1 Dec 2026. Show");
-    // At Detail one of the two is on the page, so the line goes: the "1 hidden" note covers the other.
-    await p.level("detail");
-    expect(stubOf(p, "t")!.hidden).toBe(true);
-    expect(p.shown()).toContain("d1");
-    await p.level("all");
-    expect(stubOf(p, "t")!.hidden).toBe(true);
-    expect(p.shown()).toEqual(["c1", "c2", "d1", "d2"]);
-  });
-  it("a decision written at depth=summary is kept in full at Summary, never behind 'N more', and then there is no line", async () => {
-    const lede = [`:::claim{id=c1 section=s depth=summary}\nLead.\n:::`, `:::claim{id=c2 section=s depth=summary}\nSecond.\n:::`, dec("d1", "depth=summary date=2026-12-01 source=verbal"), dec("d2", "depth=detail date=2026-12-05 source=verbal")].join("\n\n");
-    const p = honestPage(parse(lede));
-    await p.level("summary");
-    expect(p.shown()).toEqual(["c1", "d1"]);
-    expect(p.rec("d1")!.open).toBe(true);
-    expect(stubOf(p)!.hidden).toBe(true);
-    expect(p.main.querySelector('[data-section="s"] .depth-note')!.textContent).toBe("1 hidden");
-  });
-  it("undated decisions say so on the line", async () => {
-    const p = honestPage(parse([`:::claim{id=c1 section=s depth=summary}\nLead.\n:::`, dec("d1", "depth=detail")].join("\n\n")));
-    await p.level("summary");
-    expect(stubOf(p)!.textContent).toBe("1 decision, none dated. Show");
-  });
-});
+// Deleted (stale-tests pass): "Summary never hides a section's decisions without saying so" (5 tests, P2 M6). They pinned
+// the Summary level's "N decisions, latest <date>. Show" line. There is one view now and every decision is on the page.
 
 describe("the trail's undated decisions", () => {
   const fourteen = Array.from({ length: 14 }, (_, i) => dec(`d${i}`, i === 3 ? "state=proposed" : "", `2026-11-${String(10 + i).padStart(2, "0")} Decision number ${i}.`)).join("\n\n");
