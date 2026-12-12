@@ -90,17 +90,19 @@ describe("where the toolbar opens", () => {
 });
 
 describe("keyboard (E2 M5)", () => {
-  it("opening from the Comment button moves focus into the toolbar; the arrow keys stay on its one action", async () => {
+  // Re-pinned: the toolbar is one verb row on both pages, Simpler, More detail, Comment (ask-client askHtml, lane r4-reading).
+  it("opening from the Comment button moves focus into the toolbar; the arrow keys move along its three actions and wrap", async () => {
     const p = await page();
     const btn = await p.openAsk("c-window");
     const slots = p.pop.querySelector(".slots")!.querySelectorAll("button");
-    expect(slots.map((b) => b.getAttribute("data-slot"))).toEqual(["comment"]);
+    expect(slots.map((b) => b.getAttribute("data-slot"))).toEqual(["simpler", "more-detail", "comment"]);
     expect(p.document.activeElement).toBe(slots[0]);
     // One tab stop: the action in focus.
-    expect(slots.map((b) => b.getAttribute("tabindex"))).toEqual(["0"]);
-    for (const k of ["ArrowRight", "ArrowLeft", "End", "Home"]) {
+    expect(slots.map((b) => b.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
+    for (const [k, at] of [["ArrowRight", 1], ["ArrowRight", 2], ["ArrowRight", 0], ["ArrowLeft", 2], ["Home", 0], ["End", 2]] as const) {
       await key(p.document.activeElement as El, k);
-      expect(p.document.activeElement, k).toBe(slots[0]);
+      expect(p.document.activeElement, k).toBe(slots[at]);
+      expect(slots.map((b) => b.getAttribute("tabindex")), k).toEqual(slots.map((_b, i) => (i === at ? "0" : "-1")));
     }
     // Escape closes and gives focus back to the button that opened it.
     await key(slots[0]!, "Escape");
@@ -120,16 +122,16 @@ describe("keyboard (E2 M5)", () => {
   it("Tab and Shift+Tab stay on the toolbar and never close it; only Escape does", async () => {
     const p = await page();
     const btn = await p.openAsk("c-window");
-    expect(p.document.activeElement).toBe(p.slot("comment"));
-    for (const shiftKey of [false, true, false]) {
+    // Re-pinned: three actions now, so Tab goes round them (it stayed on the one before).
+    expect(p.document.activeElement).toBe(p.slot("simpler"));
+    for (const [shiftKey, at] of [[false, "more-detail"], [false, "comment"], [false, "simpler"], [true, "comment"], [true, "more-detail"]] as const) {
       const e = await key(p.document.activeElement as El, "Tab", { shiftKey });
       expect(e.defaultPrevented).toBe(true);
       expect(p.pop.hidden).toBe(false);
       // Focus never leaves for the end of the page.
-      expect(p.document.activeElement).toBe(p.slot("comment"));
+      expect(p.document.activeElement).toBe(p.slot(at));
     }
-    expect(p.slot("comment").getAttribute("tabindex")).toBe("0");
-    await key(p.slot("comment"), "Escape");
+    await key(p.document.activeElement as El, "Escape");
     expect(p.pop.hidden).toBe(true);
     expect(p.document.activeElement).toBe(btn);
   });
@@ -147,9 +149,10 @@ describe("keyboard (E2 M5)", () => {
       if (a === p.$("ask-text")) break;
     }
     // Then the other kinds, then round to the name's Change and back to the text: every control, once.
-    // The text, then "Needs a reply or action", then Comment: every control, in page order.
-    expect(seen[0]).toBe("ask-needs");
-    expect(seen[1]).toBe("Comment");
+    // The text, then "Suggest a change", "I need an answer", then Comment: every control, in page order (re-pinned: Suggest a change is new).
+    expect(seen[0]).toBe("ask-sg-link");
+    expect(seen[1]).toBe("ask-needs");
+    expect(seen[2]).toBe("Comment");
     expect(seen.slice(-2)).toEqual(["Change", "ask-text"]);
     expect(new Set(seen).size).toBe(seen.length);
     // The toolbar's action is not showing, so Tab does not land on it.
@@ -203,8 +206,8 @@ describe("keyboard (E2 M5)", () => {
     summary.focus();
     const e = await key(summary, "Tab");
     expect(e.defaultPrevented).toBe(true);
-    expect(p.document.activeElement).toBe(p.slot("comment"));
-    await key(p.slot("comment"), "Escape");
+    expect(p.document.activeElement).toBe(p.slot("simpler"));
+    await key(p.slot("simpler"), "Escape");
     expect(p.document.activeElement).toBe(summary);
   });
   it("every action has a name a screen reader can say, and the popup is a labelled group, not a dialog", async () => {
@@ -216,9 +219,9 @@ describe("keyboard (E2 M5)", () => {
     expect(p.pop.getAttribute("aria-label")).toBeTruthy();
     expect(p.pop.querySelector(".slots")!.getAttribute("role")).toBe("toolbar");
     const names = p.pop.querySelector(".slots")!.querySelectorAll("button").map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["Comment on this record"]);
-    // The visible word starts the name, so voice control can find the button by what it shows.
-    p.pop.querySelector(".slots")!.querySelectorAll("button").forEach((b) => expect(b.getAttribute("aria-label")!.toLowerCase()).toContain(b.textContent.toLowerCase().split(" ")[0]));
+    expect(names).toEqual(["Ask for simpler wording of this record", "Ask for more detail on this record", "Comment on this record"]);
+    // The visible word is in the name, so voice control can find the button by what it shows.
+    p.pop.querySelector(".slots")!.querySelectorAll("button").forEach((b) => expect(b.getAttribute("aria-label")!.toLowerCase()).toContain(b.textContent.toLowerCase().split(" ")[0]!));
   });
 });
 
@@ -240,10 +243,19 @@ describe("single-letter shortcuts", () => {
     expect(posts(p)).toEqual([]);
     expect(p.$("ask-more").hidden).toBe(false);
   });
-  it("with focus in the toolbar, c opens the comment box and e, d, v, m do nothing", async () => {
+  // Re-pinned: d is More detail's own key now (s is Simpler's), each one press that files the ask and closes the toolbar.
+  it("with focus in the toolbar, c opens the comment box, s and d file their one-click ask, and e, v, m do nothing", async () => {
+    for (const [k, kind] of [["s", "simpler"], ["d", "more-detail"]] as const) {
+      const q = await page();
+      await q.openAsk("c-window");
+      await key(q.slot("comment"), k);
+      await q.idle();
+      expect(posts(q).map((x) => [(x as unknown as { url: string }).url, (x as unknown as { body: { kind: string } }).body.kind])).toEqual([["/reviews", kind]]);
+      expect(q.pop.hidden).toBe(true);
+    }
     const p = await page();
     await p.openAsk("c-window");
-    for (const k of ["e", "d", "v", "m"]) await key(p.slot("comment"), k);
+    for (const k of ["e", "v", "m"]) await key(p.slot("comment"), k);
     await p.idle();
     expect(posts(p)).toEqual([]);
     expect(p.$("ask-more").hidden).toBe(true);
