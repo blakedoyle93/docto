@@ -83,7 +83,8 @@ function bad(sel: string): never {
 function parseCompound(s: string): Compound {
   const c: Compound = { classes: [], attrs: [], nots: [] };
   // A quoted attribute value may hold anything but its own quote (a record id from an address is not ours to choose).
-  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
+  // An id may hold a colon, but "#trail:not(.x)" is the id trail and a :not().
+  const re = /^([a-zA-Z][\w-]*)|#((?:[\w-]|:(?!not\())+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
   let rest = s;
   while (rest) {
     const m = re.exec(rest);

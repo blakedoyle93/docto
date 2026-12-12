@@ -56,7 +56,8 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   const key = typeof input === "string" && !o.assets ? input : null;
   const html = (key !== null && built.get(key)) || renderDoc(doc, undefined, { standalone: true, ...o.assets });
   if (key !== null) built.set(key, html);
-  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1] as string;
+  // The page swallows what its first navApply throws (a browser must still open the doc); here it is kept in `errors`, so a test can say why nothing moved.
+  const script = (/<script type="module">([\s\S]*?)<\/script>/.exec(html)![1] as string).replace("try{navApply(true);}catch(e){}", "try{navApply(true);}catch(e){__errors.push(e);}");
   const bodyHtml = /<body>([\s\S]*)<\/body>/.exec(html)![1] as string;
   const document = new Doc();
   // Data blocks stay in the page (the script reads them); the page script itself is run below, not parsed.
@@ -94,7 +95,7 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     navigator: { clipboard: { writeText: async () => {} } },
     ResizeObserver: class { observe() {} disconnect() {} }, CSS: { escape: cssEscape },
     scrollTo: () => {}, open: () => null, print: () => {}, postMessage: () => {},
-    Blob: class {}, URL: globalThis.URL, Element: El,
+    Blob: class {}, URL: globalThis.URL, Element: El, __errors: errors,
   };
   o.before?.(env);
   const names = Object.keys(env);
