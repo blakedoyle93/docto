@@ -49,9 +49,11 @@ const cueOf = (page: any, sel: string) => page.evaluate((q: string) => {
 
 describe.skipIf(!canRun)("1. drawn-scroll-cue", () => {
   it("390: a cut drawing fades on each cut edge, the fade goes at the scroll end; schema tables fade right; print has none", async () => {
-    const a = await open("why-doctopus.md", 390);
+    // Re-pinned (stale-tests pass): since r3-drawn 2 12b4e51 a flow or diagram under 700px shows its top-to-bottom drawing (fl-narrow), so
+    // why-doctopus f-review and doctopus-research d-context now fit at 390. problem-doc f-checkout's narrow drawing is still cut (25px).
+    const a = await open("problem-doc.md", 390);
     try {
-      const sel = '[data-record-id="f-review"] .fl';
+      const sel = '[data-record-id="f-checkout"] .fl';
       const st = await a.page.evaluate((q: string) => { const f = document.querySelector(q)!; return { cls: f.className, sl: f.scrollLeft, max: f.scrollWidth - f.clientWidth }; }, sel);
       expect(st.cls).toContain("fl-scroll");
       expect(st.max).toBeGreaterThan(0);
@@ -68,7 +70,7 @@ describe.skipIf(!canRun)("1. drawn-scroll-cue", () => {
     } finally { await a.ctx.close(); }
 
     const b = await open("doctopus-research.md", 390);
-    try { expect(await cueOf(b.page, '[data-record-id="d-context"] .fl')).toContain("R"); } finally { await b.ctx.close(); }
+    try { expect(await cueOf(b.page, '[data-record-id="d-context"] .fl')).toBe(""); } finally { await b.ctx.close(); }
 
     const c = await open("schema-refunds.md", 390);
     try {
@@ -122,6 +124,8 @@ describe.skipIf(!canRun)("3. one-player", () => {
     try {
       const shape = await a.page.evaluate((q: string) => { const r = document.querySelector(q)!; return { list: !!r.querySelector(".pb.pb-list[data-pb=sequence]"), old: r.querySelectorAll(".pb-cap,.pb-bar,.pb-dot,.pb-prev,.pb-next,.hops-alt").length }; }, SQ);
       expect(shape).toEqual({ list: true, old: 0 });
+      // Re-pinned (stale-tests pass): since r3-drawn 1 783de8a the step list folds to a closed "Steps · N" row under Play; the reader opens it.
+      await a.page.locator(`${SQ} .pb-fold>summary`).click();
       await a.page.locator(`${SQ} .fl-step[data-i="2"]`).click();
       const lit = () => a.page.evaluate((q: string) => { const r = document.querySelector(q)!; return { msg: [...r.querySelectorAll(".sq-msg.pb-now")].map((m) => (m as HTMLElement).dataset.i), cur: (r.querySelector(".fl-step[aria-current=step]") as HTMLElement | null)?.dataset.i }; }, SQ);
       expect(await lit()).toEqual({ msg: ["2"], cur: "2" });
