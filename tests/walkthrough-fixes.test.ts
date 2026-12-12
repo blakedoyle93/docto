@@ -5,7 +5,6 @@ import { parseDoc } from "../src/parse.js";
 import { renderDoc, renderLens } from "../src/render.js";
 import { chartHtml } from "../src/chart-view.js";
 import { figureHtml } from "../src/intake-view.js";
-import { statusLineHtml } from "../src/po-kit-view.js";
 
 const FRONT = `---\ntitle: Holds\nsections:\n  - id: story\n    title: Story\n  - id: other\n    title: Other\n---\n\n`;
 
@@ -30,14 +29,17 @@ describe("A5 chart: each stacked column carries its layer values, so a hidden la
 
 describe("B labels", () => {
   const PEND = FRONT + `:::claim{id=c1 section=story status=pending}\nOne.\n:::\n\n:::claim{id=c2 section=story status=approved}\nTwo.\n:::\n`;
-  it("review is said once in the doc head: Review N in the top bar, not again under the title or on the Menu", () => {
-    const html = renderDoc(parseDoc(PEND, "d.md").doc);
-    const head = html.slice(html.indexOf("<header"), html.indexOf("<main"));
-    const text = head.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ");
-    expect(text).not.toMatch(/pending/i);
-    expect(text.match(/Review/g)).toHaveLength(1);
-    expect(head).toMatch(/id="review-btn"[^>]*aria-label="Review: 1 record needs your review\. Go to the next one"/);
-    expect(statusLineHtml(parseDoc(PEND, "d.md").doc, true)).toBe("");
+  it("review is said once in the doc head: the status slot's '1 to review' (R4-1), not again under the title or on the Menu", () => {
+    // The Review N button is gone (U2b, R4-1): the one status slot under the meta row says it, on both pages.
+    for (const opts of [undefined, { token: "t", base: "b" }]) {
+      const html = renderDoc(parseDoc(PEND, "d.md").doc, opts);
+      const head = html.slice(html.indexOf("<header"), html.indexOf("<main"));
+      const text = head.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ");
+      expect(text).not.toMatch(/pending/i);
+      expect(text.match(/review/gi)).toHaveLength(1);
+      expect(head).toContain('<span class="sl-p">1 to review</span>');
+      expect(html).not.toContain('id="review-btn"');
+    }
   });
   it("the conflict count says what it means and goes to the conflict", () => {
     const src = FRONT + `:::claim{id=a section=story}\nA.\n:::\n\n:::claim{id=b section=story}\nB.\n:::\n\n:::conflict{id=x section=story between=a,b}\nThey disagree.\n:::\n`;
@@ -51,10 +53,5 @@ describe("B labels", () => {
     expect(html).not.toContain("Marked row");
     expect(html).not.toMatch(/\.opt-on>\*\{background:var\(--wash\)\}/);
     expect(html).not.toMatch(/\[data-type="decision"\][^{]*>p:first-child\{[^}]*background:var\(--wash\)/);
-  });
-  it("the lens buttons carry a tooltip, not a hint line", () => {
-    const html = renderDoc(parseDoc(PEND, "d.md").doc, { token: "t", base: "b" });
-    expect(html).toMatch(/<label for="lens-in-po" title="[^"]+">/);
-    expect(html).not.toMatch(/id="lens-help"/);
   });
 });

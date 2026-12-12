@@ -117,8 +117,11 @@ describe("render: plain text, never a claim", () => {
     const po = parse(`${HEAD}:::note{id=n section=a audience=po}\nx\n:::\n`).doc.records[0]!;
     expect(po.audience).toEqual(["po"]);
   });
-  it("a pending note keeps Pending review and a draft note Draft, in every copy; an approved note says nothing", () => {
-    for (const c of rec(html, "n-warn")) expect(c).toContain("Needs your review");
+  it("a draft note says Draft; a pending one says so on the author's page only, to a screen reader (U2b); an approved note says nothing", () => {
+    for (const c of rec(html, "n-warn")) expect(c).not.toMatch(/status-pending|Not approved yet|Needs your review/);
+    const mine = rec(renderDoc(parse(DOC).doc, { token: "t", base: "b" }), "n-warn");
+    expect(mine.length).toBeGreaterThan(0);
+    for (const c of mine) expect(c).toContain('<span class="status status-pending vh">Not approved yet</span>');
     for (const c of rec(html, "n-draft")) expect(c).toContain("Draft");
     for (const c of rec(html, "n-ok")) expect(c).not.toMatch(/Pending review|Draft/);
     // A note with no status written is approved by the parser's old default, like every other type (status is never implied by being plain).
@@ -364,8 +367,9 @@ describe("an imported note is a guess: it keeps the import marker and warns unti
     expect(long.report.notes.join("\n")).toMatch(/split at a space \(each piece a note or a claim\)/);
     const tg = imp("## T\n\n<details>\n<summary>More</summary>\nplain words\n</details>\n\n<aside>\nquiet words\n</aside>\n");
     const txt = tg.report.notes.join("\n");
-    expect(txt).toMatch(/toggle.*kept as plain records with no toggle \(notes or claims/);
-    expect(txt).toMatch(/callout.*kept as plain records with no callout box \(notes or claims\)/);
+    // The importer keeps both shapes now: a toggle is a collapsed record, a callout a note with a tone.
+    expect(txt).toMatch(/1 toggle became a collapsed record: the toggle's line is its label/);
+    expect(txt).toMatch(/1 callout became a note with tone=info/);
     expect(txt).not.toMatch(/kept as plain claims|ordinary paragraphs/);
   });
 });
@@ -379,7 +383,8 @@ describe("author page: a note's in-place edit", () => {
     const ta = box.querySelector("textarea")!;
     expect(ta.value).toBe("Settled wording.");
     await p.type(ta, "Settled wording, reworded.");
-    await p.press(p.button("Save", box));
+    // No Save row: Cmd+Enter saves. An approved record's change is shown first and waits for Apply.
+    await p.press(ta, "keydown", { key: "Enter", metaKey: true });
     await p.press(p.button("Apply", box));
     const r = s.doc().records.find((x) => x.id === "n-ok")!;
     expect([r.body, r.status]).toEqual(["Settled wording, reworded.", "pending"]);

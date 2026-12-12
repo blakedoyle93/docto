@@ -166,10 +166,11 @@ describe("body refs skip code and images", () => {
   it("proseOf drops inline code", () => expect(proseOf("a `[x](#r1)` b")).not.toContain("#r1"));
 });
 
-describe("graph click handler and depth filter", () => {
+describe("graph click handler and the hidden-record filter", () => {
   type Fn = (...a: unknown[]) => unknown;
   const load = (findRec: Fn, flashRecord: Fn, say: Fn = () => {}, main: unknown = { addEventListener() {} }) =>
-    new Function("main", "findRec", "flashRecord", "say", "addEventListener", GRAPH_SCRIPT + "\nreturn {graphClick, graphDepth};")(main, findRec, flashRecord, say, () => {}) as {
+    // The script also listens on the document (Esc and a click outside close the "and N more" list): a stand-in takes those.
+    new Function("main", "findRec", "flashRecord", "say", "addEventListener", "document", GRAPH_SCRIPT + "\nreturn {graphClick, graphDepth};")(main, findRec, flashRecord, say, () => {}, { addEventListener() {} }) as {
       graphClick: (e: unknown) => void;
       graphDepth: () => void;
     };
@@ -179,7 +180,7 @@ describe("graph click handler and depth filter", () => {
     return { a, e };
   };
 
-  it("jumps to a record in the lens and keeps the hash", () => {
+  it("jumps to a record on the page and keeps the hash", () => {
     const flashed: unknown[][] = [];
     const h = load((id) => ({ id }), (...x) => flashed.push(x));
     const { a, e } = click("#c1");
@@ -187,7 +188,7 @@ describe("graph click handler and depth filter", () => {
     expect(e.prevented).toBe(true);
     expect(flashed).toEqual([["c1", a]]);
   });
-  it("takes the Not in this lens path for a record outside it, still without a hash change", () => {
+  it("hands a record that is not on the page to flashRecord too (it says so), still without a hash change", () => {
     const flashed: unknown[][] = [];
     const h = load(() => null, (...x) => flashed.push(x));
     const { e } = click("#other");
@@ -201,7 +202,7 @@ describe("graph click handler and depth filter", () => {
     const { e } = click("#%zz");
     expect(() => h.graphClick(e)).not.toThrow();
     expect(e.prevented).toBe(true);
-    expect(said).toEqual(["Not in this lens"]);
+    expect(said).toEqual(["That record is not in this doc"]);
     expect(flashed).toEqual([]);
   });
   it("leaves modified and non-primary clicks to the browser", () => {
@@ -212,7 +213,7 @@ describe("graph click handler and depth filter", () => {
       expect(e.prevented).toBe(false);
     }
   });
-  it("graphDepth greys out nodes and edges of records the depth switch hid", () => {
+  it("graphDepth greys out nodes and edges of records that are hidden or not on the page", () => {
     const toggles: Record<string, boolean> = {};
     const node = (id: string) => ({ dataset: { id }, classList: { toggle: (_c: string, on: boolean) => (toggles["n" + id] = on) } });
     const edge = (from: string, to: string) => ({ dataset: { from, to }, classList: { toggle: (_c: string, on: boolean) => (toggles[`e${from}${to}`] = on) } });
@@ -225,7 +226,7 @@ describe("graph click handler and depth filter", () => {
     const h = load((id) => recs[id as string] ?? null, () => {}, () => {}, { addEventListener() {}, querySelectorAll: () => [panel] });
     h.graphDepth();
     expect(toggles).toEqual({ na: false, nb: true, nc: true, eab: true, eac: true });
-    expect(note.textContent).toBe("2 of 3 hidden by the detail level");
+    expect(note.textContent).toBe("2 of 3 hidden");
   });
 });
 

@@ -4,8 +4,6 @@ import { FLOW_KINDS, parseFlow, type Flow } from "../src/flow.js";
 import { layoutFlow } from "../src/flow-layout.js";
 import { flowSvg, FLOW_MIN_SCALE, fitBox } from "../src/flow-view.js";
 import { parseHtml, Doc, h } from "./fake-dom.js";
-import { parseDoc } from "../src/parse.js";
-import { renderDoc } from "../src/render.js";
 import { CHART_SCRIPT } from "../src/chart-view.js";
 
 const flow = (src: string): Flow => {
@@ -70,7 +68,7 @@ describe("flow: kind= hints", () => {
   });
 });
 
-describe("print and lens switch", () => {
+describe("print", () => {
   it("every chart's data table is opened for print and closed again after, the ones the reader opened left open", () => {
     const document = new Doc();
     const mine = h("details", { class: "ch-data", open: "" }), a = h("details", { class: "ch-data" }), b = h("details", { class: "ch-data" }), other = h("details", { class: "conns" });
@@ -82,21 +80,6 @@ describe("print and lens switch", () => {
     expect([mine, a, b, other].map((d) => d.hasAttribute("open"))).toEqual([true, true, true, false]);
     on.afterprint!();
     expect([mine, a, b, other].map((d) => d.hasAttribute("open"))).toEqual([true, false, false, false]);
-  });
-  it("the real applyLens ends the old lens's walks and lets go of the comment dot's element before it swaps the drawings", () => {
-    const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::claim{id=c section=s}\nHi.\n:::\n", "a.md").doc);
-    const at = html.indexOf("function applyLens(to){");
-    const src = html.slice(at, html.indexOf("\n}\n", at) + 2);
-    expect(src.length).toBeGreaterThan(200);
-    // Run the page's own applyLens with every name it uses standing for a recorder.
-    const calls: string[] = [];
-    const node = (): unknown => new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "forEach" ? () => {} : node()), apply: () => node(), set: () => true });
-    const scope = new Proxy({}, {
-      has: (_t, k) => k !== "applyLens",
-      get: (_t, k) => (k === Symbol.unscopables ? undefined : typeof k === "string" && /^(playbackReset|elHide|showLens|wirePlayback|applyAsks)$/.test(k) ? () => { calls.push(k); } : node()),
-    });
-    new Function("scope", `with(scope){${src};applyLens();}`)(scope);
-    expect(calls).toEqual(["playbackReset", "elHide", "showLens", "wirePlayback", "applyAsks"]);
   });
 });
 

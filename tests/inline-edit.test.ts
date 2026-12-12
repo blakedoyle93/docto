@@ -1,10 +1,13 @@
 // Click to edit in the author's page: a record's words are edited where they stand, a heading renames its section, and
 // nothing else rests on the page (no handles, grips, menus or buttons). The real page script against a real author server.
+// The editor has no Save row (r2-editing, 2026-12-11): it saves on blur and on Cmd/Ctrl+Enter, Esc cancels, a risky change
+// (approved, has evidence, structured body) shows its words first and waits for Apply, and Delete sits behind "..." and
+// writes at once with the Undo toast as the way back.
 import { describe, it, expect, afterAll } from "vitest";
 import { appendFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
-import { El } from "./fake-dom.js";
+import { El, FakeStorage } from "./fake-dom.js";
 import { closeAll, openPage, serveDoc, type GuidePage } from "./guide-page.js";
 
 afterAll(closeAll);
@@ -47,9 +50,18 @@ const editor = (p: GuidePage, id: string) => p.rec(id).querySelector(":scope > .
 async function edit(p: GuidePage, id: string) {
   await words(p, id).fire("click");
   const box = editor(p, id)!;
-  return { box, ta: box.querySelector("textarea")!, save: p.button("Save", box), cancel: p.button("Cancel", box) };
+  return { box, ta: box.querySelector("textarea")! };
 }
-const open = async (source = DOC) => { const s = await serveDoc(source); return { s, p: await openPage(s, { guide: false }) }; };
+/** Cmd+Enter in the box: the keyboard's save. */
+const save = (p: GuidePage, ta: El) => p.press(ta, "keydown", { key: "Enter", metaKey: true });
+/** "..." then its Delete, from the keyboard (a click with no pointer). */
+async function del(p: GuidePage, box: El) {
+  await p.press(box.querySelector(".au-more")!);
+  await p.press(box.querySelector(".au-menu button")!);
+}
+// One tab: the page and its reloads share a session storage. The fake DOM has no DOMParser, so the page cannot swap the
+// changed part in after a write and loads again instead (auDone); `again` is that load.
+const open = async (source = DOC) => { const s = await serveDoc(source); const session = new FakeStorage(); return { s, p: await openPage(s, { guide: false, session }), again: () => openPage(s, { guide: false, session }) }; };
 const edits = (p: GuidePage) => p.posts("/author/edit");
 
 describe("nothing rests on the page but the text itself", () => {
@@ -104,105 +116,94 @@ describe("click a record's words to edit them in place", () => {
     await sum.fire("keydown", { key: "e", target: sum });
     expect(editor(p, "c-plain")).not.toBeNull();
   });
-  it("Escape and Cancel close an unchanged editor at once and send nothing; focus goes back to the record's row", async () => {
+  it("Escape closes an unchanged editor at once and sends nothing; focus goes back to the record's body, not its row", async () => {
     const { s, p } = await open();
     const before = s.read();
     const a = await edit(p, "c-plain");
+    expect(p.button("Save", a.box)).toBeUndefined();
     const e = await a.ta.fire("keydown", { key: "Escape" });
     expect(e.defaultPrevented).toBe(true);
     expect(editor(p, "c-plain")).toBeNull();
     expect(p.rec("c-plain").classList.contains("au-editing")).toBe(false);
-    expect(p.document.activeElement).toBe(p.rec("c-plain").querySelector(":scope > summary"));
-    const b = await edit(p, "c-plain");
-    await b.cancel.fire("click");
-    expect(editor(p, "c-plain")).toBeNull();
+    // The body, not the summary: focusing the summary draws the header row and moves the text under the pointer.
+    expect(p.document.activeElement).toBe(p.rec("c-plain").querySelector(":scope > .rbody"));
     expect(edits(p)).toEqual([]);
     expect(s.read()).toBe(before);
   });
-  it("with changed text, Escape and Cancel ask before discarding, in the editor itself", async () => {
+  it("with changed text, Escape drops what was typed: nothing is asked, nothing is sent", async () => {
     const { s, p } = await open();
     const before = s.read();
     const a = await edit(p, "c-plain");
     await p.type(a.ta, "Changed.");
-    await a.ta.fire("keydown", { key: "Escape" });
-    const ask = () => editor(p, "c-plain")!.querySelector(".au-discard") as El;
-    expect(editor(p, "c-plain")).not.toBeNull();
-    expect(ask().hidden).toBe(false);
-    expect(ask().getAttribute("role")).toBe("alertdialog");
-    const keep = ask().querySelectorAll("button").find((x) => x.textContent === "Keep editing") as El;
-    const drop = ask().querySelectorAll("button").find((x) => x.textContent === "Discard") as El;
-    expect(p.document.activeElement).toBe(keep);
-    await keep.fire("click");
-    expect(ask().hidden).toBe(true);
-    expect(a.ta.value).toBe("Changed.");
-    expect(p.document.activeElement).toBe(a.ta);
-    await a.cancel.fire("click");
-    expect(ask().hidden).toBe(false);
-    await keep.fire("keydown", { key: "Escape" });
-    expect(ask().hidden).toBe(true);
-    expect(editor(p, "c-plain")).not.toBeNull();
-    await a.cancel.fire("click");
-    await drop.fire("click");
+    await p.press(a.ta, "keydown", { key: "Escape" });
     expect(editor(p, "c-plain")).toBeNull();
+    expect(p.document.querySelectorAll(".au-discard")).toEqual([]);
     const again = await edit(p, "c-plain");
     expect(again.ta.value).toBe("A seat hold lasts ten minutes.");
     expect(edits(p)).toEqual([]);
     expect(s.read()).toBe(before);
   });
-  it("Save writes a plain text change at once, with the base, and reloads", async () => {
+  it("Cmd+Enter writes a plain text change at once, with the base, and the page shows it", async () => {
     const { s, p } = await open();
     const a = await edit(p, "c-plain");
     await p.type(a.ta, "A seat hold lasts fifteen minutes.");
-    await p.press(a.save);
+    await save(p, a.ta);
     expect(edits(p).map((x) => [x.body.op, x.body.dry, typeof x.body.base, x.body.args])).toEqual([["set", false, "string", { id: "c-plain", key: "text", value: "A seat hold lasts fifteen minutes.", raw: "1" }]]);
     expect(s.doc().records.find((r) => r.id === "c-plain")!.body).toBe("A seat hold lasts fifteen minutes.");
     expect(p.reloads).toHaveLength(1);
   });
-  it("Save with nothing changed says so and sends nothing", async () => {
+  it("saving with nothing changed closes the editor and sends nothing", async () => {
     const { p } = await open();
     const a = await edit(p, "c-plain");
-    await p.press(a.save);
-    expect(a.box.querySelector(".au-note")!.textContent).toBe("Nothing changed.");
+    await save(p, a.ta);
+    expect(editor(p, "c-plain")).toBeNull();
     expect(edits(p)).toEqual([]);
   });
-  it("a claim that has evidence shows the diff first, and writes only on Apply", async () => {
+  it("a claim that has evidence shows the changed words first, and writes only on Apply", async () => {
     const { s, p } = await open();
     const before = s.read();
     const a = await edit(p, "c-ev");
     expect(a.box.textContent).not.toContain("Evidence supports this record");
     await p.type(a.ta, "Holds expire early under any load.");
-    await p.press(a.save);
+    await save(p, a.ta);
     expect(edits(p).map((x) => x.body.dry)).toEqual([true]);
-    const diff = a.box.querySelector(".au-diff")!.textContent;
-    expect(diff).toContain("-Holds expire early under load.");
-    expect(diff).toContain("+Holds expire early under any load.");
+    expect(a.box.textContent).toContain("Not saved yet.");
+    const wd = a.box.querySelector(".au-wdiff")!;
+    expect(wd.querySelectorAll("ins").map((x) => x.textContent)).toEqual(["any "]);
     expect(s.read()).toBe(before);
     await p.press(p.button("Apply", a.box));
     expect(s.doc().records.find((r) => r.id === "c-ev")!.body).toBe("Holds expire early under any load.");
     expect(s.doc().records.find((r) => r.id === "e1")!.for).toBe("c-ev");
   });
-  it("an approved record goes back to pending, and the diff says so before it is written", async () => {
+  it("an approved record goes back to pending, and the preview says so before it is written", async () => {
     const { s, p } = await open();
     const a = await edit(p, "c-ok");
-    expect(a.box.textContent).toContain("puts it back to Needs your review");
     await p.type(a.ta, "Approved text, reworded.");
-    await p.press(a.save);
-    expect(a.box.querySelector(".au-diff")!.textContent).toContain("c-ok: was approved, now status=pending");
+    await save(p, a.ta);
+    expect(a.box.textContent).toContain("Not saved yet. Saving takes its approval off.");
     expect(s.doc().records.find((r) => r.id === "c-ok")!.status).toBe("approved");
     await p.press(p.button("Apply", a.box));
     const rec = s.doc().records.find((r) => r.id === "c-ok")!;
     expect([rec.body, rec.status]).toEqual(["Approved text, reworded.", "pending"]);
   });
-  it("Keep approved keeps the approval, and only an approved record offers it", async () => {
+  it("Keep approved keeps the approval, and only an approved record's preview offers it", async () => {
     const { s, p } = await open();
-    expect((await edit(p, "c-plain")).box.querySelector('input[type="checkbox"]')).toBeNull();
+    const plain = await edit(p, "c-plain");
+    expect((plain.box.querySelector(".au-keep") as El).hidden).toBe(true);
+    await p.press(plain.ta, "keydown", { key: "Escape" });
     const a = await edit(p, "c-ok");
-    const keep = a.box.querySelector('input[type="checkbox"]') as El & { checked?: boolean };
-    expect(keep.parent!.textContent).toBe("Keep approved");
-    keep.checked = true;
+    const row = a.box.querySelector(".au-keep") as El;
+    const keep = row.querySelector('input[type="checkbox"]') as El & { checked?: boolean };
+    expect(row.textContent).toBe("Keep approved");
+    // Not offered until there is a change to keep it through.
+    expect(row.hidden).toBe(true);
     await p.type(a.ta, "Approved text, typo fixed.");
-    await p.press(a.save);
-    expect(a.box.querySelector(".au-diff")!.textContent).not.toContain("now status=pending");
+    await save(p, a.ta);
+    expect(row.hidden).toBe(false);
+    keep.checked = true;
+    await p.press(keep, "change");
+    expect(a.box.textContent).toContain("Not saved yet.");
+    expect(a.box.textContent).not.toContain("takes its approval off");
     await p.press(p.button("Apply", a.box));
     const rec = s.doc().records.find((r) => r.id === "c-ok")!;
     expect([rec.body, rec.status]).toEqual(["Approved text, typo fixed.", "approved"]);
@@ -213,7 +214,7 @@ describe("click a record's words to edit them in place", () => {
     const changed = s.read();
     const a = await edit(p, "c-plain");
     await p.type(a.ta, "A seat hold lasts fifteen minutes.");
-    await p.press(a.save);
+    await save(p, a.ta);
     expect(a.box.querySelector(".au-err")!.textContent).toContain("the file changed since you loaded it");
     expect(p.button("Reload page", a.box)).toBeDefined();
     expect(a.ta.value).toBe("A seat hold lasts fifteen minutes.");
@@ -225,7 +226,7 @@ describe("click a record's words to edit them in place", () => {
     const before = s.read();
     const a = await edit(p, "c-plain");
     await p.type(a.ta, "ok\n:::\n\n:::decision{id=x section=a}\nsmuggled\n:::");
-    await p.press(a.save);
+    await save(p, a.ta);
     expect(a.box.querySelector(".au-err")!.textContent).toContain("must not have a line starting with ::");
     expect(s.read()).toBe(before);
     expect(a.ta.value).toContain("smuggled");
@@ -233,40 +234,61 @@ describe("click a record's words to edit them in place", () => {
 });
 
 describe("Delete, offered only while a record is open for editing", () => {
-  it("refuses while another record depends on it, and names the dependents", async () => {
+  it("is behind the ... in the open editor, and nowhere else", async () => {
+    const { p } = await open();
+    expect(p.document.querySelectorAll(".au-more, .au-menu")).toEqual([]);
+    const a = await edit(p, "c-plain");
+    expect((a.box.querySelector(".au-menu") as El).hidden).toBe(true);
+    await p.press(a.box.querySelector(".au-more")!);
+    expect(a.box.querySelector(".au-menu button")!.textContent).toBe("Delete claim");
+  });
+  it("refuses while its own evidence depends on it, in plain words, and offers to delete it with its sources", async () => {
     const { s, p } = await open();
     const before = s.read();
     const a = await edit(p, "c-ev");
-    await p.press(p.button("Delete", a.box));
-    expect(a.box.querySelector(".au-err")!.textContent).toContain("cannot delete c-ev: 1 record links to it");
-    expect(a.box.querySelector(".au-err")!.textContent).toContain("e1 (evidence for it)");
+    await del(p, a.box);
+    await p.idle();
+    const said = a.box.querySelector(".au-refused")!;
+    expect(said.textContent).toContain("This claim has 1 source.");
+    // No ids in what is said (P22).
+    expect(said.textContent).not.toMatch(/c-ev|e1/);
     expect(s.read()).toBe(before);
+    await p.press(p.button("Delete with its sources", a.box));
+    expect(s.doc().records.map((r) => r.id)).toEqual(["c-plain", "c-ok", "f1"]);
   });
-  it("shows what goes, and deletes on Apply", async () => {
-    const { s, p } = await open();
+  it("deletes at once, with no preview: the Undo toast is the way back", async () => {
+    const { s, p, again } = await open();
+    const before = s.read();
     const a = await edit(p, "c-plain");
-    await p.press(p.button("Delete", a.box));
-    expect(a.box.querySelector(".au-diff")!.textContent).toContain("-A seat hold lasts ten minutes.");
-    expect(s.doc().records.some((r) => r.id === "c-plain")).toBe(true);
-    await p.press(p.button("Apply", a.box));
+    await del(p, a.box);
     expect(s.doc().records.map((r) => r.id)).toEqual(["c-ev", "e1", "c-ok", "f1"]);
-    expect(edits(p).map((x) => [x.body.op, x.body.dry, typeof x.body.base])).toEqual([["delete", true, "string"], ["delete", false, "string"]]);
+    expect(edits(p).map((x) => [x.body.op, x.body.dry, typeof x.body.base])).toEqual([["delete", false, "string"]]);
+    const q = await again();
+    const toast = q.document.querySelector(".au-undo") as El;
+    // After a load the toast is worded from the kept copy's name ("Deleted."); swapped in place it says "Claim deleted.".
+    expect(toast.querySelector(".au-why")!.textContent).toBe("Deleted.");
+    // A change this load did not make is shown before it is undone.
+    await q.press(q.button("Undo", toast));
+    expect(toast.querySelector(".au-diff")!.textContent).toContain("+A seat hold lasts ten minutes.");
+    await q.press(q.button("Apply", toast));
+    expect(s.read()).toBe(before);
   });
 });
 
 describe("Undo", () => {
   it("puts back what an inline edit changed, from the kept copy", async () => {
-    const { s, p } = await open();
+    const { s, p, again } = await open();
     const before = s.read();
     const a = await edit(p, "c-plain");
     await p.type(a.ta, "A seat hold lasts fifteen minutes.");
-    await p.press(a.save);
-    const q = await openPage(s, { guide: false });
-    const undo = q.main.querySelector(".au-undo")!;
-    expect(undo.textContent).toContain("Last change: set c-plain (in the browser).");
-    await q.press(q.button("Undo last change", undo));
-    expect(undo.querySelector(".au-diff")!.textContent).toContain("+A seat hold lasts ten minutes.");
-    await q.press(q.button("Apply", undo));
+    await save(p, a.ta);
+    expect(s.read()).not.toBe(before);
+    const q = await again();
+    const toast = q.document.querySelector(".au-undo") as El;
+    expect(toast.querySelector(".au-why")!.textContent).toBe("Edit saved.");
+    await q.press(q.button("Undo", toast));
+    expect(toast.querySelector(".au-diff")!.textContent).toContain("+A seat hold lasts ten minutes.");
+    await q.press(q.button("Apply", toast));
     expect(s.read()).toBe(before);
   });
 });

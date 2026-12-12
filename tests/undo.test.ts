@@ -300,8 +300,10 @@ describe("the Undo button on the author's page", () => {
       handler: (_url, method, body) => method === "GET" ? { status: 200, json: { reviews: [], answerer: false } } : { status: 200, json: { ok: true, id: "", diff: "@@ line 8, -1 +1 @@\n-:::claim{id=c1 section=a depth=summary}\n+:::claim{id=c1 section=a}\nUndo: set c1", written: body.dry !== true, base: "b1" } },
     });
     const box = p.main.querySelector(".au-undo")!;
-    expect(box.textContent).toContain("Last change: set c1 (in the browser).");
-    await p.press(btn(box, "Undo last change"));
+    // U3 toast (00081c0): the change in plain words and one Undo; the Menu row keeps "Undo last change".
+    expect(box.querySelector(".au-why")!.textContent).toBe("Edit saved.");
+    expect(btn(box, "Undo").getAttribute("aria-label")).toBe("Undo: Edit saved.");
+    await p.press(btn(box, "Undo"));
     expect(p.sent.at(-1)!.body).toEqual({ op: "undo", args: {}, dry: true, base: "base0" });
     expect(box.querySelector(".au-diff")!.textContent).toContain("+:::claim{id=c1 section=a}");
     expect(p.reloads).toHaveLength(0);
@@ -312,7 +314,7 @@ describe("the Undo button on the author's page", () => {
   it("a refusal is shown, with Reload when the file moved on", async () => {
     const p = await askPage({ src: DOC, edit: true, undo: "set c1", handler: (_u, method) => method === "GET" ? { status: 200, json: { reviews: [], answerer: false } } : { status: 409, json: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } } });
     const box = p.main.querySelector(".au-undo")!;
-    await p.press(btn(box, "Undo last change"));
+    await p.press(btn(box, "Undo"));
     expect(box.querySelector(".au-err")!.textContent).toContain("the file changed since you loaded it");
     expect(btn(box, "Reload page")).toBeDefined();
   });

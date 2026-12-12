@@ -48,17 +48,25 @@ describe("the server has no AI route", () => {
   });
 });
 
-describe("a reader's page offers only Comment on a highlight, the author's adds Simpler and More detail, and the panel is called Comments", () => {
+describe("a highlight offers Simpler, More detail and Comment (a static page Comment only), and the panel is called Comments", () => {
   const doc = parseDoc(CALM_SRC, "d.md").doc;
-  const slots = (html: string) => [...html.matchAll(/data-slot="([^"]+)"/g)].map((m) => m[1]);
+  const slots = (html: string) => [...html.matchAll(/<button type="button" data-slot="([^"]+)"/g)].map((m) => m[1]);
   it("the ask kinds are Comment, Simpler and More detail", () => {
     expect(ASK_KINDS.map((k) => k.id)).toEqual(["comment", "simpler", "more-detail"]);
   });
-  it("the reader's pill shows Comment alone; the author's also shows Simpler and More detail", () => {
-    expect(slots(askHtml(false))).toEqual(["comment"]);
-    expect(slots(askHtml(true))).toEqual(["comment", "simpler", "more-detail"]);
-    expect(slots(renderDoc(doc))).toEqual(["comment"]);
-    expect(slots(renderDoc(doc, { token: "t".repeat(32), base: "b" }))).toEqual(["comment", "simpler", "more-detail"]);
+  it("one verb row on both pages, Comment last; a reader's Simpler and More detail need a server, so a static page shows Comment alone", () => {
+    // Pick 3 (8099513) and lane r4-reading: one row for both pages, Comment last; the reader's one-click asks carry
+    // data-srv="1" and hide with no server (cc15156 kept static pages at Comment only).
+    const ROW = ["simpler", "more-detail", "comment"];
+    const srv = (html: string) => [...html.matchAll(/data-slot="([^"]+)" data-srv="1"/g)].map((m) => m[1]);
+    for (const html of [askHtml(false), renderDoc(doc)]) {
+      expect(slots(html)).toEqual(ROW);
+      expect(srv(html)).toEqual(["simpler", "more-detail"]);
+    }
+    for (const html of [askHtml(true), renderDoc(doc, { token: "t".repeat(32), base: "b" })]) {
+      expect(slots(html)).toEqual(ROW);
+      expect(srv(html)).toEqual([]);
+    }
   });
   it("neither the reader's page nor the author's has Explain, Diagram, Evidence, More or a research stub", () => {
     for (const html of [askHtml(false), askHtml(true), renderDoc(doc), renderDoc(doc, { token: "t".repeat(32), base: "b" })]) {
@@ -69,7 +77,7 @@ describe("a reader's page offers only Comment on a highlight, the author's adds 
   it("the panel and its button say Comments", () => {
     const html = renderDoc(doc);
     expect(html).toContain('aria-label="Comments"');
-    expect(html).toContain('<h2 id="asks-h">Comments</h2>');
+    expect(html).toContain('<h2 id="asks-h" tabindex="-1">Comments</h2>');
     expect(html).not.toContain("Asks and comments");
   });
   it("the served author page has no instruct box and no draft button", async () => {

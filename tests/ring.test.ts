@@ -11,11 +11,12 @@ import { honestPage, parse } from "./honest-page.js";
 
 const ring = (root: El, id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".conf");
 const note = (root: El, id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".conf-l");
-// Changed with the calm grid (commit 2): the sources chip sits in the record's .rail block (margin notes), not directly under the body.
-const chip = (root: El, id: string) => { const body = root.querySelector(`[data-record-id="${id}"]`)!.children.find((c) => c.classList.contains("rbody"))!; const rail = body.children.find((c) => c.classList.contains("rail")); return [...body.children, ...(rail ? rail.children : [])].find((c) => c.classList.contains("ev-chip")) ?? null; };
+// The sources chip sits in the record's .src-wrap, with the evidence group it opens (it was in the .rail until S9's quiet rail).
+const chip = (root: El, id: string) => { const body = root.querySelector(`[data-record-id="${id}"]`)!.children.find((c) => c.classList.contains("rbody"))!; const wrap = body.children.find((c) => c.classList.contains("src-wrap")); return [...body.children, ...(wrap ? wrap.children : [])].find((c) => c.classList.contains("ev-chip")) ?? null; };
 const lens = (body: string, l: "po" | "eng" | "vis") => parseHtml(renderLens(parse(body), l));
 // Changed with the calm reader: the page draws a claim's ring only when it is low (1 or 2) or disputed, so what a ring SAYS
 // (its label and its words, unchanged) is read here from the ring itself, one per claim. What the page draws is tested at the end and in tests/calm-reader.test.ts.
+// The page is one view and counts with no lens; claimConfidence still takes one, and what it says for it is pinned here.
 const rings = (body: string, l: "po" | "eng" | "vis") => { const d = parse(body); return parseHtml(`<div>${d.records.filter((r) => r.type === "claim").map((r) => `<div data-record-id="${r.id}"><summary>${confidenceHtml(claimConfidence(d, r, l))}</summary></div>`).join("")}</div>`); };
 
 const CLAIM = `:::claim{id=c1 section=s}\nThe hold is too short.\n:::`;
@@ -32,9 +33,10 @@ describe("(a) the ring counts only the evidence this lens shows", () => {
     expect(r.getAttribute("title")).toBe(r.getAttribute("aria-label"));
     expect(note(rings(body, "po"), "c1")!.textContent).toBe("No evidence yet in this lens");
     expect(po.querySelector(".conf")).toBeNull();
-    // No chip, no evidence under the claim: ring and chip agree that nothing is here.
-    expect(chip(po, "c1")).toBeNull();
-    expect(po.querySelector('[data-record-id="e-eng"]')).toBeNull();
+    // The page is one view: evidence written for engineers is under its claim for every reader, named on the chip. Hidden evidence never is.
+    expect(chip(po, "c1")!.textContent).toBe("guide");
+    expect(po.querySelector('[data-record-id="e-eng"]')).not.toBeNull();
+    expect(po.querySelector('[data-record-id="e-hid"]')).toBeNull();
   });
   it("the Engineer lens, which shows that evidence, draws it", () => {
     const eng = lens(body, "eng");
@@ -42,24 +44,27 @@ describe("(a) the ring counts only the evidence this lens shows", () => {
     expect(r.getAttribute("data-level")).toBe("3");
     expect(r.getAttribute("aria-label")).toBe("Confidence 3 of 5: 1 approved evidence in this lens (1 names a source)");
     expect(note(rings(body, "eng"), "c1")).toBeNull();
-    expect(chip(eng, "c1")!.textContent).toBe("1 source");
+    // The chip names its one source.
+    expect(chip(eng, "c1")!.textContent).toBe("guide");
   });
   it("a hidden record is never counted or mentioned, in any lens", () => {
     for (const l of ["po", "eng", "vis"] as const) expect(lens(body, l).querySelectorAll(".conf").map((c) => c.getAttribute("aria-label")).join(" ")).not.toMatch(/\+2|2 approved/);
     expect(claimConfidence(parse(body), parse(body).records[0]!)).toMatchObject({ evidence: 1, elsewhere: 0 });
   });
-  it("the chip counts the ring's approved evidence; the pending ones are their own group beside it, in each lens", () => {
+  it("the ring counts approved evidence only; the chip holds every source, the unapproved too (pick 4), for reader and author alike", () => {
     const b = [CLAIM, ev("e1", "src=a status=approved"), ev("e2", "src=b status=pending"), ev("e3", "audience=eng src=c status=approved"), ev("e4", "audience=eng status=draft")].join("\n\n");
     const d = parse(b);
     for (const [l, ok, pend] of [["po", 1, 1], ["eng", 2, 2]] as const) {
       const c = claimConfidence(d, d.records[0]!, l);
       expect([c.evidence, c.pending], l).toEqual([ok, pend]);
-      const root = parseHtml(renderLens(d, l));
-      expect(chip(root, "c1")!.textContent, l).toBe(`${ok} ${ok === 1 ? "source" : "sources"}`);
-      expect(root.querySelector(".ev-pend-h")!.textContent, l).toBe(`${pend} ${pend === 1 ? "needs" : "need"} your review`);
     }
-    expect(ring(rings(b, "po"), "c1")!.getAttribute("aria-label")).toBe("Confidence 3 of 5: 1 approved evidence in this lens (1 names a source), 1 needs your review, +1 hidden in this lens");
-    expect(ring(rings(b, "eng"), "c1")!.getAttribute("aria-label")).toBe("Confidence 4 of 5: 2 approved evidence in this lens (2 name a source), 2 need your review");
+    const root = parseHtml(renderLens(d, "po"));
+    // The first source by name, then how many more: no second "pending" group beside it.
+    expect(chip(root, "c1")!.textContent).toBe("a +3");
+    expect(root.querySelector(".ev-pend-h")).toBeNull();
+    expect(root.querySelector("#ev-c1")!.children.map((c) => c.getAttribute("data-record-id"))).toEqual(["e1", "e2", "e3", "e4"]);
+    expect(ring(rings(b, "po"), "c1")!.getAttribute("aria-label")).toBe("Confidence 3 of 5: 1 approved evidence in this lens (1 names a source), 1 not approved yet, +1 hidden in this lens");
+    expect(ring(rings(b, "eng"), "c1")!.getAttribute("aria-label")).toBe("Confidence 4 of 5: 2 approved evidence in this lens (2 name a source), 2 not approved yet");
   });
 });
 
@@ -118,7 +123,7 @@ describe("(b) an author's number above the evidence is shown as the author's", (
   it("pending evidence does not back an override: check warns and counts it", () => {
     const d = parse([`:::claim{id=c1 section=s confidence=4}\nA.\n:::`, ev("e1", "src=a status=pending")].join("\n\n"));
     expect(lintDoc(d).find((w) => w.rule === "confidence-unsupported")!.message).toContain("it has no approved evidence (1 pending review)");
-    expect(ring(rings(`:::claim{id=c1 section=s confidence=4}\nA.\n:::\n\n${ev("e1", "src=a status=pending")}`, "po"), "c1")!.getAttribute("aria-label")).toBe("Author-set 4 (no approved evidence on the page, 1 needs your review)");
+    expect(ring(rings(`:::claim{id=c1 section=s confidence=4}\nA.\n:::\n\n${ev("e1", "src=a status=pending")}`, "po"), "c1")!.getAttribute("aria-label")).toBe("Author-set 4 (no approved evidence on the page, 1 not approved yet)");
   });
 });
 
@@ -144,22 +149,19 @@ describe("(d) an empty ring says why in words on the page", () => {
     expect(note(po, "c1")!.textContent).toBe("No evidence yet in this lens");
     expect(note(po, "c2")).toBeNull();
   });
-  it("evidence that nobody approved: 'Evidence needs your review'", () => {
+  it("evidence that nobody approved: 'Evidence not approved yet' (one review word on the page, 74aa88c)", () => {
     const po = rings([CLAIM, ev("e1", "src=a status=pending"), other].join("\n\n"), "po");
-    expect(note(po, "c1")!.textContent).toBe("Evidence needs your review");
-    expect(ring(po, "c1")!.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, 1 needs your review");
+    expect(note(po, "c1")!.textContent).toBe("Evidence not approved yet");
+    expect(ring(po, "c1")!.getAttribute("aria-label")).toBe("Confidence 0 of 5: no approved evidence in this lens, 1 not approved yet");
   });
-  it("the page draws no ring for a claim with nothing behind it (the Engineer lens says No source instead), at every level", async () => {
-    // Three depths in the section, so the Summary / Detail / All switch is there and each state is walked.
+  it("the page draws no ring for a claim with nothing behind it (it says No source instead), whatever depth its records were written at", () => {
     const p = honestPage(parse([CLAIM.replace("section=s", "section=s depth=summary"), other, `:::claim{id=c4 section=s depth=detail}\nDetail.\n:::`, `:::claim{id=c5 section=s depth=appendix}\nAppendix.\n:::`].join("\n\n")));
-    expect(p.main.querySelector(".doc-depth")).not.toBeNull();
-    for (const lv of ["summary", "detail", "all"] as const) {
-      await p.level(lv);
-      expect(p.shown(), lv).toContain("c1");
-      expect(p.main.querySelectorAll(".conf"), lv).toHaveLength(0);
-      expect(p.main.querySelectorAll(".conf-l"), lv).toHaveLength(0);
-    }
-    expect(p.shown()).toContain("c5");
+    // One view: no Summary / Detail / All switch, every record on the page.
+    expect(p.main.querySelector(".doc-depth")).toBeNull();
+    expect(p.shown()).toEqual(expect.arrayContaining(["c1", "c2", "c4", "c5"]));
+    expect(p.main.querySelectorAll(".conf")).toHaveLength(0);
+    expect(p.main.querySelectorAll(".conf-l")).toHaveLength(0);
+    expect(p.rec("c1")!.querySelector(".nosrc")!.textContent).toBe("No source");
   });
 });
 

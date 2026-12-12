@@ -56,7 +56,8 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
   const key = typeof input === "string" && !o.assets ? input : null;
   const html = (key !== null && built.get(key)) || renderDoc(doc, undefined, { standalone: true, ...o.assets });
   if (key !== null) built.set(key, html);
-  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1] as string;
+  // The page swallows what its first navApply throws (a browser must still open the doc); here it is kept in `errors`, so a test can say why nothing moved.
+  const script = (/<script type="module">([\s\S]*?)<\/script>/.exec(html)![1] as string).replace("try{navApply(true);}catch(e){}", "try{navApply(true);}catch(e){__errors.push(e);}");
   const bodyHtml = /<body>([\s\S]*)<\/body>/.exec(html)![1] as string;
   const document = new Doc();
   // Data blocks stay in the page (the script reads them); the page script itself is run below, not parsed.
@@ -94,14 +95,14 @@ export function wholePage(input: string | RecDoc, o: WholeOpts = {}) {
     navigator: { clipboard: { writeText: async () => {} } },
     ResizeObserver: class { observe() {} disconnect() {} }, CSS: { escape: cssEscape },
     scrollTo: () => {}, open: () => null, print: () => {}, postMessage: () => {},
-    Blob: class {}, URL: globalThis.URL, Element: El,
+    Blob: class {}, URL: globalThis.URL, Element: El, __errors: errors,
   };
   o.before?.(env);
   const names = Object.keys(env);
   // Only what the script still has: the depth helpers (levelOf, applyDepth) left with the one simple view (s3b).
-  const pick = ["readNow", "navParse", "navBuild"].map((k) => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(",");
+  const pick = ["readNow", "readCount", "readItems", "navParse", "navBuild"].map((k) => `${k}:typeof ${k}==="undefined"?undefined:${k}`).join(",");
   const api = new Function(...names, `${script}\nreturn {${pick}};`)(...names.map((k) => env[k])) as {
-    readNow: () => void; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string;
+    readNow: () => void; readCount: (items: unknown[]) => { shown: number; total: number; words: number; visuals: number; minutes: number }; readItems: () => unknown[]; navParse: (h: string) => Record<string, unknown>; navBuild: (s: Record<string, unknown>) => string;
   };
   const up = (e: El): boolean => (e === main ? true : e.hidden ? false : e.parent ? up(e.parent) : true);
   const rec = (id: string) => main.querySelectorAll("[data-record-id]").find((e) => e.getAttribute("data-record-id") === id) ?? null;

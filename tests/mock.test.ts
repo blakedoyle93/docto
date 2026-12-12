@@ -112,21 +112,12 @@ describe("mock record in a doc", () => {
       expect(mockHtml(rec)).toContain('data-diagrams="arch"');
     });
   });
-  it("shows a placeholder with the caption and a link to the Engineer lens in the Visual lens, the live frame elsewhere", () => {
-    const rec = parseDoc(doc(" audience=po,eng,vis"), "a.md").doc.records[0]!;
-    const vis = mockHtml(rec, "vis");
-    expect(vis).not.toContain("<iframe");
-    expect(vis).toContain("Sign in flow");
-    expect(vis).toContain('data-open-mock="m1" data-open-lens="eng"');
-    expect(vis).toContain("Open the live mock in the Engineer lens");
-    expect(vis).toContain("2 screens");
-    expect(vis).toContain('<template data-flat>');
-    expect(mockHtml(rec, "eng")).toContain("<iframe");
-    expect(mockHtml(rec)).toContain("<iframe");
-  });
-  it("keeps the live frame in the Visual lens when the mock is for no other lens", () => {
-    const rec = parseDoc(doc(" audience=vis"), "a.md").doc.records[0]!;
-    expect(mockHtml(rec, "vis")).toContain("<iframe");
+  it("always draws the live frame: there is no lens to send the reader to, so no placeholder link", () => {
+    for (const aud of [" audience=po,eng,vis", " audience=vis", ""]) {
+      const html = mockHtml(parseDoc(doc(aud), "a.md").doc.records[0]!);
+      expect(html, aud).toContain("<iframe");
+      expect(html, aud).not.toMatch(/data-open-mock|data-open-lens|mock-open|Engineer lens/);
+    }
   });
   it("emits a flat captioned copy of every screen for print, leaving the live frame sandboxed", () => {
     const html = mockHtml(parseDoc(doc(), "a.md").doc.records[0]!);
@@ -135,48 +126,5 @@ describe("mock record in a doc", () => {
     expect(html.match(/<template data-flat>/g)?.length).toBe(2);
     expect(html).toContain('sandbox="allow-scripts"');
     expect(html).not.toContain("allow-same-origin");
-  });
-
-  describe("open the live mock link", () => {
-    // The page is in `lens`. applyLens and flashRecord are recorded in the order the real script calls them.
-    const load = (hash: string) => {
-      const flashed: unknown[][] = [], listeners: (() => void)[] = [], timers: (() => void)[] = [], order: string[] = [];
-      const loc = { hash };
-      const main = { dataset: { lens: hash.replace("#lens=", "") } };
-      const fn = new Function("main", "flashRecord", "location", "addEventListener", "setTimeout", "CSS", "LENSES", "applyLens", MOCK_SCRIPT + "\nreturn mockOpenClick;");
-      const click = fn(main, (...a: unknown[]) => { order.push("flash"); flashed.push(a); }, loc, (name: string, cb: () => void) => { if (name === "hashchange") listeners.push(cb); }, (cb: () => void) => timers.push(cb), { escape: (x: string) => x },
-        ["po", "eng", "vis"], (l: string) => { order.push(`lens ${l}`); main.dataset.lens = l; }) as (a: unknown, e: unknown) => void;
-      return { click, flashed, listeners, timers, loc, order, main };
-    };
-    const a = { dataset: { openMock: "m1", openLens: "eng" } };
-    const ev = (extra: Record<string, unknown> = {}) => ({ prevented: false, button: 0, preventDefault() { this.prevented = true; }, ...extra });
-    it("changes the lens, then flashes the record: one jump, and the address is written by flashRecord, not here", () => {
-      const h = load("#lens=vis");
-      const e = ev();
-      h.click(a, e);
-      expect(e.prevented).toBe(true);
-      expect(h.order).toEqual(["lens eng", "flash"]);
-      expect(h.flashed).toEqual([["m1", null]]);
-      // No hash write and no wait for a hashchange: Back is one step (tests/navigation.test.ts walks it on the whole page).
-      expect(h.loc.hash).toBe("#lens=vis");
-      expect(h.listeners).toEqual([]);
-    });
-    it("flashes straight away when the lens is already the target, with no listener left behind", () => {
-      const h = load("#lens=eng");
-      h.click(a, ev());
-      expect(h.flashed).toEqual([["m1", null]]);
-      expect(h.order).toEqual(["flash"]);
-      expect(h.listeners).toEqual([]);
-    });
-    it("leaves modifier and middle clicks to the browser", () => {
-      for (const extra of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) {
-        const h = load("#lens=vis");
-        const e = ev(extra);
-        h.click(a, e);
-        expect(e.prevented).toBe(false);
-        expect(h.loc.hash).toBe("#lens=vis");
-        expect(h.listeners).toEqual([]);
-      }
-    });
   });
 });

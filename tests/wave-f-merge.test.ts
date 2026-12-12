@@ -64,7 +64,7 @@ describe("wave F edits on a guided doc", () => {
     const exported = readFileSync(join(dir, "out", "share", "g", "reviews-export.json"), "utf8");
     expect(() => JSON.parse(exported)).not.toThrow();
     expect(exported).not.toContain("Dana Lee");
-    expect(readFileSync(join(dir, "out", "share", "g", "index.html"), "utf8")).toContain("Approved by Dana Lee on ");
+    expect(readFileSync(join(dir, "out", "share", "g", "index.html"), "utf8")).toMatch(/<span class="sl-p">All \d+ approved by Dana Lee, \d+ [A-Z][a-z]{2} \d{4}<\/span>/); // R4-1: the reader page says the approver once, in the status slot
     rmSync(dir, { recursive: true, force: true });
   });
 });

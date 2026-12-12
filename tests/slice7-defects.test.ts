@@ -10,11 +10,10 @@ const CLI = join(root, "dist", "cli.js");
 import { SAVED_ID } from "../src/brand.js";
 import { parseFlow, type Flow } from "../src/flow.js";
 import { layoutFlow } from "../src/flow-layout.js";
-import { FLOW_SCRIPT, flowFloor, flowRecordHtml } from "../src/flow-view.js";
+import { FLOW_MIN_SCALE, FLOW_PHONE_W, FLOW_SCRIPT, flowFloor, flowRecordHtml } from "../src/flow-view.js";
 import { graphPanelHtml } from "../src/graph-view.js";
 import { buildGraph } from "../src/graph.js";
 import { FIGURE_CSS } from "../src/intake-view.js";
-import { READER_CSS } from "../src/reader.js";
 import { renderDoc, renderLens, CODE_CSS_RULE, SIMPLE_CSS } from "../src/render.js";
 import { parseDoc } from "../src/parse.js";
 import { recordTitle } from "../src/records.js";
@@ -51,11 +50,18 @@ describe("defect 1: a flow is fitted, not cut off", () => {
     expect(FLOW_SCRIPT).toMatch(/flowFloor\(W,frame,narrow\)/);
     expect(FLOW_SCRIPT).toContain(".mock-trace-body");
   });
-  it("a top-down flow too wide for a phone carries the tight phone drawing, as a left-to-right one does", () => {
+  it("a top-down flow whose plain layout is too wide for a phone is drawn tight in the record itself, so it needs no second drawing", () => {
     const wide = flow("flowchart TD\nsubgraph hf [Our back office]\nS[Seat inventory]\nQ[Email queue]\nend\nC[Customer] -->|picks 4 seats and pays| A[Booking API]\nA --> T[Brinepay]\nT --> X{Answer in time?}\nX -->|no: released| S\nX -->|yes: tickets| Q\nS -->|resold before the charge lands| P[Paid, no seat]");
     expect(layoutFlow(wide).width * 0.88).toBeGreaterThan(348);
     const html = flowRecordHtml(wide, "cap", "f1");
-    expect(html).toContain('<template class="fl-alt">');
+    // The record lays its drawing out with wrapped labels and the tight spacing: this one then fits a phone at the readable floor,
+    // and a second (phone) drawing is carried only by one that still does not (flow-phone.test.ts walks the examples).
+    const w = Number(/<div class="fl" data-w="(\d+)"/.exec(html)![1]);
+    expect(w).toBeLessThan(layoutFlow(wide).width);
+    expect(w * FLOW_MIN_SCALE).toBeLessThanOrEqual(FLOW_PHONE_W);
+    expect(html).not.toContain('<template class="fl-alt">');
+    const lr = flow("flowchart LR\nA[Customer picks seats] --> B[Booking API holds them] --> C[Brinepay asks the bank] --> D[Answer in time] --> E[Tickets are sent out] --> F[Seat inventory updated]");
+    expect(flowRecordHtml(lr, "cap", "f2")).toContain('<template class="fl-alt">');
   });
 });
 
@@ -176,12 +182,6 @@ describe("defect 6: docto add answer", () => {
   });
 });
 
-describe("defect 7: a long lead shows its fold line or its text, never both", () => {
-  it("the Summary lead clamp does not run on a record whose teaser is closed", () => {
-    expect(READER_CSS).toMatch(/\[data-lead="1"\]:not\(\[data-uncap\]\):not\(\[data-tzc="1"\]\)>\.rbody>\.body\{display:-webkit-box/);
-  });
-});
-
 describe("defect 8: inline code is monospace, not italic serif", () => {
   it("the code rule is a monospace face and not italic", () => {
     expect(CODE_CSS_RULE).toMatch(/monospace/);
@@ -272,12 +272,13 @@ describe("critic round: calm view fixes", () => {
     writeFileSync(join(dir, "reviews", "ask-20261206T193606-bbbbbb.json"), JSON.stringify(mk("ask-20261206T193606-bbbbbb", "clarify")));
     expect(savedForBuild(file, parseDoc(readFileSync(file, "utf8"), file).doc).map((r) => r.kind)).toEqual(["comment"]);
   });
-  it("calm pass 2: the level lives in the one Menu, which closes on a choice and on Escape (the chrome pattern), and the bar fits a 320 phone", () => {
+  it("calm pass 2: the one Menu closes on Escape (the chrome pattern), and its popover fits a 320 phone", () => {
     const page = renderDoc(doc(":::claim{id=c1 section=s status=approved}\nx\n:::"), undefined, { simple: true });
     expect(page).not.toContain("viewEl");
     expect(page).toContain('e.key==="Escape"&&api.open');
     // The Menu is the floating launcher (an icon, no label); on a 320 phone its popover fits the screen.
     expect(page).toMatch(/@media \(max-width:359px\)\{\.hm-more-pop\{width:min\(280px,calc\(100vw - 16px\)\)\}/);
-    expect(page).toMatch(/\.menu-btn\{[^}]*white-space|\.lens label\{[^}]*white-space:nowrap/);
+    // No lens control and no Menu label are drawn in the bar, so there is nothing to keep on one line.
+    expect(page.slice(page.indexOf("<body"))).not.toMatch(/class="menu-btn"|name="lens"/);
   });
 });

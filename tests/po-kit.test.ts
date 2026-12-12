@@ -312,11 +312,12 @@ describe("round 1, finding 1: a blocked action or a broken assumption is never b
   });
   it("the page does not say Approved by NAME beside a blocked action or a broken assumption", () => {
     const page = (body: string) => renderDoc(calm("", body), undefined, { standalone: true });
-    // The doc's own line (the meta row under the title); each record's own stamp in its footer is a different thing.
-    expect(page(FINE)).toContain('<span class="doc-appr">Approved by Blake');
-    expect(page(FINE + BLOCKED)).not.toContain('class="doc-appr"');
-    expect(page(FINE + BROKEN)).not.toContain('class="doc-appr"');
-    expect(page(FINE + BLOCKED)).toContain("1 blocked action");
+    // The doc's own line: R4-1 (12656dc) folds the one approver into the status slot; each record's own stamp is a different thing.
+    const slot = (html: string) => /<span class="sl-p">([^<]*)<\/span>/.exec(html)?.[1];
+    expect(slot(page(FINE))).toBe("All 1 approved by Blake, 8 Dec 2026");
+    expect(slot(page(FINE + BLOCKED))).toBe("1 blocked action");
+    expect(slot(page(FINE + BROKEN))).toBe("1 broken assumption");
+    for (const html of [page(FINE + BLOCKED), page(FINE + BROKEN)]) expect(html.match(/<div class="doc-sl"[\s\S]*?<\/div>/)![0]).not.toMatch(/approved/i);
   });
 });
 

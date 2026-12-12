@@ -14,15 +14,14 @@ const full = renderDoc(d, undefined, { standalone: true });
 const author = renderDoc(d, { token: "t", base: "b" }, { simple: true });
 
 describe("simple mode removes", () => {
-  it("confidence rings (the pending mark stays: a reader must see what nobody has approved)", () => {
-    expect(full).toContain('class="status status-pending vh"');
-    expect(simple).toContain('class="status status-pending vh"');
+  it("confidence rings; and no reader page carries the pending mark (review state is the author's, U2b)", () => {
+    expect(full).not.toContain('class="status status-pending');
+    expect(simple).not.toContain('class="status status-pending');
     expect(simple).not.toMatch(/<span class="conf[ "]/);
     expect(simple).not.toContain('id="pend-btn"');
   });
-  it("hover popovers (the pull register and the id tooltip)", () => {
-    expect(full).toContain('class="pulls"');
-    expect(simple).not.toContain('class="pulls"');
+  it("hover popovers: the pull register left every view with the one draw (7230697)", () => {
+    for (const page of [simple, full, author]) expect(page).not.toContain('class="pulls"');
   });
   it("the per-record Comment button; Comment is the only highlight action in both views", () => {
     expect(simple).not.toContain('class="ask-rec"');
@@ -42,11 +41,10 @@ describe("simple mode removes", () => {
 });
 
 describe("simple mode keeps", () => {
-  it("typed records, the lenses, drawings and the decision trail", () => {
+  it("typed records, drawings and the decision trail; there is no lens control to keep", () => {
     expect(simple).toContain('data-type="problem"');
     expect(simple).toContain('data-type="options"');
-    expect(simple).toContain('value="po"');
-    expect(simple).toContain('value="eng"');
+    expect(simple).not.toContain('name="lens"');
     if (full.includes('id="trail"')) expect(simple).toContain('id="trail"');
   });
   it("highlight-to-comment: the composer and the page script are still there", () => {
@@ -55,29 +53,13 @@ describe("simple mode keeps", () => {
   });
 });
 
-describe("lens and depth are one quiet control", () => {
-  it("calm pass 2: the lens is the bar's segmented control and the level is in the Menu; no depth row in the page", () => {
-    expect(simple).toContain('id="view"');
-    const bar = /<header class="bar">[\s\S]*?<\/header>/.exec(simple)![0];
-    expect(bar).toContain('name="lens"');
-    expect(simple.match(/<fieldset class="lens">/g)).toHaveLength(1);
-    const view = /<div class="view" id="view">([\s\S]*?)<\/div><\/div>/.exec(simple)![1]!;
-    expect(view).toContain('data-level="summary"');
-    expect(view).not.toContain('name="lens"');
-    // The level is in the Menu, which is now the floating launcher outside the bar.
-    expect(bar).not.toContain(view);
-    const menu = /<div class="hm-pop hm-more-pop" id="more-pop"[\s\S]*$/.exec(simple)![0];
-    expect(menu).toContain(view);
-    expect(simple.match(/class="doc-depth"/g)).toHaveLength(1);
-  });
-});
-
 describe("author mode and a bare render keep the full view", () => {
   it("author sees pending, rings, graph and the rest", () => {
     expect(author).toContain('class="status status-pending vh"');
-    expect(author).toContain('id="why-btn"');
-    // The author has the same level control (in the Menu), for the level only: the lens stays a segmented control in the bar.
-    expect(/<div class="view" id="view">[\s\S]*?<\/div><\/div>/.exec(author)![0]).not.toContain("fieldset");
+    // The Why view is in the page (opened from its address, #view=why); its bar button and the level control are gone.
+    expect(author).toContain('id="why"');
+    expect(author).toContain('class="graph-panel"');
+    expect(author).not.toContain('id="view"');
   });
   it("renderDoc without the option is unchanged", () => {
     expect(full).not.toContain('id="view"');

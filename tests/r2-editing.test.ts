@@ -165,7 +165,8 @@ describe("5. comment marks: outline glyph, count only past one, 'open' in name a
 describe("6. one disclosure glyph; Show less only where text was cut", () => {
   const html = renderDoc(parseDoc(DOC, "d.md").doc, {});
   it("one chevron rule for source chips, folds and a chart's data table; no triangle character left", () => {
-    expect(html).toContain(":is(.ev-chip,.fold>summary,.rec .ch-data>summary)::before{");
+    // The one rule grew to every fold row (r3-polish 3, 2e049c2): step, timeline and question-log folds share it.
+    expect(html).toContain(":is(.ev-chip,.fold>summary,.rec .ch-data>summary,.pb-fold>summary,.tl-d>summary,.qlog>summary)::before{");
     expect(html).not.toContain('.ev-chip::before{content:"\\25B8"');
     expect(html).not.toMatch(/\.fold>summary::before\{content/);
   });
@@ -256,7 +257,9 @@ describe("11. no approval stamp on a record; the author's ... menu says it once"
   it("the author's header says who approved once, as the reader's does", () => {
     const all = DOC.replace(/status=pending/g, 'status=approved approved_by="Dana Lee" approved_on=2026-12-07');
     const html = renderDoc(parseDoc(all, "d.md").doc, { token: "t", base: "b" });
-    expect(html).toContain("Approved by Dana Lee, 7 Dec 2026");
+    // R4-1 (12656dc): the one approver folds into the status slot's count, the same line on both pages.
+    expect(html).toContain('<span class="sl-p">All 3 approved by Dana Lee, 7 Dec 2026</span>');
+    expect(renderDoc(parseDoc(all, "d.md").doc, {})).toContain('<span class="sl-p">All 3 approved by Dana Lee, 7 Dec 2026</span>');
   });
 });
 

@@ -45,9 +45,18 @@ describe("a proposed decision says Proposed once", () => {
 });
 
 describe("the one undated decision reads right", () => {
-  it("says it has no date yet", () => {
-    const html = renderDoc(doc(":::decision{id=d1 section=s state=made}\nGo.\n:::\n"));
-    expect(html).toContain("The one decision here has no date yet, so there is no trail to draw.");
+  // r1 item 2 (c13f9d5, P23): with nothing dated there is no trail to explain, so a reader gets no trail section at all
+  // and the author a bare one that holds only "Log a decision". Beside a dated one, the undated one is said in the singular.
+  it("alone: no empty trail for a reader, a bare one for the author", () => {
+    const d = doc(":::decision{id=d1 section=s state=made}\nGo.\n:::\n");
+    const html = renderDoc(d);
+    expect(html).not.toContain('id="trail"');
+    expect(html).not.toContain("no trail to draw");
+    expect(renderDoc(d, { token: "t", base: "b" })).toContain('<section class="trail-sec trail-bare" id="trail" aria-label="Log a decision"');
+  });
+  it("beside a dated one: says it has no date, in the singular", () => {
+    const html = renderDoc(doc(":::decision{id=d0 section=s state=made date=2026-12-01 source=verbal}\nWait.\n:::\n\n:::decision{id=d1 section=s state=made}\nGo.\n:::\n"));
+    expect(html).toContain("1 more decision has no date, so it is not on the trail.");
     expect(html).not.toContain("has a date yet");
   });
 });

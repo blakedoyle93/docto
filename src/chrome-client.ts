@@ -32,7 +32,7 @@ export interface MenuParts {
 const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
- * "12 of 102 signed off": one quiet Menu row, a fraction of the doc and not a to-do (what needs a look is "N to review"). It opens the list of the
+ * "12 of 102 approved": one quiet Menu row, a fraction of the doc and not a to-do (what needs a look is "N to review"). It opens the list of the
  * records not signed off, by section, and one button that signs the listed records off. The list is drawn by the page script (author-client.ts).
  * Shown only while some record is not signed off.
  */

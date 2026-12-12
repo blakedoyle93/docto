@@ -8,18 +8,17 @@ import { LIGHT_PALETTE, renderDoc } from "../src/render.js";
 import { wholePage } from "./whole-page.js";
 
 const HEAD = `---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n`;
-const SRC = `${HEAD}:::claim{id=c-open section=s}\nOpen on screen.\n:::\n\n:::claim{id=c-shut section=s visibility=collapsed}\nA title row on screen.\n:::\n\n:::claim{id=c-deep section=s depth=appendix visibility=collapsed}\nNot at this level.\n:::\n`;
+const SRC = `${HEAD}:::claim{id=c-open section=s}\nOpen on screen.\n:::\n\n:::claim{id=c-shut section=s visibility=collapsed}\nA title row on screen.\n:::\n\n:::claim{id=c-deep section=s depth=appendix visibility=collapsed}\nAn appendix title row.\n:::\n`;
 
 describe("printing opens what is on the page, and closes it again", () => {
-  it("E2 m1 repro: a record that is a title row on screen is open on paper; one the level hides stays out", () => {
+  it("E2 m1 repro: a record that is a title row on screen is open on paper, an appendix one too (one view: no level hides it)", () => {
     const p = wholePage(SRC);
-    expect([p.rec("c-open")!.open, p.rec("c-shut")!.open]).toEqual([true, false]);
-    expect(p.visible("c-deep")).toBe(false);
+    expect([p.rec("c-open")!.open, p.rec("c-shut")!.open, p.rec("c-deep")!.open]).toEqual([true, false, false]);
+    expect(p.visible("c-deep")).toBe(true);
     p.fire("beforeprint");
-    expect([p.rec("c-open")!.open, p.rec("c-shut")!.open]).toEqual([true, true]);
-    expect(p.rec("c-deep")!.open, "a record the level hides is not opened").toBe(false);
+    expect([p.rec("c-open")!.open, p.rec("c-shut")!.open, p.rec("c-deep")!.open]).toEqual([true, true, true]);
     p.fire("afterprint");
-    expect([p.rec("c-open")!.open, p.rec("c-shut")!.open]).toEqual([true, false]);
+    expect([p.rec("c-open")!.open, p.rec("c-shut")!.open, p.rec("c-deep")!.open]).toEqual([true, false, false]);
   });
   it("a record the reader closed themselves is opened for paper and closed again; one they opened stays open", () => {
     const p = wholePage(SRC);

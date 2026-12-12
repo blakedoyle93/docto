@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { TRAIL_SCRIPT } from "../src/decisions-view.js";
 import { authorScript } from "../src/author-client.js";
+import { walkScript } from "../src/walkthrough-client.js";
 import { parseDoc } from "../src/parse.js";
 import { renderDoc } from "../src/render.js";
 import { STORE_JS } from "../src/store-client.js";
@@ -19,7 +20,7 @@ function trailPage(hash = "#lens=eng", reduced = false) {
     h("ol", {}, h("li", { id: "why:d-b" }, h("div", { class: "body" }, h("a", { href: "#c1" }, "the claim")), h("a", { href: "#why:d-a", "data-goto": "why:d-a" }, "replaces")), h("li", { id: "why:d-a" }, "Old")));
   why.hidden = true;
   document.body.append(btn, strip, main, trail, why);
-  const location = { hash };
+  const location = { hash, pathname: "/d.html", search: "" };
   const replaced: string[] = [];
   const history = { replaceState: (_s: unknown, _t: string, url: string) => { replaced.push(url); } };
   const flashed: string[] = [];
@@ -44,14 +45,16 @@ describe("setWhy", () => {
     expect(p.btn.getAttribute("aria-pressed")).toBe("true");
     expect(p.btn.firstChild?.textContent).toBe("Back to the doc");
     expect(p.btn.querySelector(".why-c")?.textContent).toBe("2");
-    expect(p.replaced).toEqual(["#lens=eng&view=why"]);
+    // One view: the address names the Why view and nothing else (no lens).
+    expect(p.replaced).toEqual(["#view=why"]);
     p.setWhy(false);
     expect(p.whyOn()).toBe(false);
     expect(p.why.hidden).toBe(true);
     expect(p.btn.getAttribute("aria-pressed")).toBe("false");
     expect(p.btn.firstChild?.textContent).toBe("Why we chose this");
-    expect(p.replaced).toEqual(["#lens=eng&view=why", "#lens=eng"]);
-    // The lens was never rebuilt: the doc is the same node with the same children.
+    // Leaving the Why view clears the hash: the address is the page's own path again.
+    expect(p.replaced).toEqual(["#view=why", "/d.html"]);
+    // The doc was never rebuilt: it is the same node with the same children.
     expect(p.main.children).toHaveLength(1);
   });
   it("keepHash leaves the address alone", () => {
@@ -171,15 +174,17 @@ function authorPage(reply: (s: Sent) => { status?: number; body: Record<string, 
   const localStorage = store;
   let reloads = 0;
   const location = { reload: () => { reloads++; } };
-  const fetch = async (_url: string, init: { body: string; headers: Record<string, string> }) => {
-    const s = JSON.parse(init.body) as Sent;
+  const fetch = async (_url: string, init?: { body?: string; headers?: Record<string, string> }) => {
+    const s = (init?.body ? JSON.parse(init.body) : {}) as Sent;
+    // The author page asks for other things as it loads (its own page for the swap baseline, held comments): only edits are the trail's.
+    if (typeof s.op !== "string") return { ok: false, status: 404, json: async () => ({}) };
     sent.push(s);
-    headers.push(init.headers);
+    headers.push(init?.headers ?? {});
     const r = reply(s);
     const status = r.status ?? 200;
     return { ok: status < 400, status, json: async () => r.body };
   };
-  const api = new Function("document", "localStorage", "location", "fetch", "main", `${STORE_JS}${authorScript()}\nreturn {auQuickLog,authorWire};`)(
+  const api = new Function("document", "localStorage", "location", "fetch", "main", `${STORE_JS}${walkScript()}${authorScript()}\nreturn {auQuickLog,authorWire};`)(
     document, localStorage, location, fetch, main,
   ) as { auQuickLog: (t: El) => El; authorWire: () => void };
   api.authorWire();
@@ -218,11 +223,11 @@ describe("localStorage keys: docto-* only", () => {
     expect(lsGet(broken)("docto-who")).toBeNull();
   });
 
-  it("the built page reads depth through the helper, defined once", () => {
+  it("the built page reads storage through the helper, defined once", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc, { token: "t", base: "b" });
     expect(html.match(/function lsGet\(/g)).toHaveLength(1);
-    expect(html).toContain('const DKEY_TITLE="docto-depth:"+document.title.replace(/ · Docto$/,"")');
-    expect(html).toContain("parseLevels(lsGet(DKEY))");
+    // One view: no level is kept, so no depth key is read.
+    expect(html).not.toContain("docto-depth:");
     expect(html).toContain('lsGet("docto-who")');
     expect(html).toContain('<meta name="docto-author" content="t"><meta name="docto-base" content="b">');
     expect(html).not.toContain("removeItem(old)");

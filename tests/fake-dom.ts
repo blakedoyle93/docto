@@ -83,7 +83,8 @@ function bad(sel: string): never {
 function parseCompound(s: string): Compound {
   const c: Compound = { classes: [], attrs: [], nots: [] };
   // A quoted attribute value may hold anything but its own quote (a record id from an address is not ours to choose).
-  const re = /^([a-zA-Z][\w-]*)|#([\w:-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
+  // An id may hold a colon, but "#trail:not(.x)" is the id trail and a :not().
+  const re = /^([a-zA-Z][\w-]*)|#((?:[\w-]|:(?!not\())+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([^"'\]]*)))?\]|:not\(([^()]+)\)|(:scope)/;
   let rest = s;
   while (rest) {
     const m = re.exec(rest);
@@ -247,6 +248,8 @@ export class El {
   get firstChild(): El | Txt | null { return this.kids[0] ?? null; }
   get children(): El[] { return this.kids.filter((k): k is El => k instanceof El); }
   get textContent(): string { return this.kids.map((k) => k.textContent).join(""); }
+  /** The element as markup, for a failing test to print: attributes as they stand, text unescaped. */
+  get outerHTML(): string { return `<${this.tag}${Object.entries(this.attrs).map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${v}"`)).join("")}>${this.kids.map((k) => (k instanceof El ? k.outerHTML : k.textContent)).join("")}</${this.tag}>`; }
   set textContent(v: string) { El.writes++; this.kids = []; if (v !== "") this.append(v); }
 
   /** Like the browser: a select only takes a value one of its options has, otherwise it ends up empty. */

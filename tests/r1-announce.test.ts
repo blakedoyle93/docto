@@ -1,6 +1,6 @@
 // Round 1 integrations, item 2: `docto announce <doc> --slack [--link URL]` writes the same Slack message every time,
-// from the doc only: at most six lines, the link as <url|label>, & < > escaped, a pending record counted as not
-// reviewed and never called approved, and no network call (it runs with every socket, lookup and fetch blocked).
+// from the doc only: at most six lines, the link as <url|label>, & < > escaped, a pending record counted as "not
+// approved yet" and never called approved (d446899: the author-side word is "approved"), and no network call (it runs with every socket, lookup and fetch blocked).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 vi.setConfig({ testTimeout: 30_000 });
 import { spawnSync } from "node:child_process";
@@ -48,8 +48,8 @@ describe("docto announce --slack", () => {
     expect(r.stdout).toBe([
       "*Holds &lt;v2&gt; &amp; refunds*",
       "Read before Thursday's call",
-      "Status: Researching. 3 of 5 records not reviewed yet.",
-      "Latest decision: Drop the &lt;export&gt; step &amp; keep CSV (Bo, 5 Dec 2026, not reviewed yet).",
+      "Status: Researching. 3 of 5 records not approved yet.",
+      "Latest decision: Drop the &lt;export&gt; step &amp; keep CSV (Bo, 5 Dec 2026, not approved yet).",
       "2 open questions.",
       "<https://example.com/docs/holds?v=1&amp;x=2|Open the doc>",
       "",
@@ -62,20 +62,21 @@ describe("docto announce --slack", () => {
     expect(run(["announce", "d.md", "--slack", "--link", "https://example.com/d"]).stdout).toBe(a);
   });
 
-  it("never calls a pending record approved or reviewed", () => {
+  it("never calls a pending record approved", () => {
+    const claims = (m: string) => m.replace(/not approved yet/g, "");
     const doc = parseDoc(DOC, "d.md").doc;
     const msg = announceSlack(doc);
-    expect(msg).not.toMatch(/approved/i);
-    expect(msg).toContain("not reviewed yet");
-    // Everything pending: no "All ... reviewed".
+    expect(claims(msg)).not.toMatch(/approved|reviewed/i);
+    expect(msg).toContain("not approved yet");
+    // Everything pending: no "All ... approved".
     const allPending = parseDoc(DOC.replace(/status=approved approved_by=Ann approved_on=2026-12-03/g, "status=pending"), "d.md").doc;
     const m2 = announceSlack(allPending);
-    expect(m2).toContain("5 of 5 records not reviewed yet");
-    expect(m2).not.toMatch(/All \d+ records? reviewed|approved/i);
+    expect(m2).toContain("5 of 5 records not approved yet");
+    expect(claims(m2)).not.toMatch(/All \d+ records?|approved|reviewed/i);
     expect(m2).toContain("Latest decision: Drop");
     // Only when every record is approved does it say so.
     const allDone = parseDoc(DOC.replace(/status=pending/g, "status=approved approved_by=Ann approved_on=2026-12-06"), "d.md").doc;
-    expect(announceSlack(allDone)).toContain("All 5 records reviewed");
+    expect(announceSlack(allDone)).toContain("All 5 records approved");
   });
 
   it("refuses a link that is not https, and escapes what Slack treats as markup", () => {

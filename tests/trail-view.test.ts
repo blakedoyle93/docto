@@ -79,10 +79,14 @@ describe("the strip under the title", () => {
   it("without shared: or created: there is a trail but no 'since this doc' wording, strip or Changed chip", () => {
     const html = renderDoc(doc("", BODY));
     expect(html).toMatch(/<h2 id="trail-h">Decision trail<\/h2>/);
-    const body = html.slice(html.indexOf("<body>"), html.indexOf("<script"));
+    // The page's own markup: from <body to its first script (the head's theme script comes before it).
+    const body = html.slice(html.indexOf("<body"), html.indexOf("<script", html.indexOf("<body")));
+    expect(body.length).toBeGreaterThan(1000);
     expect(body).not.toMatch(/since this doc|class="dstrip"|id="dstrip"|class="chg"|tr-base/i);
-    expect(html).toContain('id="why-btn"');
-    expect(html).toMatch(/<span class="trail-n">3 dated entries<\/span>/);
+    // The Why view is still in the page (its address is #view=why); the bar's button left with the one-view cleanup (f72620a).
+    expect(body).toContain('id="why"');
+    expect(body).not.toContain('id="why-btn"');
+    expect(section(html, "trail").match(/<li class="tr /g)).toHaveLength(3);
     expect(html).toMatch(/data-state="superseded"/);
   });
   it("a decision dated on the shared day counts, sits below the Doc shared marker and marks what it replaces", () => {
@@ -93,7 +97,7 @@ describe("the strip under the title", () => {
     const order = [...trail.matchAll(/<li class="tr[^"]*"(?: id="trail:([\w-]+)")?/g)].map((m) => m[1] ?? "BASE");
     expect(order).toEqual(["d-a", "BASE", "d-b", "d-c"]);
     expect(trail).toMatch(/<li class="tr tr-since" id="trail:d-b"/);
-    expect(/id="rec-d-a"[\s\S]*?<\/summary>/.exec(renderLens(d, "eng"))![0]).toContain("Changed 5 Dec");
+    expect(/id="rec-d-a"[\s\S]*?<\/summary>/.exec(renderLens(d, "eng"))![0]).toContain('<span class="sup-w">Superseded 5 Dec</span>');
     // On the created day a decision belongs to the doc: above the marker, not counted.
     const c = section(renderDoc(doc("created: 2026-12-05\n", BODY)), "trail");
     expect([...c.matchAll(/<li class="tr[^"]*"(?: id="trail:([\w-]+)")?/g)].map((m) => m[1] ?? "BASE")).toEqual(["d-a", "d-b", "BASE", "d-c"]);
@@ -107,10 +111,10 @@ describe("the strip under the title", () => {
 describe("the dated trail", () => {
   const html = renderDoc(doc(SHARED, BODY));
   const trail = section(html, "trail");
-  it("is rendered once, outside the lens templates, oldest first with a marker where the doc was shared", () => {
+  it("is rendered once, after the doc, oldest first with a marker where the doc was shared", () => {
     expect(html.match(/id="trail"/g)).toHaveLength(1);
     expect(html.indexOf('id="trail"')).toBeGreaterThan(html.indexOf("</main>"));
-    expect(html.indexOf('id="trail"')).toBeLessThan(html.indexOf('<template id="lens-po">'));
+    expect(html).not.toContain('<template id="lens-');
     const order = [...trail.matchAll(/<li class="tr[^"]*"(?: id="trail:([\w-]+)")?/g)].map((m) => m[1] ?? "BASE");
     expect(order).toEqual(["d-a", "BASE", "d-b", "d-c"]);
     expect(trail).toContain("Doc shared");
@@ -124,7 +128,10 @@ describe("the dated trail", () => {
     expect(row).toMatch(/<a class="src-chip src-slack" href="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" title="https:\/\/acme\.slack\.com\/archives\/C1\/p2\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<span class="src-k">Slack thread<\/span><\/a>/);
     // r1 item 1: a state word only when Superseded or Rejected.
     expect(row).not.toContain('dstate-made');
-    expect(row).toMatch(/<p class="tr-was">Replaces <a href="#trail:d-a" data-goto="trail:d-a">/);
+    // What it replaces is said once, on the replaced row (its arrow points here); this row only carries the marks.
+    expect(row).toMatch(/data-state="made" data-replaces data-changes>/);
+    expect(row).not.toContain("tr-was");
+    expect(row).toContain('<span class="tr-chg">Changes this doc</span>');
     expect(trail).toMatch(/<span class="src-chip src-meeting"><svg[\s\S]*?<span class="src-k">Meeting<\/span><\/span>/);
     expect(trail).toContain('<span class="dstate dstate-rejected">Rejected</span>');
     expect(trail).not.toContain("1 evidence");
@@ -132,8 +139,9 @@ describe("the dated trail", () => {
   it("strikes a superseded decision through with an arrow to its replacement", () => {
     const row = /<li class="tr tr-before" id="trail:d-a"[\s\S]*?<\/li>/.exec(trail)![0];
     expect(row).toContain('data-state="superseded"');
-    expect(row).toMatch(/<p class="tr-t"><a class="tr-t-a" href="#rec-d-a" data-jump="d-a"><s>Hold for ten minutes with the flag hold_renew_on\.<\/s><\/a><span class="tr-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by<\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
-    expect(row).toContain('<span class="dstate dstate-superseded">Superseded</span>');
+    expect(row).toMatch(/<p class="tr-t tr-sup"><a class="tr-t-a tr-auto" href="#rec-d-a" data-jump="d-a"><s>Hold for ten minutes with the flag hold_renew_on\.<\/s><\/a><span class="sup-w">Superseded 5 Dec<\/span><span class="sup-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by <\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
+    // One state word, with its date, beside the title; no second chip on the meta line.
+    expect(row).not.toContain("dstate-superseded");
   });
   it("escapes text typed into a decision and lists undated ones apart", () => {
     expect(trail).not.toContain("<img");
@@ -141,21 +149,24 @@ describe("the dated trail", () => {
     expect(trail).toMatch(/<p>1 more decision has no date, so it is not on the trail\.<\/p><details class="tu"><summary>Show the 1 undated<\/summary><ul><li><a href="#rec-d-d" data-jump="d-d">No date yet<\/a><\/li><\/ul><\/details>/);
     expect(html).not.toMatch(/<img src=x/);
   });
-  it("is the same whichever lens is showing, even for a decision written for one lens", () => {
+  it("carries a decision written for one audience, and so does the one view", () => {
     expect(trail).toContain('id="trail:d-a"');
-    expect(renderLens(doc(SHARED, BODY), "po")).not.toContain('id="rec-d-a"');
+    expect(renderDoc(doc(SHARED, BODY))).toContain('id="rec-d-a"');
   });
 });
 
 describe("chips on records", () => {
   const d = doc(SHARED, BODY);
   const eng = renderLens(d, "eng");
-  it("puts Changed <date> on the claim a later decision links and on the decision it supersedes", () => {
+  it("puts Changed <date> on the claim a later decision links; the decision it supersedes says Superseded <date>", () => {
     const chip = '<a class="chg" href="#trail:d-b" data-goto="trail:d-b" title="A later decision changed this. Open it on the trail.">Changed 5 Dec</a>';
-    // r1 item 5: a claim's Changed link is on its source line, under the text; a decision keeps it in its label row.
+    // r1 item 5: a claim's Changed link is on its source line, under the text. A replaced decision says it once, in its
+    // label row: "Superseded 5 Dec" and an arrow to what replaced it, not a Changed chip as well.
     expect(/id="rec-c1"[\s\S]*?<\/summary>/.exec(eng)![0]).not.toContain('class="chg"');
     expect(/id="rec-c1"[\s\S]*?class="src-line[\s\S]*?<\/div>/.exec(eng)![0]).toContain(chip);
-    expect(/id="rec-d-a"[\s\S]*?<\/summary>/.exec(eng)![0]).toContain(chip);
+    const sum = /id="rec-d-a"[\s\S]*?<\/summary>/.exec(eng)![0];
+    expect(sum).not.toContain('class="chg"');
+    expect(sum).toMatch(/<span class="sup-w">Superseded 5 Dec<\/span><span class="sup-to"><span class="tr-arr" aria-hidden="true">→<\/span><span class="vh">replaced by <\/span><a href="#trail:d-b" data-goto="trail:d-b">/);
     expect(/id="rec-d-b"[\s\S]*?<\/summary>/.exec(eng)![0]).not.toContain('class="chg"');
     expect(/id="rec-c1"[\s\S]*?class="src-line[\s\S]*?<\/div>/.exec(renderLens(d, "po"))![0]).toContain(chip);
   });
@@ -168,7 +179,9 @@ describe("chips on records", () => {
     expect(eng).toMatch(/id="rec-d-a"[^>]*data-dstate="superseded"/);
     // r1 item 3: the statement first, then one meta line under it; the name alone, no verb.
     const rec = /id="rec-d-a"[\s\S]*?<\/div><\/div>/.exec(eng)![0];
-    expect(rec).toMatch(/<span class="dec-rel">Replaced by \u201c<a href="#trail:d-b"/);
+    // What replaced it is in the label row (the arrow), so the meta line does not say it again.
+    expect(rec).not.toContain("dec-rel");
+    expect(rec).toMatch(/<span class="sup-to">[\s\S]*?<a href="#trail:d-b" data-goto="trail:d-b">/);
     expect(rec).toContain('<time datetime="2026-12-03">3 Dec 2026</time>');
     expect(rec).toContain('<span class="tr-who">Mara Okafor</span>');
     expect(eng).toMatch(/id="rec-d-b"[^>]*data-dstate="made"/);
@@ -186,7 +199,8 @@ describe("Why we chose this", () => {
     expect(why).toMatch(/^<section class="why-sec" id="why" role="main" aria-labelledby="why-h" hidden>/);
     expect([...why.matchAll(/<li class="why-i" id="why:([\w-]+)"/g)].map((m) => m[1])).toEqual(["d-c", "d-b", "d-a", "d-d"]);
     expect(why).not.toContain("Ten minutes is enough");
-    expect(html).toMatch(/<button class="why-btn" id="why-btn" type="button" aria-pressed="false">Why we chose this<span class="why-c">4<\/span><\/button>/);
+    // No button for it in the page: the view opens from its address, #view=why.
+    expect(html.slice(html.indexOf("<body"))).not.toContain('id="why-btn"');
   });
   it("carries the reasoning, the evidence and the replacement", () => {
     const a = /<li class="why-i" id="why:d-a"[\s\S]*?<\/li><li|<li class="why-i" id="why:d-a"[\s\S]*$/.exec(why)![0];
@@ -208,9 +222,9 @@ describe("quick-log form", () => {
     expect(on).toContain(".qlog{");
   });
   it("main gets bottom padding only when a trail follows it", () => {
-    expect(renderDoc(d)).toContain('<main id="doc" data-lens="po" class="has-trail">');
+    expect(renderDoc(d)).toContain('<main id="doc" class="has-trail">');
     const none = renderDoc(doc("", `\n:::claim{id=c1 section=s}\nx\n:::\n`));
-    expect(none).toContain('<main id="doc" data-lens="po">');
+    expect(none).toContain('<main id="doc">');
     expect(none).not.toContain('id="trail"');
     expect(none).toContain("main.has-trail{padding-bottom:40px}");
     expect(none).not.toMatch(/[^.\w-]main\{padding-bottom/);

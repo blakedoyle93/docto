@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
 import { renderLens } from "../src/render.js";
-import { fitBox, startX, flowScrollW, flowScrollStart, FLOW_MIN_SCALE, FLOW_PHONE_W, FLOW_PHONE_MIN, FLOW_PHONE_LABEL } from "../src/flow-view.js";
+import { fitBox, startX, flowScrollW, flowScrollStart, flowStripStart, FLOW_MIN_SCALE, FLOW_PHONE_W, FLOW_PHONE_MIN, FLOW_PHONE_LABEL } from "../src/flow-view.js";
 import { El, parseHtml } from "./fake-dom.js";
 import { wholePage } from "./whole-page.js";
 
@@ -72,7 +72,8 @@ describe("a flow on a phone", () => {
         // Wave F 5: the whole width is laid out, always. Where it cannot fit at a readable size the frame scrolls
         // sideways: every box lies inside the scroll width, is narrower than the frame (so it can be seen whole),
         // and the frame opens scrolled to show the first box whole.
-        expect(v.g.vw, `${at}: no box is outside the drawing's own width`).toBeGreaterThanOrEqual(v.W);
+        // To the pixel the page itself allows (flowScrollW scrolls only past cw + 1): everything.md's dg-states at 320 is 278.4px in a 278px frame.
+        expect(v.g.vw, `${at}: no box is outside the drawing's own width`).toBeGreaterThanOrEqual(v.W - 1 / v.g.s);
         expect(v.sw > 0, `${at}: scrolls only when it cannot fit at the floor`).toBe(v.W * floor(d.phone) > cw + 1);
         if (v.sw) {
           const left = flowScrollStart(v.sw, cw, fx, fw, v.g.s);
@@ -115,10 +116,14 @@ describe("the page on a phone uses the phone drawing (the real page script)", ()
   const src = readFileSync("examples/problem-doc.md", "utf8");
   it("at 390 the flow in the page is the top-to-bottom one, with playback driving it; at 1440 the wide one", async () => {
     const wide = wholePage(src), phone = wholePage(src, { width: 390 });
-    const fl = (p: typeof wide) => (p.rec("f-checkout") as El).querySelector(".flowrec > .fl") as El;
+    // r3-drawn 2: on a phone both drawings are in the record, the wide one hidden; the one shown is the top-to-bottom one.
+    const fls = (p: typeof wide) => (p.rec("f-checkout") as El).querySelectorAll(".flowrec > .fl");
+    const fl = (p: typeof wide) => fls(p).find((f) => !f.hasAttribute("hidden")) as El;
+    expect(fls(wide).length).toBe(1);
+    expect(fls(phone).map((f) => [f.classList.contains("fl-phone"), f.hasAttribute("hidden")])).toEqual([[true, false], [false, true]]);
     expect(num(fl(phone), "data-w")).toBeLessThan(num(fl(wide), "data-w"));
-    expect((phone.rec("f-checkout") as El).querySelectorAll(".flowrec > .fl").length).toBe(1);
-    const next = (phone.rec("f-checkout") as El).querySelector(".pb-next");
+    // The record's player is its step list (flow pick 7): a step lights the drawing that is shown.
+    const next = (phone.rec("f-checkout") as El).querySelector('.fl-step[data-i="1"]');
     await phone.click(next);
     expect(fl(phone).querySelectorAll(".pb-now").length).toBeGreaterThan(0);
   });
@@ -169,8 +174,11 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
     expect(vb().x).toBeLessThanOrEqual(0);
     expect(vb().x + vb().w).toBeGreaterThanOrEqual(num(fl, "data-w"));
     expect(fl.querySelector(".fl-hint")).toBeNull();
-    // It opens on the first box.
-    expect((fl as El & { scrollLeft?: number }).scrollLeft).toBe(flowScrollStart(sw, BOX.width, num(fl, "data-fx"), num(fl, "data-fw"), g.s));
+    // R5-2: at rest the strip is at its left edge whenever the first box is in view from there (no box is measured here, so none can be cut).
+    const start = flowStripStart(sw, BOX.width, num(fl, "data-fx"), num(fl, "data-fw"), g.s, []);
+    expect((fl as El & { scrollLeft?: number }).scrollLeft).toBe(start);
+    expect(start).toBe(0);
+    expect(num(fl, "data-fx") * g.s + 60).toBeLessThanOrEqual(BOX.width);
     expect(g.s * small(fl)).toBeGreaterThanOrEqual(LEGIBLE);
   });
   it("flowScrollW: only a narrow frame scrolls, and only when the floor scale does not fit it", () => {
@@ -235,7 +243,8 @@ describe("pinch and pan on a phone (the real page script, synthetic pointers)", 
 // carries its top-to-bottom drawing, paper gets that one; the sizes on paper are measured in the render check.
 describe("a wide flow on paper (the real page script)", () => {
   const src = readFileSync("examples/problem-doc.md", "utf8");
-  const frames = (p: ReturnType<typeof wholePage>) => (p.rec("f-checkout") as El).querySelector(".flowrec")!.children.filter((c) => c.classList.contains("fl")).map((c) => [num(c, "data-w") > 1000 ? "wide" : "narrow", c.classList.contains("fl-paper"), c.classList.contains("fl-off-paper")]);
+  // The drawings on show: on a phone the wide one is in the record too, hidden (r3-drawn 2).
+  const frames = (p: ReturnType<typeof wholePage>) => (p.rec("f-checkout") as El).querySelector(".flowrec")!.children.filter((c) => c.classList.contains("fl") && !c.hasAttribute("hidden")).map((c) => [num(c, "data-w") > 1000 ? "wide" : "narrow", c.classList.contains("fl-paper"), c.classList.contains("fl-off-paper")]);
   it("printing puts the top-to-bottom drawing beside the wide one and takes the wide one off the paper; afterwards the page is as it was", () => {
     const p = wholePage(src);
     expect(frames(p)).toEqual([["wide", false, false]]);

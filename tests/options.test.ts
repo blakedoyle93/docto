@@ -166,8 +166,10 @@ describe("options: view", () => {
     expect(renderLens(doc("").doc, "po")).not.toContain("opt-chosen");
   });
 
-  it("a row whose decision is outside the lens is plain text, not a dead link", () => {
-    const h = renderLens(doc("chosen=B", ROWS, DECS.replace("id=dec-b section=options", "id=dec-b section=options audience=eng")).doc, "po");
+  it("a row whose decision is not on the page (hidden) is plain text, not a dead link", () => {
+    // One view: audience no longer takes a record off the page; visibility=hidden still does.
+    const h = renderLens(doc("chosen=B", ROWS, DECS.replace("id=dec-b section=options", "id=dec-b section=options visibility=hidden")).doc, "po");
+    expect(h).toContain('data-jump="dec-a"');
     expect(h).toContain('<span class="opt-t">Renew the hold when approval starts</span>');
     expect(h).not.toContain('data-jump="dec-b"');
   });

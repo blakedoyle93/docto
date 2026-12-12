@@ -18,7 +18,7 @@ const at = (h: number, m: number) => new Date(2026, 11, 6, h, m, 0);
 const id = (n: number) => `ask-20261206T10000${n}-aaaa0${n}`;
 const A = id(1);
 
-async function boot(extra: { session?: FakeStorage; dir?: string; base?: string } = {}) {
+async function boot(extra: { session?: FakeStorage; dir?: string; base?: string; author?: boolean } = {}) {
   let { dir, base } = extra;
   if (!dir || !base) {
     dir = folder(["one.md"]);
@@ -29,12 +29,12 @@ async function boot(extra: { session?: FakeStorage; dir?: string; base?: string 
     servers.push(server);
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   }
-  const p = await askPage({ src: DOC("one.md"), base, now: at(14, 0).getTime(), name: "Mara", ...(extra.session ? { session: extra.session } : {}) });
+  const p = await askPage({ src: DOC("one.md"), base, now: at(14, 0).getTime(), name: "Mara", ...(extra.session ? { session: extra.session } : {}), ...(extra.author ? { author: true } : {}) });
   return { ...p, dir, base };
 }
 
 describe("1: the Needs action box survives Change name", () => {
-  it("a ticked box is still ticked, and the words with it, after the name step", async () => {
+  it("a ticked box is still ticked, and the words typed, after the name step", async () => {
     const p = await boot();
     await p.openAsk("c-window");
     await p.slot("comment").fire("click");
@@ -44,7 +44,6 @@ describe("1: the Needs action box survives Change name", () => {
     p.$("ask-name").value = "Mara B"; await p.$("ask-name").fire("input");
     await p.$("ask-who").fire("submit");
     expect(p.$("ask-needs").checked).toBe(true);
-    expect(p.$("ask-needs-h").textContent).toContain("On");
     expect(p.$("ask-text").value).toBe("Please act");
   });
   it("a new composer starts unticked again", async () => {
@@ -68,7 +67,6 @@ describe("2: a question typed as a comment ticks Needs action, once, unless the 
     expect(p.$("ask-needs").checked).toBe(false);
     await p.type(p.$("ask-text"), "Why ten?");
     expect(p.$("ask-needs").checked).toBe(true);
-    expect(p.$("ask-needs-h").textContent).toContain("On");
     p.$("ask-needs").checked = false; await p.$("ask-needs").fire("change");
     await p.type(p.$("ask-text"), "Why ten minutes?");
     expect(p.$("ask-needs").checked).toBe(false);
@@ -77,10 +75,15 @@ describe("2: a question typed as a comment ticks Needs action, once, unless the 
 
 describe("2b: the top-bar chip says how many are FYI", () => {
   it("keeps its text, and gives the counts in the title and the label", async () => {
-    const p = await boot();
+    // The author's is the work left; "open" is the one word for it, in the text, the title and the label.
+    const p = await boot({ author: true });
     expect(p.$("cm-chip").textContent).toBe("1open");
-    expect(p.$("cm-chip").getAttribute("title")).toBe("1 need action, 1 FYI");
+    expect(p.$("cm-chip").getAttribute("title")).toBe("1 open, 1 FYI");
     expect(p.$("cm-chip").getAttribute("aria-label")).toContain("1 FYI");
+    // A reader's counts what is placed on the page, FYI included.
+    const r = await boot();
+    expect(r.$("cm-chip").textContent).toBe("2comments");
+    expect(r.$("cm-chip").getAttribute("title")).toBe("2 open comments on this page: 1 open, 1 FYI");
   });
 });
 
@@ -134,8 +137,11 @@ describe("5: only the author can make a comment FYI", () => {
     const server = await startServer({ file: join(dir, "one.md"), port: 0 });
     servers.push(server);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${(server.address() as { port: number }).port}`, name: "Mara" });
-    expect(p.document.getElementById(`q-${id(1)}`)!.querySelector(".q-fyi")).toBeNull();
-    expect(p.document.getElementById(`q-${id(2)}`)!.querySelector(".q-fyi")).not.toBeNull();
+    // The flip lives on the comments list row, not the card.
+    const flip = (n: number) => p.$("asks-list").querySelector(`li[data-id="${id(n)}"] .ai-fyi-btn`);
+    expect(p.document.querySelectorAll(".q-fyi")).toEqual([]);
+    expect(flip(1)).toBeNull();
+    expect(flip(2)!.textContent).toBe("Needs action");
   });
   it("the page sends the author token with a flip", async () => {
     const dir = folder(["one.md"]);
@@ -143,7 +149,9 @@ describe("5: only the author can make a comment FYI", () => {
     const { port } = await serve(join(dir, "one.md"), true);
     const p = await askPage({ src: DOC("one.md"), base: `http://127.0.0.1:${port}`, name: "Mara", edit: true, authorPage: { token: "tok", base: "b" } });
     p.sent.length = 0;
-    await p.press(p.document.getElementById(`q-${id(1)}`)!.querySelector(".q-fyi")!);
+    const flip = p.$("asks-list").querySelector(`li[data-id="${id(1)}"] .ai-fyi-btn`)!;
+    expect(flip.textContent).toBe("Mark FYI");
+    await p.press(flip);
     const sent = p.sent.find((s) => s.method === "PATCH")!;
     expect(sent.body).toEqual({ fyi: true });
     expect(Object.values(sent.headers)).toContain("tok");
@@ -189,7 +197,8 @@ describe("7: a reply draft", () => {
     const d = JSON.parse(p1.session.get(key)!);
     d.replies.push({ id: id(3), text: "stale" });
     const s2 = new FakeStorage({ [key]: JSON.stringify(d) });
-    const p2 = await boot({ session: s2, dir: p1.dir, base: p1.base });
+    // The author, who can reopen a thread someone else resolved.
+    const p2 = await boot({ session: s2, dir: p1.dir, base: p1.base, author: true });
     await p2.$("cm-chip").fire("click");
     expect(p2.$("asks-list").querySelector(`form[data-ask-id="${id(1)}"] textarea`)!.value).toBe("keep me");
     await p2.$("asks-filter").querySelectorAll("button").find((b) => b.getAttribute("data-f") === "resolved")!.fire("click");

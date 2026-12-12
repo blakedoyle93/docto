@@ -235,7 +235,7 @@ describe("rendering", () => {
     expect(changes).toMatch(/<span class="sch-sym" aria-hidden="true">~<\/span> changed/);
     expect(changes).toMatch(/<span class="sch-sym" aria-hidden="true">-<\/span> removed/);
     expect(changes).toMatch(/<s class="sch-gone">legacy_flag<\/s>/);
-    expect(changes).toMatch(/was: <code>bigint<\/code>|was <code>bigint<\/code>/);
+    expect(changes).toMatch(/was: <code class="sch-was">bigint<\/code>/);
     expect(changes).toMatch(/<th scope="col">Change<\/th>/);
   });
   it("has Before, After and Changes panels, tables and ERD, and a switch that is hidden until the script runs", () => {
@@ -253,7 +253,8 @@ describe("rendering", () => {
     const erd = /<svg class="sch-svg"[\s\S]*?<\/svg>/.exec(html)![0];
     expect((erd.match(/class="sch-box[ "]/g) ?? []).length).toBe(4);
     expect((erd.match(/tabindex="0"/g) ?? []).length).toBe(4);
-    expect(erd).toMatch(/<g class="sch-edge[^"]*" data-from="refunds" data-to="orders"><title>refunds\.order_id references orders\.id<\/title>/);
+    // An edge is a part a reader can comment on now, so it carries its own name too; the title is unchanged.
+    expect(erd).toMatch(/<g class="sch-edge[^"]*" data-from="refunds" data-to="orders"[^>]*><title>refunds\.order_id references orders\.id<\/title>/);
     expect(erd).toMatch(/aria-label="Table refunds, added, 3 columns"/);
   });
   it("escapes everything: names, defaults and the caption", () => {
@@ -274,8 +275,10 @@ describe("rendering", () => {
     expect(full).toContain("sch-ctl");
     for (const l of ["po", "eng", "vis"] as const) expect(renderLens(d, l)).toContain('class="sch"');
   });
-  it("names the status honestly: a pending schema says Pending review like any record", () => {
-    expect(page(SRC, " status=pending")).toMatch(/status-pending/);
+  it("names the status as any record does: a pending schema says Not approved yet on the author's page (to a screen reader), nothing on a reader's (U2b)", () => {
+    const d = parseDoc(doc(rec(SRC, " status=pending")), "a.md").doc;
+    expect(/id="rec-sc1"[\s\S]*?<\/summary>/.exec(renderDoc(d, { token: "t", base: "b" }))![0]).toContain('<span class="status status-pending vh">Not approved yet</span>');
+    expect(page(SRC, " status=pending")).not.toMatch(/status-pending/);
   });
 });
 

@@ -2059,7 +2059,7 @@ function auWireSection(sec){
   h2.addEventListener("click",()=>{if(auSelected())return;const s=at();if(s)auRename(s);});
   h2.addEventListener("keydown",(e)=>{if(e.key==="Enter"&&e.target===h2&&!h2.getAttribute("contenteditable")){e.preventDefault();const s=at();if(s)auRename(s);}});
 }
-// Sign off: "12 of 102 signed off" is one quiet row in the Menu, a fraction and not a to-do (the server draws it: chrome-client.ts signoffHtml). It opens a list by
+// Sign off: "12 of 102 approved" is one quiet row in the Menu, a fraction and not a to-do (the server draws it: chrome-client.ts signoffHtml). It opens a list by
 // section; each row jumps to its record. One button signs off exactly the records the list showed: the page sends their ids and the
 // plan base the server gave for that list (a dry run), the server re-plans from the file's bytes, refuses if anything moved, and
 // stamps who and when itself. Only a person's own click counts (isTrusted). Template text is never in the list. Nothing is asked

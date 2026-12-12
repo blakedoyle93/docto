@@ -145,7 +145,7 @@ describe("help and the skill", () => {
     for (const c of ["docto reviews list <file.md>", "docto reviews resolve <file.md> <review-id> [--note T]", "docto reviews reply <file.md> <review-id> --text T"]) expect(help).toContain(c);
     const bad = run("reviews", "nope");
     expect(bad.status).toBe(1);
-    expect(bad.err).toContain("reviews needs one of: list, resolve, reply, import, adopt");
+    expect(bad.err).toContain("reviews needs one of: list, resolve, reply, suggest, import, adopt");
   });
   it("the docto skill teaches the same three commands", () => {
     const skill = readFileSync(join(root, ".claude", "skills", "docto", "SKILL.md"), "utf8");

@@ -82,20 +82,31 @@ describe("sequence record", () => {
     expect((html.match(/class="sq-msg/g) ?? []).length).toBe(2);
     expect(html).toContain('class="sq-note"');
     expect(html).toContain('data-jump="c1"');
-    expect(html).toContain("List view");
+    // r2-drawn 3 (3cdd31f): the step list is the playback and the list view in one, a "Steps · N" fold (82844d6).
+    expect(html).toContain('<div class="pb pb-list" data-pb="sequence"');
+    expect(html).toContain('<details class="pb-fold"');
+    expect(html).toContain('<ol class="hops fl-steps">');
+    expect(html).not.toContain("List view");
     expect(html).toContain("sq-dashed");
     expect(html).not.toMatch(/mermaid/i);
   });
 
   it("opens the list when the narrow query matches, and leaves it alone otherwise", async () => {
+    // The step list's "Steps · N" fold starts open under 480px, where it is the one view (82844d6).
     const { SEQ_SCRIPT } = await import("../src/sequence-view.js");
-    const sync = new Function(SEQ_SCRIPT + "\nreturn seqNarrowSync;")() as (alt: unknown, mq: unknown) => void;
-    const alt = { open: false };
-    sync(alt, { matches: false });
-    expect(alt.open).toBe(false);
-    sync(alt, { matches: true });
-    expect(alt.open).toBe(true);
-    expect(() => sync(null, { matches: true })).not.toThrow();
+    const run = (narrow: boolean, withFold = true) => {
+      const fold = { open: false };
+      const none = { forEach() {} };
+      const sq = { querySelectorAll: () => [], querySelector: () => ({ addEventListener() {} }), classList: { toggle() {} } };
+      const fig = { dataset: {} as Record<string, string>, querySelector: (q: string) => (q === ".pb-fold" ? (withFold ? fold : null) : sq), querySelectorAll: () => none };
+      const root = { querySelectorAll: () => [fig] };
+      const wire = new Function("matchMedia", "flashRecord", SEQ_SCRIPT + "\nreturn wireSequences;")(() => ({ matches: narrow }), () => {}) as (r: unknown) => void;
+      wire(root);
+      return fold.open;
+    };
+    expect(run(false)).toBe(false);
+    expect(run(true)).toBe(true);
+    expect(() => run(true, false)).not.toThrow();
   });
 
   it("gives each sequence SVG its own marker id", () => {

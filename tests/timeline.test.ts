@@ -75,11 +75,14 @@ describe("timeline record", () => {
     const detail = renderLens(parseDoc(HEAD + rec(body), "t.md").doc, "eng");
     expect(detail).toContain('class="tlrec"');
     expect(detail.indexOf("Idea")).toBeLessThan(detail.indexOf("Launch"));
-    expect(detail).toContain('<time class="tl-date" datetime="2026-03">Mar 2026</time>');
-    expect(detail).toMatch(/<button type="button" class="tl-toggle" aria-expanded="false" aria-controls="tl-t1-1">Details<\/button><p class="tl-text" id="tl-t1-1" hidden>Went live<\/p>/);
+    // R6-4 (3e8f383): the year is its own span under the month. R4-9 (c338676): a row with text is its own native fold,
+    // the label its summary; a row with no text is not a fold.
+    expect(detail).toContain('<time class="tl-date" datetime="2026-03">Mar<span class="tl-y"> 2026</span></time>');
+    expect(detail).toContain('<details class="tl-d"><summary><b class="tl-label">Launch</b><span class="tl-st">Now</span></summary><p class="tl-text" id="tl-t1-1">Went live</p></details>');
+    expect(detail).toContain('<div class="tl-main"><b class="tl-label">Idea</b>');
     const summary = renderLens(parseDoc(HEAD + rec(body, " depth=summary"), "t.md").doc, "eng");
-    expect(summary).toContain('<p class="tl-text" id="tl-t1-1">Went live</p>');
-    expect(summary).not.toContain("tl-toggle");
+    expect(summary).toContain('<span class="tl-st">Now</span><p class="tl-text" id="tl-t1-1">Went live</p>');
+    expect(summary).not.toContain('class="tl-d"');
     expect(detail).not.toMatch(/mermaid|<script src/i);
   });
 

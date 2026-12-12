@@ -54,13 +54,13 @@ describe("the page is drawn once", () => {
 });
 
 describe("folds", () => {
-  it("a detail run after a visual is one closed fold, labelled Details with its count", () => {
+  it("a detail run after a visual is one closed fold, labelled Details with its count and, when one kind, the kind (R4-13)", () => {
     const { html } = build([FLOW, rec("a"), rec("b"), rec("c")].join("\n\n"));
     const m = main(html);
     const f = folds(m);
     expect(f.length).toBe(1);
     expect(f[0]!.open).toBe(false);
-    expect(f[0]!.querySelector("summary")!.textContent).toBe("Details · 3 more");
+    expect(f[0]!.querySelector("summary")!.textContent).toBe("Details · 3 more: claims");
     expect(f[0]!.querySelectorAll(".rec").map((r) => r.getAttribute("data-record-id"))).toEqual(["a", "b", "c"]);
     // The drawing comes before the fold in the section.
     const sec = m.querySelector(".doc-section") as El;
@@ -68,9 +68,9 @@ describe("folds", () => {
     expect(order.indexOf("f1")).toBeLessThan(order.indexOf("fold"));
   });
 
-  it("a single folded record says '1 more' (R3-E F15: note is a record type)", () => {
+  it("a single folded record is named by its opening words (R5-4), never as a 'note' (R3-E F15: note is a record type)", () => {
     const { html } = build([FLOW, rec("a")].join("\n\n"));
-    expect(folds(main(html))[0]!.querySelector("summary")!.textContent).toBe("Details · 1 more");
+    expect(folds(main(html))[0]!.querySelector("summary")!.textContent).toBe("Details · Text of a that is a sentence.");
   });
 
   it("a pending record is never inside a closed fold, and splits the run", () => {
@@ -119,9 +119,10 @@ describe("folds", () => {
 });
 
 describe("what only an engineer used to see stays, as part of the record", () => {
-  it("an approved record keeps its Approval disclosure, and a claim with no source says so", () => {
+  it("an approved record carries no approval stamp in its body (r2-editing 11): who approved is the id's tooltip; a claim with no source says so", () => {
     const { html } = build(`:::claim{id=c1 section=s status=approved approved_by="Dana Lee" approved_on=2026-12-07}\nA claim with nothing under it.\n:::`);
     expect(html).toContain('class="nosrc">No source<');
-    expect(html).toContain('<details class="appr-d">');
+    expect(html).not.toContain('class="appr-d"');
+    expect(html).toContain('<span class="rid" title="Approved by Dana Lee on 2026-12-07">c1</span>');
   });
 });

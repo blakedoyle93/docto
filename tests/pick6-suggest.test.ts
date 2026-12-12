@@ -78,11 +78,15 @@ describe("reviews suggest (the agent's answer to an ask)", () => {
     expect(saved(ASK).suggestion).toBeUndefined();
   });
 
-  it("takes one suggestion only, and none on a settled ask", () => {
+  it("holds one suggestion only: the agent may replace its own waiting one, never a reader's, and none on a settled ask", () => {
+    // Pick 6 critic round (6170c21): the author's reply reaches the agent, which may put a new text in place of its own.
     expect(suggestOnReview(file, ASK, "First.").ok).toBe(true);
-    const again = suggestOnReview(file, ASK, "Second.");
-    expect(again.ok).toBe(false);
-    expect(saved(ASK).suggestion?.after).toBe("First.");
+    expect(suggestOnReview(file, ASK, "Second.").ok).toBe(true);
+    expect(saved(ASK).suggestion?.after).toBe("Second.");
+    put(ASK, { suggestion: { ...saved(ASK).suggestion, by: "reader" } });
+    const over = suggestOnReview(file, ASK, "Third.");
+    expect(over.ok).toBe(false);
+    expect(saved(ASK).suggestion?.after).toBe("Second.");
     put(COMMENT, { kind: "comment", text: "x", status: "resolved" });
     expect(suggestOnReview(file, COMMENT, "Shorter.").ok).toBe(false);
   });

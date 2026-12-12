@@ -311,7 +311,7 @@ describe("a comment never moves to another element", () => {
     expect([...new Set(badged("sq"))]).toEqual(["Message · Bank → Buyer: Approved"]);
     // The hotspot moved from first to third: the comment went with it, not to whatever is first now.
     expect(badged("fg")).toEqual(["Spot 3 · Hold timer"]);
-    expect(p.rec("fg").querySelector("button.q-el")!.textContent).toBe("Spot 3 · Hold timer");
+    expect(cardOn(p.rec("fg").querySelector(".query") as El)).toBe("Spot 3 · Hold timer");
     expect(p.main.querySelectorAll('.query[data-state="outdated"]')).toHaveLength(0);
   });
   it("a comment whose element was reworded is orphaned, not moved to its neighbour", async () => {
@@ -324,10 +324,10 @@ describe("a comment never moves to another element", () => {
     const legacy = review("ask-20261206T000000-aaaa", "tl", "1");
     legacy.anchor.recordHash = hashOf(before, "tl");
     const p = await page({ reviews: [legacy] });
-    expect(p.part("tl", "2026-12-02 Refunded").querySelector(".el-n")!.textContent).toBe("1");
+    expect(badgeN(p.part("tl", "2026-12-02 Refunded").querySelector(".el-n") as El)).toBe(1);
     expect(p.rec("tl").querySelector(".query")!.getAttribute("data-state")).toBe("open");
-    // The chip goes to the element by its real key.
-    expect(p.rec("tl").querySelector("button.q-el")!.getAttribute("data-key")).toBe("2026-12-02 Refunded");
+    // The card names the element it found by position.
+    expect(cardOn(p.rec("tl").querySelector(".query") as El)).toBe("Moment · 2 Dec 2026: Refunded");
   });
   it("once the record changes, a comment saved by position is outdated and shown on no element at all", async () => {
     const olds = [["tl", "1"], ["sq", "1"], ["fg", "1"]].map(([rec, pos], i) => {
@@ -339,14 +339,14 @@ describe("a comment never moves to another element", () => {
     const p = await page({ doc: after, reviews: olds });
     // Position 1 is now another row, another message, another hotspot: none of them gets the badge or the chip.
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(0);
-    expect(p.main.querySelectorAll("button.q-el")).toHaveLength(0);
     for (const id of ["tl", "sq", "fg"]) {
       const card = p.rec(id).querySelector(".query")!;
       expect(card.getAttribute("data-state")).toBe("outdated");
+      expect(cardOn(card)).toBe("a part of a drawing");
       expect(card.querySelector(".q-el-gone")!.textContent).toBe("1The drawing changed since this comment");
       expect(card.querySelector(".qtext")!.textContent).toBe("Why?");
     }
-    expect(p.document.getElementById("asks-list")!.textContent).toContain("(outdated)");
+    expect(p.document.getElementById("asks-list")!.querySelectorAll(".status-outdated").map((e) => e.textContent)).toEqual(["Text changed", "Text changed", "Text changed"]);
     // A position with no hash on file cannot be trusted either.
     const q = await page({ reviews: [review("ask-20261206T000000-aaaa", "tl", "1")] });
     expect(q.main.querySelectorAll(".el-n")).toHaveLength(0);
@@ -359,7 +359,7 @@ describe("a comment never moves to another element", () => {
   });
 });
 
-describe("a comment on a record that is hidden or out of the lens", () => {
+describe("a comment on a record that is hidden", () => {
   const HIDDEN_SRC = SRC.replace(":::chart{id=ch section=s depth=summary", ":::chart{id=ch section=s visibility=hidden depth=summary");
   it("GET /reviews leaves out the element and the quoted words once the record is hidden; the file keeps them", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-hid-"));
@@ -400,24 +400,13 @@ describe("a comment on a record that is hidden or out of the lens", () => {
       expect(((await call("GET")).json.reviews as Review[]).find((r) => r.id === el.json.id)!.anchor.element).toBe("27 Oct");
     } finally { server.close(); }
   });
-  it("in a lens that does not carry the record, the list says 'Not in this lens': no key, no 'no longer exists'", async () => {
-    // The chart is for engineers only; the page is the PO lens.
-    const eng = load(SRC.replace(":::chart{id=ch section=s depth=summary", ":::chart{id=ch section=s audience=eng depth=summary"));
-    const p = await page({ doc: eng, reviews: [review("ask-20261206T000000-aaaa", "ch", "27 Oct")] });
-    expect(p.rec("ch")).toBeUndefined();
-    const list = p.document.getElementById("asks-list")!.textContent;
-    expect(list).toContain("Comment: Part of a drawing (Not in this lens)");
-    expect(list).not.toContain("27 Oct");
-    expect(list).not.toContain("no longer exists");
-    expect(p.main.querySelectorAll(".query, .el-n, .q-el-gone")).toHaveLength(0);
-  });
   it("a hidden record's comment, as the server now sends it, draws nothing and names nothing", async () => {
     const hid = load(HIDDEN_SRC);
     const stripped = review("ask-20261206T000000-aaaa", "ch", "");
     delete (stripped.anchor as { element?: string }).element;
     const p = await page({ doc: hid, reviews: [stripped] });
     expect(p.main.querySelectorAll(".query, .el-n, .q-el-gone")).toHaveLength(0);
-    expect(p.document.getElementById("asks-list")!.textContent).toContain("Whole record (Not in this lens)");
+    expect(p.document.getElementById("asks-list")!.textContent).toContain("Whole record (That record is not in this doc)");
   });
 });
 
@@ -446,6 +435,8 @@ async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {})
   const document = new Doc();
   const main = h("main", { id: "doc", "data-lens": "po" });
   main.append(...parseHtml(renderLens(d, "po", { figures })).kids);
+  // The fake DOM has no layout, and the dot is not shown for a part with no box on screen (scrolled under the bar): every part and record is given one.
+  for (const e of main.querySelectorAll("[data-el], [data-record-id]")) e.box = { left: 100, top: 100, right: 300, bottom: 140, width: 200, height: 40 };
   const bar = h("header", { class: "bar" }, h("div", { class: "tools" }, h("button", { id: "theme" })));
   document.body.append(bar, main, ...parseHtml(askHtml()).kids);
   const store: Review[] = [...(opts.reviews ?? [])];
@@ -501,6 +492,11 @@ async function page(opts: { reviews?: Review[]; up?: boolean; doc?: LDoc } = {})
 }
 const review = (id: string, recordId: string, element: string, extra: Partial<Review> = {}): Review => ({ id, doc: "doc.md", created: "2026-12-06T00:00:00Z", reader: "jonas", lens: "po", kind: "comment", text: "Why?", status: "pending", anchor: { recordId, quote: "", prefix: "", suffix: "", scope: "record", recordHash: "", element }, ...extra });
 
+/** What a card says it is on: its one line's name, "jonas, on <part>: <words>". The target chip left with U4 (fbf037b). */
+const cardOn = (card: El) => /, on (.*): [^:]*$/.exec(card.querySelector(".q-tg")!.getAttribute("aria-label") ?? "")?.[1] ?? null;
+/** A badge's count: the glyph alone for one thread, the number beside it past one (r2-editing 5, bfe71cf). */
+const badgeN = (b: El) => Number(/^(\d+) comments? on /.exec(b.getAttribute("aria-label") ?? "")![1]);
+
 describe("element markup", () => {
   it("every commentable part carries its key and chip text, and is a tab stop", async () => {
     const p = await page();
@@ -515,7 +511,11 @@ describe("element markup", () => {
     expect(keysIn("im")).toEqual(["tile"]);
     expect(keysIn("cl")).toEqual([]);
     // Reachable by keyboard: every part can take focus (a tab stop, or reached with the arrow keys from one).
-    for (const e of p.main.querySelectorAll("[data-el]")) expect(["0", "-1"]).toContain(e.getAttribute("tabindex"));
+    // A step-list row is pointed at, never walked to (data-el-cell): its numbered step button is the keyboard's part.
+    for (const e of p.main.querySelectorAll("[data-el]")) {
+      if (e.hasAttribute("data-el-cell")) { expect(e.getAttribute("tabindex")).toBeNull(); expect(["0", "-1"]).toContain(e.querySelector("button.fl-step")!.getAttribute("tabindex")); }
+      else expect(["0", "-1"]).toContain(e.getAttribute("tabindex"));
+    }
     // The page marks up exactly the keys the server will accept.
     const keys = elementKeys(load());
     for (const e of p.main.querySelectorAll("[data-el]")) expect(keys.get(e.closest("[data-record-id]")!.getAttribute("data-record-id")!)!.has(e.getAttribute("data-el")!)).toBe(true);
@@ -524,7 +524,8 @@ describe("element markup", () => {
     const p = await page();
     expect(p.rec("fl").querySelectorAll(".fl-edge")).toHaveLength(3);
     expect(p.rec("fl").querySelectorAll(".fl-edge[data-el]")).toHaveLength(2);
-    expect(p.rec("fl").querySelectorAll(".hops li")).toHaveLength(3);
+    // The step list is the playback: "Start at Buyer", then a row an arrow.
+    expect(p.rec("fl").querySelectorAll(".hops li")).toHaveLength(4);
     expect(p.rec("fl").querySelectorAll(".hops li[data-el]").map((e) => e.getAttribute("data-el"))).toEqual(["B>C", "C>P"]);
     // A sequence's list rows are keyed like its messages; the note row is not an element.
     expect(p.rec("sq").querySelectorAll(".hops li").map((e) => e.getAttribute("data-el"))).toEqual(["Buyer > Bank: Approve?", null, "Bank > Buyer: Approved"]);
@@ -538,12 +539,15 @@ describe("keyboard: one tab stop a drawing, arrows inside it", () => {
     const p = await page();
     expect(stops(p.rec("ch"), ".chp-plot")).toEqual(["20 Oct"]);
     expect(stops(p.rec("fl"), ".fl-svg")).toHaveLength(1);
-    expect(stops(p.rec("fl"), ".hops")).toEqual(["B>C"]);
+    // The step list's one stop is a step button, not a row.
+    expect(stops(p.rec("fl"), ".hops")).toEqual([]);
+    expect(p.rec("fl").querySelectorAll(".hops button.fl-step").filter((b) => b.getAttribute("tabindex") === "0")).toHaveLength(1);
     expect(stops(p.rec("tl"), ".tl")).toEqual(["2026-12-01 Paid"]);
     expect(stops(p.rec("op"), ".opts")).toEqual(["A"]);
     expect(stops(p.rec("fg"), ".fig-img")).toEqual(["Hold timer"]);
-    // A drawing and its list view are two stops, not one shared.
-    expect(p.rec("sq").querySelectorAll("[data-el]").filter((e) => e.getAttribute("tabindex") === "0")).toHaveLength(2);
+    // A drawing and its list view are two stops, not one shared: a message in the drawing, a step button in the list.
+    expect(p.rec("sq").querySelectorAll(".fl-svg [data-el]").filter((e) => e.getAttribute("tabindex") === "0")).toHaveLength(1);
+    expect(p.rec("sq").querySelectorAll(".hops button.fl-step").filter((b) => b.getAttribute("tabindex") === "0")).toHaveLength(1);
   });
   it("the arrow keys, Home and End move focus and the tab stop from part to part, and stop at the ends", async () => {
     const p = await page();
@@ -604,7 +608,7 @@ describe("badges, the composer and the pointer", () => {
     const d = load(SRC.replace("20 Oct,11", "<5 days,11"));
     expect(elementKeys(d).get("ch")!.has("<5 days")).toBe(true);
     const p = await page({ doc: d, reviews: [review("ask-20261206T000000-aaaa", "ch", "<5 days")] });
-    expect(p.part("ch", "<5 days").querySelector(".el-n")!.textContent).toBe("1");
+    expect(badgeN(p.part("ch", "<5 days").querySelector(".el-n") as El)).toBe(1);
   });
   it("a badge for one thread goes straight to its card; for several it opens a list, a row a thread", async () => {
     const two = [review("ask-20261206T000000-aaaa", "ch", "27 Oct"), review("ask-20261206T000001-aaaa", "ch", "27 Oct"), review("ask-20261206T000002-aaaa", "ch", "20 Oct")];
@@ -696,9 +700,11 @@ describe("100 element comments on a 500-record doc", () => {
     const log: string[] = [];
     let scans = 0;
     const proto = El.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
-    const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, qsa: proto.querySelectorAll! };
+    const real = { rects: proto.getClientRects!, insert: proto.insertBefore!, appendChild: proto.appendChild!, qsa: proto.querySelectorAll! };
     proto.getClientRects = function (this: El, ...a: unknown[]) { log.push("read"); return real.rects.apply(this, a); };
     proto.insertBefore = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.insert.apply(this, a); };
+    // A card goes into its record's margin column with appendChild (U4); either way in is a write.
+    proto.appendChild = function (this: El, ...a: unknown[]) { if ((a[0] as El).classList?.contains("query")) log.push("write"); return real.appendChild.apply(this, a); };
     // Every lookup the pass makes, of any kind: tree searches (querySelectorAll, and querySelector through it), id
     // lookups, walks up the tree, and passes over the list of asks itself. That is the work that grows with the page.
     const count = { searches: 0, byId: 0, closest: 0, listScans: 0, listVisited: 0 };
@@ -719,13 +725,13 @@ describe("100 element comments on a 500-record doc", () => {
     try {
       p.applyAsks();
     } finally {
-      Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, querySelectorAll: real.qsa, closest: realClosest });
+      Object.assign(proto, { getClientRects: real.rects, insertBefore: real.insert, appendChild: real.appendChild, querySelectorAll: real.qsa, closest: realClosest });
       docProto.getElementById = realById;
       for (const m of [...WALKS, Symbol.iterator]) delete (list as unknown as Record<string | symbol, unknown>)[m];
     }
     expect(p.main.querySelectorAll(".query")).toHaveLength(100);
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(100);
-    expect(p.rec("ch0").querySelectorAll(".el-n").map((b) => b.textContent)).toEqual(["1", "1", "1"]);
+    expect(p.rec("ch0").querySelectorAll(".el-n").map(badgeN)).toEqual([1, 1, 1]);
     // Layout is asked for 100 times (once a comment), all of it before the first of the 100 cards goes in.
     expect(log.filter((x) => x === "write")).toHaveLength(100);
     expect(log.lastIndexOf("read")).toBeLessThan(log.indexOf("write"));
@@ -796,22 +802,26 @@ describe("commenting on an element", () => {
     await p.comment(p.part("ch", "27 Oct"), "Is this the mandate?");
     const post = p.sent.find((s) => s.method === "POST")!;
     expect(post.url).toBe("/reviews");
-    expect(post.body).toMatchObject({ kind: "comment", text: "Is this the mandate?", lens: "po", anchor: { recordId: "ch", element: "27 Oct", quote: "", scope: "record" } });
+    expect(post.body).toMatchObject({ kind: "comment", text: "Is this the mandate?", anchor: { recordId: "ch", element: "27 Oct", quote: "", scope: "record" } });
+    // One view: a comment carries no lens.
+    expect("lens" in post.body).toBe(false);
     expect(p.store).toHaveLength(1);
     expect(p.pop.hidden).toBe(true);
     expect(p.document.getElementById("ask-chip")!.hidden).toBe(true);
   });
-  it("the thread shows in the record with the anchor chip, and the element carries a count badge", async () => {
+  it("the thread shows in the record and names its part, and the element carries a badge", async () => {
     const p = await page();
     await p.comment(p.part("ch", "27 Oct"), "Is this the mandate?");
     const card = p.rec("ch").querySelector(".query") as El;
     expect(card.getAttribute("data-state")).toBe("open");
-    const chip = card.querySelector("button.q-el") as El;
-    expect(chip.textContent).toBe("Bar · 27 Oct: 31 orders");
+    expect(cardOn(card)).toBe("Bar · 27 Oct: 31 orders");
+    expect(card.querySelector(".q-el-gone")).toBeNull();
     expect(card.querySelector(".qquote")).toBeNull();
     expect(card.querySelector(".qtext")!.textContent).toBe("Is this the mandate?");
     const badge = p.part("ch", "27 Oct").querySelector(".el-n") as El;
-    expect(badge.textContent).toBe("1");
+    // One thread: the comment glyph alone, no number.
+    expect(badge.textContent).toBe("");
+    expect(badge.querySelector("svg")).not.toBeNull();
     expect(badge.getAttribute("aria-label")).toBe("1 comment on Bar · 27 Oct: 31 orders");
     expect(p.part("ch", "20 Oct").querySelector(".el-n")).toBeNull();
     // A second comment on the same bar: one badge, counting two.
@@ -820,16 +830,19 @@ describe("commenting on an element", () => {
     // The header list names the element, not "Whole record".
     expect(p.document.getElementById("asks-list")!.textContent).toContain("Comment: Bar · 27 Oct: 31 orders");
   });
-  it("the chip scrolls to the element and flashes it; the badge goes to the thread", async () => {
+  it("an open card marks the element it is about for as long as it is open; the badge goes to the thread", async () => {
     const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "tl", "2026-12-02 Refunded")] });
     const row = p.part("tl", "2026-12-02 Refunded");
-    const chip = p.rec("tl").querySelector("button.q-el") as El;
-    await chip.fire("click");
-    expect(row.scrolled).toHaveLength(1);
-    expect(row.classList.contains("el-flash")).toBe(true);
-    for (const t of p.timers.splice(0)) t();
-    expect(row.classList.contains("el-flash")).toBe(false);
     const card = p.rec("tl").querySelector(".query") as El;
+    expect(row.classList.contains("el-on")).toBe(false);
+    await (card.querySelector(".q-tg") as El).fire("click");
+    expect(card.getAttribute("data-open")).toBe("1");
+    expect(row.classList.contains("el-on")).toBe(true);
+    // The mark is held, not a flash: timers running out do not clear it; closing the card does.
+    for (const t of p.timers.splice(0)) t();
+    expect(row.classList.contains("el-on")).toBe(true);
+    await (card.querySelector(".q-tg") as El).fire("click");
+    expect(row.classList.contains("el-on")).toBe(false);
     await (row.querySelector(".el-n") as El).fire("click");
     expect(card.focused).toBe(1);
   });
@@ -839,7 +852,10 @@ describe("commenting on an element", () => {
     const b = edge.querySelector(".el-n") as El;
     expect(b.tag).toBe("g");
     expect(b.querySelector("circle")!.getAttribute("cx")).toBe(edge.getAttribute("data-bx"));
-    expect(b.querySelector("text")!.textContent).toBe("1");
+    // One thread: the glyph is drawn (a path), no number.
+    expect(b.querySelector("text")).toBeNull();
+    expect(b.querySelector("path")).not.toBeNull();
+    expect(badgeN(b)).toBe(1);
     expect(b.getAttribute("role")).toBe("button");
     expect(p.part("fl", "P").querySelector(".el-n")).not.toBeNull();
     expect(p.part("sq", "Bank > Buyer: Approved").querySelector(".el-n")).not.toBeNull();
@@ -854,7 +870,7 @@ describe("commenting on an element", () => {
   it("an options row and a figure hotspot keep valid markup: the badge sits in the heading cell, or beside the dot", async () => {
     const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "op", "B"), review("ask-20261206T000001-aaaa", "fg", "Pay button"), review("ask-20261206T000002-aaaa", "im", "tile")] });
     const row = p.part("op", "B");
-    expect(row.querySelector("th .el-n")!.textContent).toBe("1");
+    expect(badgeN(row.querySelector("th .el-n") as El)).toBe(1);
     expect(row.children.every((c) => c.tag === "th" || c.tag === "td")).toBe(true);
     const spot = p.part("fg", "Pay button");
     expect(spot.querySelector(".el-n")).toBeNull();
@@ -873,7 +889,7 @@ describe("commenting on an element", () => {
     const gone = card.querySelector(".q-el-gone") as El;
     expect(gone.textContent).toBe("28 OctElement no longer exists");
     expect(gone.tag).toBe("p");
-    expect(card.querySelector("button.q-el")).toBeNull();
+    expect(cardOn(card)).toBe("a part of a drawing");
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(0);
     // Not "outdated": the comment still reads; only its anchor is gone.
     expect(card.getAttribute("data-state")).toBe("open");
@@ -882,7 +898,9 @@ describe("commenting on an element", () => {
   it("a changed number does not make an element comment stale", async () => {
     const p = await page({ reviews: [review("ask-20261206T000000-aaaa", "ch", "27 Oct", { anchor: { recordId: "ch", quote: "", prefix: "", suffix: "", scope: "record", recordHash: "an-old-hash", element: "27 Oct" } })] });
     expect(p.rec("ch").querySelector(".query")!.getAttribute("data-state")).toBe("open");
-    expect(p.rec("ch").querySelector("button.q-el")).not.toBeNull();
+    expect(p.rec("ch").querySelector(".q-el-gone")).toBeNull();
+    expect(cardOn(p.rec("ch").querySelector(".query") as El)).toBe("Bar · 27 Oct: 31 orders");
+    expect(p.part("ch", "27 Oct").querySelector(".el-n")).not.toBeNull();
   });
   it("a hostile key in a hand-edited review is shown as text and matches nothing", async () => {
     const evil = `"],[data-el] <img src=x onerror=alert(1)> <script>alert(2)</script>`;
@@ -895,7 +913,7 @@ describe("commenting on an element", () => {
     expect(p.main.querySelectorAll("script")).toHaveLength(0);
     expect(p.main.querySelectorAll(".el-n")).toHaveLength(0);
   });
-  it("hostile label text reaches the chip as text", async () => {
+  it("hostile label text reaches the card as text", async () => {
     const d = load(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::chart{id=ch section=s depth=summary kind=bar x=w y=n unit=u caption=c status=approved}\n\`\`\`csv\nw,n\n"a"" onmouseover=""alert(1)",1\n&lt;b&gt;,2\n\`\`\`\n:::\n`);
     const p = await page({ doc: d });
     const key = `a" onmouseover="alert(1)`;
@@ -903,7 +921,7 @@ describe("commenting on an element", () => {
     expect(Object.keys(row.attrs).filter((k) => /^on/.test(k))).toEqual([]);
     await p.comment(row, "hm");
     expect(p.store[0]!.anchor.element).toBe(key);
-    expect(p.rec("ch").querySelector("button.q-el")!.textContent).toBe(`Bar · ${key}: 1 u`);
+    expect(cardOn(p.rec("ch").querySelector(".query") as El)).toBe(`Bar · ${key}: 1 u`);
     expect(p.part("ch", "&lt;b&gt;").getAttribute("data-el-label")).toBe(`Bar · &lt;b&gt;: 2 u`);
   });
   it("when the server refuses the key nothing is drawn and the composer says why", async () => {

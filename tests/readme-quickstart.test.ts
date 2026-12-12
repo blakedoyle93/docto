@@ -64,7 +64,7 @@ describe("the README quickstart, run as written", () => {
     // The library and share one-liners, on the doc the quickstart made: approvals with their names do not trouble either.
     expect(readFileSync(join(dir, "out", "library", "index.html"), "utf8")).toContain("Seat holds expire early");
     for (const f of ["index.html", "reviews-export.json", "README.txt"]) expect(existsSync(join(dir, "out", "share", "holds", f)), f).toBe(true);
-    expect(readFileSync(join(dir, "out", "share", "holds", "index.html"), "utf8")).toContain("Approved by robin on ");
+    expect(readFileSync(join(dir, "out", "share", "holds", "index.html"), "utf8")).toMatch(/<span class="sl-p">All \d+ approved by robin, \d+ [A-Z][a-z]{2} \d{4}<\/span>/); // R4-1: the reader page says the approver once, in the status slot
     // Before approving, the README's own build tells the author how; the README says what that line means.
     expect(said.join("\n")).toContain(`Everything here is pending review. Approve with \`${CMD} approve holds.md --all-pending\``);
     expect(readme).toContain("Everything here is pending review");

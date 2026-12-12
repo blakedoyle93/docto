@@ -26,15 +26,17 @@ const SHARED = "shared: 2026-12-04\n";
 describe("item 1: the trail is an index", () => {
   const root = reader(SHARED, TRAIL);
   const row = (id: string) => root.querySelector(`#trail [data-decision="${id}"]`)!;
-  it("drops the Decision kicker, keeps Proposed", () => {
-    expect(root.querySelectorAll("#trail .tr-k").map(text)).toEqual(["Proposed"]);
-    expect(row("d-c").querySelector(".tr-k-proposed")).not.toBeNull();
+  it("drops the Decision kicker; Proposed is a state word under the title like the others (R5-7)", () => {
+    expect(root.querySelectorAll("#trail .tr-k")).toEqual([]);
+    expect(text(row("d-c").querySelector(".tr-meta .dstate-proposed"))).toBe("Proposed");
   });
-  it("says a state word only when Superseded or Rejected", () => {
-    expect(text(row("d-a").querySelector(".dstate"))).toBe("Superseded");
+  it("says a state word only when it is not simply made: Superseded (with its day, beside the title), Rejected, Proposed", () => {
+    // R4-3: one line for a replaced decision, "Superseded <day>" and the arrow to what replaced it; no second chip.
+    expect(text(row("d-a").querySelector(".sup-w"))).toBe("Superseded 5 Dec");
+    expect(row("d-a").querySelector(".dstate")).toBeNull();
     expect(text(row("d-r").querySelector(".dstate"))).toBe("Rejected");
     expect(row("d-b").querySelector(".dstate")).toBeNull();
-    expect(row("d-c").querySelector(".dstate")).toBeNull();
+    expect(text(row("d-c").querySelector(".dstate"))).toBe("Proposed");
   });
   it("the title is the jump link; no Open record, no N evidence, no 'decided'", () => {
     const a = row("d-b").querySelector("a.tr-t-a")!;
@@ -104,7 +106,7 @@ describe("item 2: no empty trail", () => {
 describe("item 3: the decision record puts the statement first", () => {
   const root = author(SHARED, TRAIL);
   const rec = (id: string) => root.querySelector(`#rec-${id}`)!;
-  it("the statement comes before one meta line, and the line keeps Replaced by / Replaces", () => {
+  it("the statement comes before one meta line; the replacing record's line keeps Replaces, the replaced one says it in its title row", () => {
     const rbody = rec("d-a").querySelector(".rbody")!;
     const kids = rbody.children.map((c) => c.getAttribute("class") ?? "");
     expect(kids.indexOf("body")).toBeLessThan(kids.indexOf("dec-meta"));
@@ -113,13 +115,17 @@ describe("item 3: the decision record puts the statement first", () => {
     expect(a).toContain("3 Dec 2026");
     expect(a).toContain("Mara Okafor");
     expect(a).not.toContain("decided");
-    expect(a).toContain("Superseded");
-    expect(a).toMatch(/Replaced by “Hold for fifteen minutes/);
+    // R4-3: the replaced record rests as one line that says the state and the replacement; its meta line does not repeat them.
+    expect(a).not.toMatch(/Superseded|Replaced by/);
+    const sum = rec("d-a").querySelector("summary")!;
+    expect(text(sum.querySelector(".sup-w"))).toBe("Superseded 5 Dec");
+    expect(text(sum.querySelector(".sup-to"))).toMatch(/replaced by Hold for fifteen minutes/);
     expect(text(rec("d-b").querySelector(".dec-meta"))).toMatch(/Replaces “Hold for ten minutes/);
   });
   it("a superseded strike is graphite, never red, in all three places", () => {
     const html = renderDoc(parse(SHARED, TRAIL), { token: "t", base: "b" });
-    expect(html).toMatch(/\.rec\[data-dstate="superseded"\]>\.rbody>\.body\{[^}]*text-decoration-color:var\(--graphite\)/);
+    // In the record it is the title that is struck (R4-3); the body under it is graphite, not struck.
+    expect(html).toMatch(/\.rec\[data-dstate="superseded"\]>summary \.rtitle\{[^}]*text-decoration-color:var\(--graphite\)/);
     expect(html).toMatch(/\.why-i\[data-state="superseded"\] h3\{[^}]*text-decoration-color:var\(--graphite\)/);
     expect(html).toMatch(/\.tr-t s\{[^}]*text-decoration-color:var\(--graphite\)/);
     expect(html).not.toMatch(/superseded[^{]*\{[^}]*text-decoration-color:var\(--red\)/);
@@ -208,7 +214,8 @@ describe("item 5: a claim's confidence and Changed link sit on its source line, 
     const css = renderDoc(parse("", BODY()), { token: "t", base: "b" });
     const rule = css.match(/\n\.chg\{[^}]*\}/)![0];
     expect(rule).toContain("color:var(--graphite)");
-    expect(rule).toContain("text-transform:none");
+    // r2-drift 1 took uppercase off every label, so there is nothing left to undo here.
+    expect(rule).not.toContain("text-transform");
     expect(rule).toContain("border:0");
   });
 });

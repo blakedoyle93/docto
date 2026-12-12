@@ -85,14 +85,12 @@ describe("ticket refs: parse", () => {
 });
 
 describe("ticket refs: view", () => {
-  it("is a chip with the provider, the id and the status, in every lens, and opens the ticket in a new tab", () => {
-    const d = doc(`refs="${LIN} ${GH}" ticket-status="ENG-412=In progress"`).doc;
-    for (const lens of ["po", "eng", "vis"] as const) {
-      const h = renderLens(d, lens);
-      expect(h).toContain('<a class="ref ref-ticket" href="https://linear.app/acme/issue/ENG-412/renew-hold" target="_blank" rel="noopener noreferrer"><span class="ref-k">Linear</span><span class="tk-id">ENG-412</span><span class="tk-st">In progress</span></a>');
-      expect(h).toContain('<span class="ref-k">GitHub issue</span><span class="tk-id">acme/web#91</span></a>');
-    }
-    expect(renderLens(doc(`refs="${JIRA}"`).doc, "po")).toContain('<span class="ref-k">Jira</span><span class="tk-id">PAY-77</span></a>');
+  it("is a chip with the provider, the id and the status, and opens the ticket in a new tab", () => {
+    // One view. r1 item 6 (8113dbc): refs are words, a real space between kind and target; data-sn is the short name (Pick 4, 8c4132f).
+    const h = renderLens(doc(`refs="${LIN} ${GH}" ticket-status="ENG-412=In progress"`).doc, "po");
+    expect(h).toContain('<a class="ref ref-ticket" data-sn="Linear ENG-412" href="https://linear.app/acme/issue/ENG-412/renew-hold" target="_blank" rel="noopener noreferrer"><span class="ref-k">Linear</span> <span class="tk-id">ENG-412</span><span class="tk-st">In progress</span></a>');
+    expect(h).toContain('<span class="ref-k">GitHub issue</span> <span class="tk-id">acme/web#91</span></a>');
+    expect(renderLens(doc(`refs="${JIRA}"`).doc, "po")).toContain('<span class="ref-k">Jira</span> <span class="tk-id">PAY-77</span></a>');
   });
 
   it("escapes the status, and the page never fetches anything for a ticket", () => {

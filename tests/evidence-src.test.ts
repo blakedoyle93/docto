@@ -1,5 +1,5 @@
 // Evidence says where it comes from, on the page (user testing P3 B1): the source line under an evidence record,
-// in every lens that carries it, in the built page and in the Why view. Read from the parsed HTML, never grepped.
+// in the one view, in the built page and in the Why view. Read from the parsed HTML, never grepped.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parseDoc } from "../src/parse.js";
@@ -50,15 +50,13 @@ describe("the source line on evidence", () => {
     expect(p.textContent).toBe("No source given");
     expect(p.classList.contains("ev-src-none")).toBe(true);
   });
-  it("is drawn in every lens that carries the evidence, and in the built page", () => {
+  it("is drawn once in the built page, audience or not (one view: audience is an author attribute)", () => {
     const d = doc(DOC);
-    for (const lens of ["po", "eng", "vis"] as const) expect(srcOf(parseHtml(renderLens(d, lens)), "e-text")!.querySelector(".ev-src-t")!.textContent).toBe("Paywell SCA timing guide");
-    expect(srcOf(parseHtml(renderLens(d, "po")), "e-eng")).toBeNull();
-    expect(srcOf(parseHtml(renderLens(d, "eng")), "e-eng")!.querySelector(".ev-src-t")!.textContent).toBe("Ops runbook");
     const page = parseHtml(renderDoc(d));
-    // Once, in main: the Engineer lens draws it the same way and names that copy instead of repeating it (wave E 5).
+    expect(srcOf(page, "e-text")!.querySelector(".ev-src-t")!.textContent).toBe("Paywell SCA timing guide");
+    expect(srcOf(page, "e-eng")!.querySelector(".ev-src-t")!.textContent).toBe("Ops runbook");
     expect(page.querySelectorAll('[data-record-id="e-path"] > .rbody > .ev-src code').map((e) => e.textContent)).toEqual(["src/inventory/lock.ts:88-104"]);
-    expect(renderDoc(d).split('data-same="e-path"').length - 1).toBe(1);
+    expect(renderDoc(d)).not.toContain("data-same=");
   });
   it("only an https link is linked: other schemes, credentials and markup are shown as text", () => {
     for (const bad of ["javascript:alert(1)", "http://example.com/x", "https://user:pw@example.com/", "data:text/html,x", "<img src=x onerror=alert(1)>", "//example.com/x"]) {

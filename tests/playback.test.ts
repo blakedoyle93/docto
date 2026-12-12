@@ -1,9 +1,11 @@
 // Flow and sequence playback, and the path trace on a flow box.
+// Two players share one script (flow pick 7, 589aff1): a flow or sequence RECORD is walked from its step list (a row a
+// step, Play on the fold row); a mock's press TRACE keeps the strip (caption, Play, back, forward, a dot a step).
 // The page scripts run against the renderer's own HTML, parsed into the fake DOM. Nothing is grepped.
 import { describe, it, expect } from "vitest";
 import { parseFlow, type Flow } from "../src/flow.js";
 import { parseSequence, type Sequence } from "../src/sequence.js";
-import { FLOW_SCRIPT, flowRecordHtml } from "../src/flow-view.js";
+import { FLOW_SCRIPT, flowListHtml, flowRecordHtml, flowSvg } from "../src/flow-view.js";
 import { SEQ_SCRIPT, sequenceRecordHtml } from "../src/sequence-view.js";
 import { MAX_DOTS, PLAYBACK_SCRIPT, flowPath, flowSteps, playbackHtml, sequenceSteps } from "../src/playback.js";
 import { parseDoc } from "../src/parse.js";
@@ -24,6 +26,8 @@ function page(html: string, still = false): Page {
   const timers: (() => void)[] = [];
   const p = { root, timers, cleared: 0, reveals: [] as El[] } as Page;
   const env: Record<string, unknown> = {
+    // The flow script asks the page for its fonts (label boxes are fitted once the type loads) and, for print, its flow figures.
+    document: { fonts: undefined, querySelectorAll: (sel: string) => root.querySelectorAll(sel) },
     flashRecord: () => {}, reducedMotion: () => still, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener: () => {},
     ResizeObserver: class { observe() {} disconnect() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout: () => { p.cleared++; timers.length = 0; },
@@ -39,16 +43,22 @@ function page(html: string, still = false): Page {
   (p.fl as unknown as { __reveal: (e: El) => void }).__reveal = (e) => { p.reveals.push(e); };
   return p;
 }
+/** A mock's press trace as src/mock-view.ts builds it: the drawing, the strip, then the list. */
+const traceHtml = (f: Flow, title: string) => `<div class="mock-trace-body">${flowSvg(f, title, "trace-t")}${playbackHtml(flowSteps(f), "flow", title)}${flowListHtml(f)}</div>`;
 const ids = (els: El[]) => els.map((e) => e.getAttribute("data-id") ?? `${e.getAttribute("data-from")}>${e.getAttribute("data-to")}`);
 const now = (p: Page) => ids(p.fl.querySelectorAll(".pb-now"));
 const seen = (p: Page) => ids(p.fl.querySelectorAll(".pb-seen"));
 const cap = (p: Page) => `${p.pb.querySelector(".pb-k")!.textContent} | ${p.pb.querySelector(".pb-t")!.textContent}`;
 const key = (p: Page, k: string, target: El = p.pb) => target.fire("keydown", { key: k } as never);
+/** The step list of a record: its rows (notes left out) and their numbered buttons. */
+const rows = (p: Page) => p.pb.querySelectorAll(".fl-steps > li").filter((li) => !li.classList.contains("hop-note"));
+const steps = (p: Page) => rows(p).map((r) => r.querySelector(".fl-step") as El);
+const rowNow = (p: Page) => rows(p).map((r) => (r.classList.contains("pb-now") ? "N" : ".")).join("");
 
-describe("playback: what is read out, and what a lens switch stops", () => {
+describe("playback: what is read out, and what a redraw stops", () => {
   const said = (p: Page) => p.pb.querySelector(".pb-say")!.textContent;
   it("only the hidden line is live, and it holds the caption alone", async () => {
-    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    const p = page(traceHtml(flow(CHECKOUT), "One checkout"));
     expect(p.pb.querySelectorAll("[aria-live]").map((e) => e.getAttribute("class"))).toEqual(["pb-say"]);
     expect(p.pb.querySelector(".pb-cap")!.getAttribute("aria-live")).toBeNull();
     expect(said(p)).toBe("");
@@ -60,8 +70,19 @@ describe("playback: what is read out, and what a lens switch stops", () => {
     await key(p, "Escape");
     expect(said(p)).toBe("");
   });
-  it("a walk that plays itself is not read out step by step", async () => {
+  it("a record's step list: the one live line says the row the reader pressed, and Escape clears it", async () => {
     const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
+    expect(p.pb.querySelectorAll("[aria-live]").map((e) => e.getAttribute("class"))).toEqual(["pb-say"]);
+    expect(said(p)).toBe("");
+    await steps(p)[1]!.fire("click");
+    expect(said(p)).toBe("Buyer → Checkout: picks seats");
+    expect(steps(p)[1]!.getAttribute("aria-current")).toBe("step");
+    await key(p, "Escape");
+    expect(said(p)).toBe("");
+    expect(rowNow(p)).toBe(".......");
+  });
+  it("a walk that plays itself is not read out step by step", async () => {
+    const p = page(traceHtml(flow(CHECKOUT), "One checkout"));
     await (p.pb.querySelector(".pb-play") as El).fire("click");
     p.timers.shift()!();
     p.timers.shift()!();
@@ -72,7 +93,7 @@ describe("playback: what is read out, and what a lens switch stops", () => {
     expect(said(p)).toBe("Buyer → Checkout: picks seats");
   });
   it("under reduced motion Play is a manual step, so it is read out", async () => {
-    const p = page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"), true);
+    const p = page(traceHtml(flow(CHECKOUT), "One checkout"), true);
     await key(p, " ");
     expect(said(p)).toBe("Start at Buyer");
   });
@@ -85,7 +106,7 @@ describe("playback: what is read out, and what a lens switch stops", () => {
     p.reset();
     expect(p.timers).toHaveLength(0);
     expect(play.getAttribute("aria-pressed")).toBe("false");
-    // The new lens wires its own drawings; a second reset has nothing old to stop and does no harm.
+    // A redraw wires its own drawings; a second reset has nothing old to stop and does no harm.
     p.reset();
     expect(p.timers).toHaveLength(0);
   });
@@ -147,8 +168,22 @@ describe("playback markup", () => {
   it("sits under the drawing, names itself and carries the steps as data", () => {
     const root = parseHtml(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"));
     const fig = root.querySelector(".flowrec") as El;
-    expect(fig.children.map((c) => c.className.split(" ")[0])).toEqual(["fl", "fl-alt", "pb", "hops-alt", ""]); // fl-alt: the drawing a phone gets (wave E 2), in a template
+    expect(fig.children.map((c) => c.className.split(" ")[0])).toEqual(["fl", "fl-alt", "pb", "vh"]); // fl-alt: the drawing a phone gets (wave E 2), in a template; vh: the caption, said once in the title row
     const pb = fig.querySelector(".pb") as El;
+    expect(pb.classList.contains("pb-list")).toBe(true);
+    expect(pb.getAttribute("role")).toBe("group");
+    expect(pb.getAttribute("aria-label")).toBe("Step through: One checkout");
+    expect(JSON.parse(pb.getAttribute("data-steps")!)).toHaveLength(7);
+    // The list is the control: one closed fold row "Steps · 7" with Play, a numbered button a step, and no strip.
+    expect(pb.querySelector(".pb-fold > summary")!.textContent).toBe("Steps · 7");
+    expect((pb.querySelector(".pb-fold") as El).open).toBe(false);
+    expect(pb.querySelectorAll(".pb-play")).toHaveLength(1);
+    expect(pb.querySelectorAll(".fl-steps > li > button.fl-step").map((b) => b.getAttribute("aria-label"))[1]).toBe("Step 2: Buyer → Checkout: picks seats");
+    expect(pb.querySelectorAll(".fl-steps > li")).toHaveLength(7);
+    expect(pb.querySelectorAll(".pb-dot, .pb-next, .pb-prev, .pb-cap")).toHaveLength(0);
+  });
+  it("the strip (a mock trace's player) names itself, is one tab stop and has a dot a step", () => {
+    const pb = parseHtml(playbackHtml(flowSteps(flow(CHECKOUT)), "flow", "One checkout")).querySelector(".pb") as El;
     expect(pb.getAttribute("role")).toBe("group");
     expect(pb.getAttribute("tabindex")).toBe("0");
     expect(pb.getAttribute("aria-label")).toBe("Step through: One checkout");
@@ -173,11 +208,17 @@ describe("playback markup", () => {
     // Parsed as a browser would: no label or caption became an attribute of its own.
     expect(parseHtml(html).all().flatMap((e) => Object.keys(e.attrs)).filter((k) => /^on/i.test(k))).toEqual([]);
     const p = page(html);
-    await key(p, "ArrowRight"); await key(p, "ArrowRight");
-    expect(p.pb.querySelector(".pb-t")!.textContent).toBe(`x' onmouseover='alert(1) → it's "quoted": &lt;img src=x onerror=alert(2)&gt; &amp;`);
-    // The caption is set as text: no element was created from it.
-    expect(p.pb.querySelector(".pb-t")!.children).toHaveLength(0);
+    await steps(p)[1]!.fire("click");
+    const words = `x' onmouseover='alert(1) → it's "quoted": &lt;img src=x onerror=alert(2)&gt; &amp;`;
+    expect(p.pb.querySelector(".pb-say")!.textContent).toBe(words);
+    expect(p.pb.querySelector(".pb-say")!.children).toHaveLength(0);
     expect(p.pb.getAttribute("aria-label")).toBe(`Step through: cap" onfocus="alert(3)`);
+    // The strip's caption is set as text too: no element was created from it.
+    const t = page(traceHtml(ok, `cap" onfocus="alert(3)`));
+    expect(parseHtml(traceHtml(ok, "c")).all().flatMap((e) => Object.keys(e.attrs)).filter((k) => /^on/i.test(k))).toEqual([]);
+    await key(t, "ArrowRight"); await key(t, "ArrowRight");
+    expect(t.pb.querySelector(".pb-t")!.textContent).toBe(words);
+    expect(t.pb.querySelector(".pb-t")!.children).toHaveLength(0);
   });
   it("is in the built page with its script, and the CSP is unchanged", () => {
     const { doc, errors } = parseDoc(`---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n\n:::flow{id=f1 section=s caption="One checkout"}\n\`\`\`flow\n${CHECKOUT}\n\`\`\`\n:::\n\n:::sequence{id=q1 section=s caption="Calls"}\n\`\`\`sequence\n${CALLS}\n\`\`\`\n:::\n`, "t.md");
@@ -193,8 +234,90 @@ describe("playback markup", () => {
   });
 });
 
-describe("flow playback in the page", () => {
+describe("a flow record's step list is its player", () => {
   const start = (still = false) => page(flowRecordHtml(flow(CHECKOUT), "One checkout", "f1"), still);
+  it("is idle until asked: nothing dimmed, no row current, one tab stop on the first step", () => {
+    const p = start();
+    expect(p.fl.classList.contains("play")).toBe(false);
+    expect(now(p)).toEqual([]);
+    expect(rowNow(p)).toBe(".......");
+    expect(steps(p).map((b) => b.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1", "-1", "-1", "-1"]);
+  });
+  it("pressing a row shows its hop: the box and edge are marked, what came before stays lit, and pressing it again lets go", async () => {
+    const p = start();
+    await steps(p)[3]!.fire("click");
+    expect(p.fl.classList.contains("play")).toBe(true);
+    expect(now(p).sort()).toEqual(["C>P", "P"]);
+    expect(seen(p).sort()).toEqual(["B", "B>C", "C", "C>I", "I"]);
+    expect(rowNow(p)).toBe("...N...");
+    expect(steps(p).map((b) => b.getAttribute("tabindex")).indexOf("0")).toBe(3);
+    expect(p.reveals.map((e) => e.getAttribute("data-id"))).toEqual(["P"]);
+    // A pointer press (detail 1) on the row being shown lets it go.
+    await steps(p)[3]!.fire("click", { detail: 1 } as never);
+    expect(p.fl.classList.contains("play")).toBe(false);
+    expect(rowNow(p)).toBe(".......");
+  });
+  it("arrow keys on a step walk the rows and stop at the ends; Home and End jump", async () => {
+    const p = start();
+    // The first press shows the row the reader is on.
+    await key(p, "ArrowDown", steps(p)[0]!);
+    expect(rowNow(p)).toBe("N......");
+    await key(p, "ArrowDown", steps(p)[0]!);
+    expect(rowNow(p)).toBe(".N.....");
+    expect(steps(p)[1]!.focused).toBe(1);
+    await key(p, "End", steps(p)[1]!);
+    expect(rowNow(p)).toBe("......N");
+    await key(p, "ArrowDown", steps(p)[6]!);
+    expect(rowNow(p)).toBe("......N");
+    await key(p, "Home", steps(p)[6]!);
+    expect(rowNow(p)).toBe("N......");
+    // A shortcut with a modifier belongs to the browser.
+    await steps(p)[0]!.fire("keydown", { key: "ArrowDown", metaKey: true } as never);
+    expect(rowNow(p)).toBe("N......");
+  });
+  it("Play advances on a timer, Pause holds, the end stops the timer, and a press on a row pauses", async () => {
+    const p = start();
+    const play = p.pb.querySelector(".pb-play") as El;
+    await play.fire("click");
+    expect(play.getAttribute("aria-pressed")).toBe("true");
+    expect(play.textContent).toBe("Pause");
+    expect(rowNow(p)).toBe("N......");
+    expect(p.timers).toHaveLength(1);
+    p.timers.shift()!();
+    expect(rowNow(p)).toBe(".N.....");
+    await play.fire("click");
+    expect(play.getAttribute("aria-pressed")).toBe("false");
+    expect(p.timers).toHaveLength(0);
+    await play.fire("click");
+    expect(rowNow(p)).toBe("..N....");
+    for (let k = 0; k < 10 && p.timers.length; k++) p.timers.shift()!();
+    expect(rowNow(p)).toBe("......N");
+    expect(play.getAttribute("aria-pressed")).toBe("false");
+    // Play at the end starts over; a row pressed by hand pauses the walk.
+    await play.fire("click");
+    expect(rowNow(p)).toBe("N......");
+    await steps(p)[4]!.fire("click");
+    expect(play.getAttribute("aria-pressed")).toBe("false");
+    expect(p.timers).toHaveLength(0);
+    expect(rowNow(p)).toBe("....N..");
+  });
+  it("with reduced motion there is no Play, and the rows still step", async () => {
+    const p = start(true);
+    expect((p.pb.querySelector(".pb-play") as El).hidden).toBe(true);
+    await steps(p)[1]!.fire("click");
+    expect(p.timers).toHaveLength(0);
+    expect(now(p).sort()).toEqual(["B>C", "C"]);
+  });
+  it("wiring twice (a redraw re-runs it) does not double the handlers", async () => {
+    const p = start();
+    p.wire();
+    await key(p, "ArrowDown", steps(p)[0]!);
+    expect(rowNow(p)).toBe("N......");
+  });
+});
+
+describe("the strip player in the page (a mock's press trace)", () => {
+  const start = (still = false) => page(traceHtml(flow(CHECKOUT), "One checkout"), still);
 
   it("is idle until asked: nothing dimmed, Back disabled", () => {
     const p = start();
@@ -298,7 +421,7 @@ describe("flow playback in the page", () => {
     expect(cap(p)).toContain("Step 2 of 7");
     expect(now(p).sort()).toEqual(["B>C", "C"]);
   });
-  it("wiring twice (a lens switch re-runs it) does not double the handlers", async () => {
+  it("wiring twice (a redraw re-runs it) does not double the handlers", async () => {
     const p = start();
     p.wire();
     await key(p, "ArrowRight");
@@ -307,6 +430,7 @@ describe("flow playback in the page", () => {
   it("damaged step data leaves the drawing alone", () => {
     const html = flowRecordHtml(flow(CHECKOUT), "c", "f1").replace(/data-steps="[^"]*"/, 'data-steps="{not json"');
     expect(() => page(html)).not.toThrow();
+    expect(() => page(traceHtml(flow(CHECKOUT), "c").replace(/data-steps="[^"]*"/, 'data-steps="{not json"'))).not.toThrow();
   });
 });
 
@@ -332,19 +456,20 @@ describe("point at a box to trace", () => {
 });
 
 describe("sequence playback in the page", () => {
-  it("walks message by message, lighting the two participants and the list row", async () => {
+  it("walks message by message from its step list, lighting the two participants and the row", async () => {
     const p = page(sequenceRecordHtml(seq(CALLS), "Calls", "q1"));
     const msgs = p.fl.querySelectorAll(".sq-msg");
-    await key(p, "ArrowRight");
-    expect(cap(p)).toBe("Step 1 of 3 | Buyer → Checkout: Pay");
+    // Three messages are three rows; the note is a row of its own and not a step.
+    expect(p.pb.querySelectorAll(".fl-steps > li")).toHaveLength(4);
+    expect(rows(p)).toHaveLength(3);
+    await key(p, "ArrowDown", steps(p)[0]!);
+    expect(p.pb.querySelector(".pb-say")!.textContent).toBe("Buyer → Checkout: Pay");
     expect(msgs.map((m) => m.classList.contains("pb-now"))).toEqual([true, false, false]);
     expect(now(p).filter((x) => !x.includes(">")).sort()).toEqual(["Buyer", "Checkout"]);
-    await key(p, "ArrowRight");
+    await key(p, "ArrowDown", steps(p)[0]!);
     expect(msgs.map((m) => (m.classList.contains("pb-now") ? "N" : m.classList.contains("pb-seen") ? "s" : ".")).join("")).toBe("sN.");
     expect(now(p).filter((x) => !x.includes(">")).sort()).toEqual(["Bank", "Checkout"]);
-    // Under 480px the list is the view: the row for the message is marked, the note row is skipped.
-    const rows = p.root.querySelectorAll(".hops li");
-    expect(rows.map((r) => r.classList.contains("pb-now"))).toEqual([false, false, true, false]);
+    expect(rowNow(p)).toBe(".N.");
     expect(p.fl.classList.contains("play")).toBe(true);
   });
 });

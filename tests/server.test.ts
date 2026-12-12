@@ -218,8 +218,10 @@ describe("docto serve: /reviews", () => {
   });
 
   it("caps the body size and requires JSON", async () => {
-    const big = JSON.stringify({ ...good, text: "x".repeat(MAX_BODY_BYTES) });
+    // S26a (aeca2e8): POST /reviews takes up to 64 KB so a suggestion fits; past the general cap a too-long text is a 400.
+    const big = JSON.stringify({ ...good, text: "x".repeat(64 * 1024) });
     expect((await call("POST", "/reviews", { body: big })).status).toBe(413);
+    expect((await call("POST", "/reviews", { body: JSON.stringify({ ...good, text: "x".repeat(MAX_BODY_BYTES) }) })).status).toBe(400);
     const t = await call("POST", "/reviews", { body: JSON.stringify(good), headers: { "content-type": "text/plain" } });
     expect(t.status).toBe(415);
   });
