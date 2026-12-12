@@ -154,8 +154,11 @@ describe("table lines and records", () => {
     const { doc: d, errors } = parseDoc(doc([T, "plain", T.replace("Apple", "Plum")]), "t.md");
     expect(errors).toEqual([]);
     const page = renderDoc(d);
-    // Each record's body, converted alone, is exactly what sits inside that record on the page.
-    for (const r of d.records) expect(page, r.id).toContain(markdownToHtml(r.body));
+    // Each record's body, converted alone, is exactly what sits inside that record on the page, once the comment hooks the
+    // page adds to table rows and cells are set aside (S8, d0395cc: rows and cells are commentable parts).
+    const bare = page.replace(/ data-el="[^"]*"| data-el-label="[^"]*"| data-el-cell="1"| tabindex="0" aria-keyshortcuts="c"/g, "");
+    for (const r of d.records) expect(bare, r.id).toContain(markdownToHtml(r.body));
+    expect(page).toContain('<td class="ta-r" data-el="Apple / Qty" data-el-label="Cell · Qty: 3" data-el-cell="1">3</td>');
     expect(count(page, /class="md-table"/g)).toBeGreaterThanOrEqual(2);
   });
 });
