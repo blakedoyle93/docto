@@ -50,16 +50,17 @@ describe("the Docto mark", () => {
 
   it("the viewer shows the 32px mark beside the lowercase wordmark, and the 16px one as an inline favicon", () => {
     const html = renderDoc(parseDoc("---\ntitle: T\nsections:\n  - id: s\n    title: S\n---\n", "x.md").doc);
-    expect(html).toContain(`<span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, "docto-mark")}</span><span class="wm">docto</span></span>`);
+    expect(html).toContain(`<span class="brand"><span class="mark" aria-hidden="true">${logoSvg(undefined, "docto-mark")}</span><span class="wm">doctopus</span></span>`);
     // The launcher draws the same mark again from that one, not a second 24 KB copy.
     expect(html).toContain(`<span class="mark lc-i" aria-hidden="true">${logoUse("docto-mark", 40)}</span>`);
     expect(html.match(/<rect /g)!.length).toBe(logoSvg().match(/<rect /g)!.length);
     expect(html).toContain(faviconLink());
     expect(faviconLink()).toContain(`href="data:image/svg+xml,${encodeURIComponent(faviconSvg())}"`);
-    expect(html).toContain("<title>T · Docto</title>");
+    expect(html).toContain("<title>T · Doctopus</title>");
     expect(html).not.toMatch(/<link rel="icon"[^>]*href="(?!data:)/);
-    expect(WORDMARK).toBe("docto");
-    expect(NAME).toBe("Docto");
+    // The name people read is Doctopus (the command stays docto, and so do the ids built from it, "docto-mark").
+    expect(WORDMARK).toBe("doctopus");
+    expect(NAME).toBe("Doctopus");
   });
 
   it("the README images are the generated marks, so they cannot drift from the code", () => {
@@ -67,7 +68,7 @@ describe("the Docto mark", () => {
     expect(readFileSync(join(root, "docs", "logo", "doctopus-16.svg"), "utf8").trim()).toBe(faviconSvg(16));
     const readme = readFileSync(join(root, "README.md"), "utf8");
     expect(readme).toContain("docs/logo/doctopus.svg");
-    expect(readme).toMatch(/^# Docto$/m);
+    expect(readme).toMatch(/^# Doctopus$/m);
   });
 
   describe("dark theme: the outline gets lighter, the art stays", () => {
