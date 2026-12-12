@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { guidedDoc, guidedRenameNote } from "../src/guide.js";
 import { parseDoc } from "../src/parse.js";
+import { pendingHint } from "../src/approval.js";
 import { call, closeAll, meta, openPage, serveDoc } from "./guide-page.js";
 import { AUTHOR_HEADER, META_AUTHOR, META_BASE } from "../src/brand.js";
 
@@ -35,9 +36,12 @@ describe("wave F review nits", () => {
   });
 
   it("the author's hint names the file being served", async () => {
+    // D1 (3e26ffb) took the hint off the page: the Menu's sign-off row approves from there. The build still prints it,
+    // naming the file it built.
     const p = await openPage(await serveDoc(DOC), { guide: false });
-    expect(p.document.querySelector(".au-hint p")!.textContent).toBe("Everything here is pending review. Approve with docto approve d.md --all-pending (it previews first and prints the line that applies it).");
-    expect(p.document.querySelector(".au-hint code")!.textContent).toBe("docto approve d.md --all-pending");
+    expect(p.document.querySelector(".au-hint")).toBeNull();
+    expect(p.document.getElementById("mi-signoff")!.textContent).toBe("0 of 1 approved");
+    expect(pendingHint(parseDoc(DOC, "d.md").doc, "d.md")).toBe("Everything here is pending review. Approve with `docto approve d.md --all-pending` (it previews first and prints the line that applies it).");
   });
 
   it("renaming a guided section's id says the guided step will show as unanswered: the function, the CLI and the author route", async () => {
