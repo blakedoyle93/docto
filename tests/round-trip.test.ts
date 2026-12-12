@@ -229,7 +229,10 @@ describe.skipIf(!canRun)("the round trip in real Chrome (C2, C3, C7)", () => {
       ap.on("pageerror", (e: Error) => errs.push(String(e)));
       await ap.goto(`http://127.0.0.1:${a.port}/`);
       await ap.waitForTimeout(500);
-      await openAsks(ap);
+      // Re-pinned (stale-tests pass): the way in is the Menu's Import comments row (opens the file picker), not the comments panel, which has
+      // no row while no comment is open (r2-chrome 9 2b29d69); the preview then shows at the top of the panel.
+      await ap.locator("#more-btn").click();
+      expect(await ap.locator("#mi-import").isVisible()).toBe(true);
       await ap.setInputFiles("#imp-file", exportFile);
       await ap.waitForSelector("#imp-prev:not([hidden])");
       expect(await ap.locator("#imp-sum").textContent()).toMatch(/1 new comment from Priya/);
@@ -243,8 +246,12 @@ describe.skipIf(!canRun)("the round trip in real Chrome (C2, C3, C7)", () => {
         await ap.setViewportSize({ width: 1440, height: 900 });
       }
       await ap.locator(".imp-apply").click();
-      await ap.waitForSelector(".query .q-reply");
+      // Re-pinned (stale-tests pass): since Pick 9 1391976 a comment card rests folded to its header (data-open="0"); the author opens it to reply.
+      await ap.waitForSelector(".query .q-tg");
       expect(readdirSync(join(dir, "reviews"))).toHaveLength(1);
+      // The Comments panel stays open after Apply (the import preview lives in it) and covers the margin at 1440: the author shuts it first.
+      await ap.locator("#asks-panel .ap-close").click();
+      await ap.locator(".query .q-tg").first().click();
       await ap.locator(".query .q-reply").click();
       await ap.fill(".reply-form textarea", REPLY_SEEN);
       await ap.locator(".reply-form .go").click();
@@ -268,7 +275,8 @@ describe.skipIf(!canRun)("the round trip in real Chrome (C2, C3, C7)", () => {
         expect(await page.locator(".query").count()).toBe(1);
         await openAsks(page);
         expect(await page.locator("#asks-btn").textContent()).toBe("1 comment");
-        await page.locator('#asks-filter button[data-f="all"]').click();
+        // Re-pinned (stale-tests pass): since U2b 8916d38 a reader's panel with 10 or fewer comments is a plain list, no filter, every row shown.
+        expect(await page.locator("#asks-filter").isHidden()).toBe(true);
         expect(await page.locator("#asks-list li:not([hidden])").count()).toBe(1);
         const row = await page.locator("#asks-list li:not([hidden])").textContent();
         expect(row).not.toContain("Not sent");
@@ -418,7 +426,7 @@ describe("critic round: the import path", () => {
 });
 
 describe.skipIf(!canRun)("critic round: the import box in real Chrome (items 1, 3)", () => {
-  it("Import anyway is usable after an earlier import; focus lands on the result after Apply and on the picker after Cancel", async () => {
+  it("Import anyway is usable after an earlier import; focus lands on the result after Apply and on the Comments heading after Cancel", async () => {
     const dir = folder(["one.md"]);
     const a = await author(join(dir, "one.md"));
     const tmp = mkdtempSync(join(tmpdir(), "docto-imp-"));
@@ -430,7 +438,9 @@ describe.skipIf(!canRun)("critic round: the import box in real Chrome (items 1, 
       const page = await ctx.newPage();
       await page.goto(`http://127.0.0.1:${a.port}/`);
       await page.waitForTimeout(500);
-      await openAsks(page);
+      // Re-pinned (stale-tests pass): import lives in the Menu (Pick 9 1391976), not the comments panel, which has no row while nothing is open.
+      await page.locator("#more-btn").click();
+      expect(await page.locator("#mi-import").isVisible()).toBe(true);
       await page.setInputFiles("#imp-file", good);
       await page.waitForSelector("#imp-prev:not([hidden])");
       await page.locator(".imp-apply").click();
@@ -443,7 +453,8 @@ describe.skipIf(!canRun)("critic round: the import box in real Chrome (items 1, 
       expect(await any.textContent()).toBe("Import anyway");
       expect(await any.isDisabled()).toBe(false);
       await page.locator(".imp-cancel").click();
-      expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.className)).toContain("imp-pick");
+      // Re-pinned (stale-tests pass): there is no picker button in the panel any more (Pick 9 1391976); since rr-p5 a712f50 Cancel lands on the Comments heading.
+      expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.id)).toBe("asks-h");
     } finally { await ctx.close(); }
   }, 60_000);
 });
