@@ -40,7 +40,8 @@ describe("item 1: Notion blocks map to real records", () => {
     for (const w of ["became the doc's created day", "became the doc's status, researching", "became a collapsed record", "became a note with tone=info", "became an action", "action-no-owner", "Not brought in"]) expect(report).toContain(w);
     expect(report).not.toContain("Owners 99998888777766665555444433332222.csv: image \"nowhere.png\"");
     const html = renderDoc(doc);
-    expect(html).toMatch(/Imported from Notion, 11 Dec 2026 ·<\/span> <span class="sl-p">\d+ statements without a source/);
+    // R4-1 status slot: the import line is its own part, then the sources count beside it.
+    expect(html).toMatch(/<span class="sl-p">Imported from Notion, 11 Dec 2026,<\/span> <span class="sl-p">\d+ statements without a source/);
   });
 });
 
