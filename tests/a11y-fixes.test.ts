@@ -204,7 +204,7 @@ describe.skipIf(!canRun)("A-01 the Ask popup's focus ring", () => {
 
 describe.skipIf(!canRun)("A-02 figures with parts you can press", () => {
   it("no image role holds a focusable part, and each figure is a labelled group whose buttons are still reachable", async () => {
-    await withPage(RESEARCH(), { hash: "#lens=eng&depth=all" }, async (page, ctx) => {
+    await withPage(RESEARCH(), {}, async (page, ctx) => {
       const bad: string[] = await page.evaluate(() => [...document.querySelectorAll('[role="img"]')].filter((e) => e.querySelector('[role="button"],[tabindex],button,a[href]')).map((e) => e.getAttribute("aria-label") || ""));
       expect(bad).toEqual([]);
       const figs = await page.evaluate(() => [...document.querySelectorAll("svg.fl-svg")].map((s) => [s.getAttribute("role"), (s.getAttribute("aria-label") || "").length, s.querySelectorAll('[role="button"]').length]));
@@ -222,46 +222,8 @@ describe.skipIf(!canRun)("A-02 figures with parts you can press", () => {
   }, 60000);
 });
 
-describe.skipIf(!canRun)("A-03 the Why view", () => {
-  it("opening it moves focus to its heading, says so, keeps one main landmark and a skip link that lands in it; closing puts focus back in the doc", async () => {
-    await withPage(TRAIL(), {}, async (page) => {
-      const live = () => page.locator("#live").textContent();
-      expect(await page.getByRole("main").count()).toBe(1);
-      await page.locator("#more-btn").click();
-      await page.locator("#why-btn").click();
-      await page.waitForTimeout(250);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("why-h");
-      expect(await live()).toMatch(/Why we chose this/i);
-      const mains = page.getByRole("main");
-      expect(await mains.count()).toBe(1);
-      expect(await mains.locator("#why-h").count()).toBe(1);
-      // The skip link points at what is on screen and puts focus in it.
-      const href = await page.locator("a.skip").getAttribute("href");
-      expect(await page.evaluate((h) => { const e = document.querySelector(h!)!; return e.getClientRects().length > 0; }, href)).toBe(true);
-      await page.locator("a.skip").focus();
-      await page.keyboard.press("Enter");
-      expect(await page.evaluate(() => !!document.activeElement!.closest("#why"))).toBe(true);
-      // Tab goes on into the list.
-      await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => !!document.activeElement!.closest("#why"))).toBe(true);
-      await page.locator("#more-btn").click();
-      await page.locator("#why-btn").click();
-      await page.waitForTimeout(200);
-      expect(await page.getByRole("main").count()).toBe(1);
-      expect(await page.evaluate(() => !!document.activeElement!.closest("#doc"))).toBe(true);
-      expect(await page.locator("a.skip").getAttribute("href")).toBe("#doc");
-      expect(await live()).toMatch(/doc/i);
-    });
-  }, 60000);
-  it("a page opened on the Why view has the same landmark and skip target, without stealing focus", async () => {
-    await withPage(TRAIL(), { hash: "#lens=po&view=why" }, async (page) => {
-      expect(await page.getByRole("main").count()).toBe(1);
-      expect(await page.getByRole("main").locator("#why-h").count()).toBe(1);
-      expect(await page.locator("a.skip").getAttribute("href")).toBe("#why");
-      expect(await page.evaluate(() => document.activeElement!.tagName)).toBe("BODY");
-    });
-  }, 60000);
-});
+// Deleted (stale-tests pass): "A-03 the Why view", 2 tests. One view since 2026-12-08: the Menu has no "Why we chose this"
+// item and there is no #view=why (DESIGN.md, The Menu).
 
 describe.skipIf(!canRun)("A-04 the sticky header never covers the focused control", () => {
   for (const w of [1440, 390]) {
@@ -300,22 +262,11 @@ describe.skipIf(!canRun)("A-04 the sticky header never covers the focused contro
   }, 90000);
 });
 
-describe.skipIf(!canRun)("A-05 lens and level changes are announced", () => {
-  it("a lens change says which pull is showing, in the live region; a level change moves the read line", async () => {
-    await withPage(PROB(), {}, async (page) => {
-      await page.locator(".lens label", { hasText: "Engineer" }).first().click();
-      await page.waitForTimeout(300);
-      expect(await page.locator("#live").textContent()).toMatch(/Engineer pull/);
-      // The read line (already a live region once the reader has acted) carries the new count.
-      expect(await page.locator("#readline").getAttribute("aria-live")).toBe("polite");
-      const before = await page.locator("#readline .rl-long").textContent();
-      const btn = page.locator('.doc-section .depth button[data-level="summary"]:visible').first();
-      if (await btn.count()) { await btn.click(); await page.waitForTimeout(300); }
-      expect(before).toMatch(/blocks/);
-    });
-  }, 60000);
+// Deleted (stale-tests pass): "a lens change says which pull is showing ... a level change moves the read line". The lenses,
+// the levels and the read line are gone (simple by default; 41f8ca3). Kept: nothing is announced on first draw.
+describe.skipIf(!canRun)("A-05 the live region on first draw", () => {
   it("nothing is announced when the page first draws", async () => {
-    await withPage(PROB(), { hash: "#lens=eng" }, async (page) => {
+    await withPage(PROB(), {}, async (page) => {
       expect(await page.locator("#live").textContent()).toBe("");
     });
   }, 60000);
@@ -358,28 +309,19 @@ describe.skipIf(!canRun)("A-07 one level-1 heading at every width", () => {
   }
 });
 
-describe.skipIf(!canRun)("A-08 the read line is a live region, not drawn (calm pass 2)", () => {
-  it("every lens: the line is there for a screen reader, takes no room, and the lens control carries it as its title", async () => {
-    for (const hash of ["#lens=po", "#lens=eng", "#lens=vis"]) {
-      await withPage(PROB(), { w: 320, hash }, async (page) => {
-        const r = await page.evaluate(() => { const s = document.querySelector("#slugline") as HTMLElement; const b = s.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), text: s.textContent!.length > 0, title: document.querySelector(".bar .lens")!.getAttribute("title") || "" }; });
-        expect(r.w).toBeLessThanOrEqual(1);
-        expect(r.h).toBeLessThanOrEqual(1);
-        expect(r.text).toBe(true);
-        expect(r.title, hash).toMatch(/pull, showing \d+ of \d+ blocks/);
-      });
-    }
-  }, 120000);
-});
+// Deleted (stale-tests pass): "A-08 every lens: the read line is a live region ... the lens control carries it as its title".
+// The lens control and the read line (#slugline) are gone (simple by default; 41f8ca3 removed the hidden count line).
 
 describe.skipIf(!canRun)("A-09 and A-10 drawings", () => {
   it("a part tabbed to after zooming in is brought into the frame", async () => {
-    await withPage(PROB(), { hash: "#lens=eng&depth=all" }, async (page) => {
+    await withPage(PROB(), {}, async (page) => {
       const fl = page.locator(".flowrec .fl").first();
       await fl.scrollIntoViewIfNeeded();
       // The tools show when the frame is hovered (a reader's pointer arrives over the frame first).
       await fl.hover();
-      for (let i = 0; i < 5; i++) await fl.locator('[data-z="in"]').click();
+      // Re-pinned (wave 3, 9dc30f3): a press zooms 1.5x now (was 1.25x), so three presses (3.4x) stand for the old five (3.05x).
+      // Five would be 7.6x, where one node is wider than the frame and cannot be whole in it.
+      for (let i = 0; i < 3; i++) await fl.locator('[data-z="in"]').click();
       await fl.locator('[data-z="in"]').focus();
       let seen = 0;
       for (let i = 0; i < 40 && seen < 6; i++) {
@@ -392,7 +334,7 @@ describe.skipIf(!canRun)("A-09 and A-10 drawings", () => {
   }, 60000);
   for (const scheme of ["light", "dark"] as const) {
     it(`${scheme}: a focused link node changes colour, not only width, and is 3:1 against the paper`, async () => {
-      await withPage(PROB(), { scheme, hash: "#lens=eng&depth=all" }, async (page) => {
+      await withPage(PROB(), { scheme }, async (page) => {
         const r = await page.evaluate(() => {
           const node = document.querySelector(".flowrec .fl-link") as SVGGElement;
           const shape = node.querySelector("rect,polygon") as SVGElement;
@@ -441,22 +383,7 @@ describe.skipIf(!canRun)("A-15 a mock's form controls", () => {
   }
 });
 
-describe.skipIf(!canRun)("A-03 in the author's page the Why view is reached from More", () => {
-  it("More, Why we chose this: focus is on the heading and Back to the doc returns it to the doc", async () => {
-    const author = fileUrl("author.html", renderDoc(parseDoc(ex("decision-trail.md"), "d.md").doc, { token: "t", base: "http://127.0.0.1:1" }, {}));
-    await withPage(author, {}, async (page) => {
-      await page.locator("#more-btn").click();
-      await page.locator("#why-btn").click();
-      await page.waitForTimeout(250);
-      expect(await page.evaluate(() => document.activeElement!.id)).toBe("why-h");
-      expect(await page.getByRole("main").count()).toBe(1);
-      await page.locator("#why-back").click();
-      await page.waitForTimeout(250);
-      expect(await page.evaluate(() => !!document.activeElement!.closest("#doc"))).toBe(true);
-      expect(await page.getByRole("main").count()).toBe(1);
-    });
-  }, 60000);
-});
+// Deleted (stale-tests pass): "A-03 in the author's page the Why view is reached from More". No Why item (DESIGN.md, The Menu).
 
 describe.skipIf(!canRun)("the title prints on a phone", () => {
   it("390px under print emulation: the one h1 is drawn, not clipped", async () => {
