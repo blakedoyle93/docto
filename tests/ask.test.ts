@@ -148,8 +148,9 @@ describe("render hooks for asks", () => {
   });
 
   it("gives each record an Ask button and no ask cards or marks at build time", () => {
+    // Re-pinned: one view, so all three records are drawn (the PO lens used to leave c2 out) and each has its button.
     const po = renderLens(doc, "po");
-    expect(po.match(/class="ask-rec"/g)).toHaveLength(2);
+    expect(po.match(/class="ask-rec"/g)).toHaveLength(3);
     expect(po).not.toContain("<mark");
     expect(po).not.toContain('class="query"');
   });
@@ -178,9 +179,11 @@ describe("render hooks for asks", () => {
     expect(() => new Function(m[1]!)).not.toThrow();
   });
 
-  it("re-applies asks after every lens switch", () => {
+  // Re-pinned: there is no lens switch any more. The page is wired once (wirePage) and that pass applies the asks.
+  it("applies asks in the page's one wiring pass", () => {
     const page = renderDoc(doc);
-    const apply = page.slice(page.indexOf("function applyLens(to)"));
+    expect(page).not.toContain("function applyLens(");
+    const apply = page.slice(page.indexOf("function wirePage()"));
     expect(apply.slice(0, apply.indexOf("\n}\n"))).toContain("applyAsks()");
   });
 });
