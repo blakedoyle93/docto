@@ -91,9 +91,8 @@ describe.skipIf(!canRun)("live author page in Chrome", () => {
       await page.waitForTimeout(1800);
       expect(await tx.inputValue()).toBe("My unsaved words");
       expect(await page.locator('[data-record-id="c2"]').textContent()).not.toContain("changed outside");
-      // Close the editor: the held change is drawn.
+      // Close the editor (Esc cancels at once, no Discard ask since U3): the held change is drawn.
       await tx.press("Escape");
-      await page.getByRole("button", { name: "Discard", exact: true }).click();
       await page.waitForFunction(() => document.querySelector('[data-record-id="c2"]')?.textContent?.includes("changed outside"), null, { timeout: 4000 });
       expect(await page.evaluate(() => (window as any).__marker)).toBe("kept");
       expect(readFileSync(file, "utf8")).not.toContain("My unsaved words");
