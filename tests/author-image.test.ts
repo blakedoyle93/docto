@@ -75,8 +75,13 @@ function call(port: number, method: string, path: string, body?: Buffer | string
   });
 }
 
-function put(r: Rig, data: Buffer, q: Record<string, string> = {}, headers: Record<string, string> = {}) {
-  const qs = new URLSearchParams({ section: "a", alt: "A screenshot", base: baseOf(r.file), ...q });
+// Harness fix (stale-tests pass): once a doc has a figure the page's base is the file's hash plus the images the page shows
+// (server.ts sha, figuresDigest), so the hash of the file alone is refused 409. A write carries what the page carries.
+async function pageBase(r: Rig): Promise<string> {
+  return /<meta name="docto-base" content="([^"]+)">/.exec((await call(r.port, "GET", "/")).text)![1] as string;
+}
+async function put(r: Rig, data: Buffer, q: Record<string, string> = {}, headers: Record<string, string> = {}) {
+  const qs = new URLSearchParams({ section: "a", alt: "A screenshot", base: q.base ?? await pageBase(r), ...q });
   return call(r.port, "POST", `/author/image?${qs}`, data, { "content-type": "application/octet-stream", "x-docto-author": r.token, ...headers });
 }
 const ids = (r: Rig) => parseDoc(readFileSync(r.file, "utf8"), r.file).doc.records.map((x) => x.id);
@@ -376,7 +381,7 @@ describe("POST /author/image: writes in a row", () => {
     const r = await rig();
     for (let i = 0; i < 6; i++) expect((await put(r, tinyPng(2 + i, 2))).status).toBe(200);
     expect(ids(r).filter((x) => x.startsWith("figure")).length).toBe(6);
-    const undo = await call(r.port, "POST", "/author/edit", JSON.stringify({ op: "undo", args: {}, base: baseOf(r.file) }), { "content-type": "application/json", "x-docto-author": r.token });
+    const undo = await call(r.port, "POST", "/author/edit", JSON.stringify({ op: "undo", args: {}, base: await pageBase(r) }), { "content-type": "application/json", "x-docto-author": r.token });
     expect(undo.status).toBe(200);
     expect(ids(r).filter((x) => x.startsWith("figure")).length).toBe(5);
   });
