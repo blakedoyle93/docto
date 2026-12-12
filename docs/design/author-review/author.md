@@ -1,6 +1,6 @@
 # Doctopus author-side UI/UX review (2026-12-09)
 
-Method: single context (impeccable critique lens, no sub-agents, detector not run, no shell). Live page http://127.0.0.1:4810/. SHOTS = /Users/blakedoyle/repos/supdoc/.claude/worktrees/agent-aebd6e402a77c2ae7/docs/design/author-review/. The shared browser was navigated away by another agent twice.
+Method: single context (impeccable critique lens, no sub-agents, detector not run, no shell). Live page http://127.0.0.1:4810/. SHOTS = <repo>/.claude/worktrees/agent-aebd6e402a77c2ae7/docs/design/author-review/. The shared browser was navigated away by another agent twice.
 
 ## Coverage
 - Checked: 1440 light (first load, reading, edit, octopus menu, sign-off list, margin comments), 1440 dark (flow, comments), 390 dark (reading, comments, edit row).
