@@ -4,6 +4,7 @@ import { parseDoc } from "../src/parse.js";
 import { renderBody, renderDoc } from "../src/render.js";
 import { askHtml, askScript } from "../src/ask-client.js";
 import { authorScript } from "../src/author-client.js";
+import { walkScript } from "../src/walkthrough-client.js";
 import { STORE_JS } from "../src/store-client.js";
 import { STORAGE_PREFIX } from "../src/brand.js";
 import type { Review } from "../src/reviews.js";
@@ -107,7 +108,7 @@ export async function askPage(o: PageOpts) {
     URL: Object.assign(class extends URL {}, { createObjectURL: (b: { parts: string[] }) => { blobs.push(b.parts.join("")); return `blob:${blobs.length - 1}`; }, revokeObjectURL() {} }),
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${askScript()}\n${o.edit ? `${STORE_JS}${authorScript()}\nauthorWire();` : ""}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft,stashDraft};`)(...names.map((k) => env[k])) as {
+  const api = new Function(...names, `${askScript()}\n${o.edit ? `${STORE_JS}${walkScript()}${authorScript()}\nauthorWire();` : ""}\nreturn {probe,applyAsks,hide,getCur:()=>cur,getAsks:()=>asks,position,restoreDraft,stashDraft};`)(...names.map((k) => env[k])) as {
     probe: () => Promise<void>; applyAsks: () => void; hide: () => void; getCur: () => Record<string, unknown> | null; getAsks: () => Review[]; position: () => void; restoreDraft: () => void; stashDraft: (extra?: unknown) => void;
   };
   await api.probe();
