@@ -34,7 +34,8 @@ describe("R4-1: one status slot under the meta row, one vocabulary", () => {
       expect(meta.contains(slot!)).toBe(true);
       const t = flat(slot);
       expect(t).toContain(`${n} to review`);
-      expect(t).toContain("Checked by Sam 9 Dec 2026, review by 9 Mar 2027");
+      // R5-5: the doc check stamp says check, never review.
+      expect(t).toContain("Checked by Sam 9 Dec 2026, next check 9 Mar 2027");
       // The doc-level stamp never reads as record approval.
       expect(flat(root)).not.toMatch(/Verified by/);
     });
@@ -52,7 +53,7 @@ describe("R4-1: one status slot under the meta row, one vocabulary", () => {
   it("a past review day says so in the stamp, with one approver folded into the all-clear", () => {
     const doc = parse(":::claim{id=c-a section=s status=approved approved_by=Ana approved_on=2026-12-02}\nA.\n:::", "verified_by: Sam\nverified_on: 2026-01-01\nreview_by: 2026-02-01\nsections:\n  - id: s\n    title: S\n");
     const { root, slot } = head(renderDoc(doc, undefined, { today: "2026-12-11" }));
-    expect(flat(slot)).toBe("All 1 approved by Ana, 2 Dec 2026 · Checked by Sam 1 Jan 2026, review was due 1 Feb 2026");
+    expect(flat(slot)).toBe("All 1 approved by Ana, 2 Dec 2026 Checked by Sam 1 Jan 2026, check was due 1 Feb 2026");
     expect(root.querySelector(".doc-appr")).toBeNull();
   });
 });
@@ -154,7 +155,8 @@ describe("R4-8: one dot code on the trail and the timeline", () => {
     expect(rows.map((r) => r.getAttribute("data-when"))).toEqual(["done", "now", "next"]);
     expect(rows.map((r) => flat(r.querySelector(".tl-st")))).toEqual(["Done", "Now", "Not yet"]);
     const c = css(html);
-    expect(c).toMatch(/\.tl-row\[data-when="now"\]::before\{background:var\(--k-diagram\)/);
+    // R6-4: the timeline takes the trail's anatomy, so the dot is on the row's body and filled in ink.
+    expect(c).toMatch(/\.tl-row\[data-when="now"\]\.tl-b::before\{background:var\(--ink\)/);
     expect(c).not.toMatch(/\.tl-row:last-child::before\{background/);
   });
 });
@@ -173,9 +175,11 @@ describe("R4-9: a timeline row is its own fold, no boxed Details button", () => 
       expect(d.querySelector("summary .tl-label")).not.toBeNull();
       expect(flat(d.querySelector(".tl-text")).length).toBeGreaterThan(0);
     }
-    expect(flat(rows[0]!.querySelector("summary"))).toBe("Research and plan drafted");
+    // R6-4: the title, then its state word under it, both in the row's summary.
+    expect(flat(rows[0]!.querySelector("summary .tl-label"))).toBe("Research and plan drafted");
+    expect(flat(rows[0]!.querySelector("summary"))).toBe("Research and plan draftedDone");
     // Same quiet chevron as every other fold row.
-    expect(html.replace(/\s+/g, "")).toMatch(/:is\([^)]*\.tl-d>summary\)::before\{content:"";[^}]*border-width:01\.5px1\.5px0/);
+    expect(html.replace(/\s+/g, "")).toMatch(/:is\([^)]*\.tl-d>summary[^)]*\)::before\{content:"";[^}]*border-width:01\.5px1\.5px0/);
   });
 });
 
