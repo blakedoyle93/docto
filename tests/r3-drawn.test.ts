@@ -30,10 +30,13 @@ describe("1. a drawn record's step list folds to Steps · N under its player", (
       expect(fold.querySelector("ol.fl-steps")).not.toBeNull();
     }
   });
-  it("open in print and with script off; a sequence under 480px keeps its list open (it is the only view)", () => {
+  it("open in print and with script off; a sequence under 480px starts with its list open (it is the only view)", () => {
     expect(PLAYBACK_CSS).toMatch(/@media print,\(scripting:none\)\{[^}]*\.pb-fold::details-content\{content-visibility:visible/);
     expect(PLAYBACK_CSS).toMatch(/@media print,\(scripting:none\)\{[^@]*\.pb-fold>summary\{display:none\}/);
-    expect(SEQ_CSS).toMatch(/@media \(max-width:479px\)\{[^@]*\.seqrec\[data-narrow-list\] \.pb-fold::details-content\{content-visibility:visible/);
+    // 82844d6: under 480px the list is a Steps · N fold too, opened by the page (the reader can close it); the drawing is what CSS hides.
+    expect(SEQ_CSS).toMatch(/@media \(max-width:479px\)\{\.seqrec\[data-narrow-list\] \.sq\{display:none\}\}/);
+    expect(SEQ_CSS).not.toContain(".pb-fold::details-content");
+    expect(SEQ_SCRIPT).toContain('if(matchMedia("(max-width:479px)").matches){const f=fig.querySelector(".pb-fold");if(f)f.open=true;}');
   });
 });
 
@@ -47,6 +50,8 @@ function wired(html: string, narrow: boolean) {
   const root = parseHtml(html);
   const env: Record<string, unknown> = {
     flashRecord: () => {}, reducedMotion: () => true, addEventListener: () => {},
+    // The flow script waits on the page's fonts and playback looks the page over: a document with neither is enough here.
+    document: { fonts: undefined, querySelectorAll: () => [], addEventListener: () => {} },
     matchMedia: (q: string) => ({ matches: q.includes("699") ? narrow : false, addEventListener() {} }),
     ResizeObserver: class { observe() {} disconnect() {} }, setTimeout: () => 0, clearTimeout: () => {},
   };
@@ -141,9 +146,11 @@ describe("6. the fold row counts more detail, not notes", () => {
     if (p.errors.length) throw new Error(JSON.stringify(p.errors));
     return parseHtml(renderDoc(p.doc, { token: "t", base: "/" })).querySelector(".fold-l")?.textContent;
   };
-  it("Details · 1 more / · 3 more, and · 1 to review", () => {
-    expect(row(rec("c1"))).toBe("Details · 1 more");
-    expect(row(rec("c1") + "\n" + rec("c2") + "\n" + rec("c3"))).toBe("Details · 3 more");
+  it("Details · the one record's opening words (R5-4) / · 3 more: claims (R4-13), and · 1 to review", () => {
+    expect(row(rec("c1"))).toBe("Details · A claim c1.");
+    expect(foldRowLabel(1, 0)).toBe("Details · 1 more");
+    expect(row(rec("c1") + "\n" + rec("c2") + "\n" + rec("c3"))).toBe("Details · 3 more: claims");
+    expect(foldRowLabel(3, 0)).toBe("Details · 3 more");
     // A run holding a pending record is drawn open and the plan keeps pending records out of folds; the label still words it.
     expect(foldRowLabel(2, 1)).toBe("Details · 2 more · 1 to review");
   });
