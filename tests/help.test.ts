@@ -1,7 +1,7 @@
 // RETEST N3: `docto set --help` printed "unknown flag --help" and `docto --help` was one wall. Every command now
 // answers --help (and `docto help <command>`) with its own usage, flags, examples and exit codes.
 import { describe, it, expect, vi } from "vitest";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,13 @@ vi.setConfig({ testTimeout: 30_000 });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(root, "dist", "cli.js");
 const run = (cwd: string, ...args: string[]) => spawnSync("node", [cli, ...args], { encoding: "utf8", timeout: 15000, cwd });
+// Async twin of run, so the every-command test can start all its CLIs at once (about 60 node starts in a row ran
+// past the 30 s budget under full-suite load).
+const runAsync = (cwd: string, ...args: string[]) =>
+  new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+    execFile("node", [cli, ...args], { encoding: "utf8", timeout: 15000, cwd }, (err, stdout, stderr) =>
+      done({ status: err ? (typeof err.code === "number" ? err.code : 1) : 0, stdout, stderr }));
+  });
 const DOC = "---\ntitle: T\nsections:\n  - id: a\n    title: A\n---\n\n:::claim{id=c1 section=a status=pending}\nOne.\n:::\n";
 
 describe("per-command help", () => {
@@ -30,12 +37,12 @@ describe("per-command help", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("every command answers --help and `help <command>` with the same text: usage, examples, exit codes", () => {
+  it("every command answers --help and `help <command>` with the same text: usage, examples, exit codes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docto-help-"));
     expect(COMMANDS.map((c) => c.name)).toEqual(expect.arrayContaining(["new", "serve", "build", "check", "graph", "add", "log", "set", "edit", "move", "rename-id", "delete", "set-doc", "undo", "rename-section", "delete-section", "reviews", "library", "share", "help"]));
-    for (const c of COMMANDS) {
-      const a = run(dir, c.name, "--help");
-      const b = run(dir, "help", c.name);
+    const outs = await Promise.all(COMMANDS.map((c) => Promise.all([runAsync(dir, c.name, "--help"), runAsync(dir, "help", c.name)])));
+    for (const [i, c] of COMMANDS.entries()) {
+      const [a, b] = outs[i];
       expect([c.name, a.status, a.stderr]).toEqual([c.name, 0, ""]);
       expect(b.stdout, c.name).toBe(a.stdout);
       expect(a.stdout.split("\n")[0], c.name).toBe(`docto ${c.name}: ${c.summary}`);
