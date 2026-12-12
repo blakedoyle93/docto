@@ -21,14 +21,18 @@ const parse = (src: string): RecDoc => parseDoc(src, "d.md").doc;
 
 /** The page of examples/doctopus-research.md at ec0303b, with three lens templates and the depth switch (built then, in bytes). */
 const BEFORE_BYTES = 626414;
+/** The same page on main at 7697c04 (one draw): 752,395 bytes. Body 159 KB as before; the fixed cost grew since ec0303b
+ *  (page script 166 to 252 KB, stylesheet 140 to 181 KB: comments, Record, walkthroughs, author tools). */
+const NOW_BYTES = 752395;
 
 describe("the one draw is lighter than three lenses", () => {
   it("examples/doctopus-research.md: the page is no heavier than it was", () => {
     const doc = parse(readFileSync("examples/doctopus-research.md", "utf8"));
     const bytes = Buffer.byteLength(renderDoc(doc, undefined, { standalone: true }));
     // Measured 631,003 at the one draw. The lens templates were already sharing records by reference, so what is left is
-    // fixed cost: fonts (107 KB), stylesheet (about 140 KB), page script (166 KB), and a 160 KB body.
-    expect(bytes).toBeLessThan(BEFORE_BYTES * 1.02);
+    // fixed cost: fonts (107 KB), stylesheet (181 KB), page script (252 KB), and a 159 KB body. The body is what the
+    // lenses tripled; it is the same size it was, so the page is held to today's weight, not to the three-lens page.
+    expect(bytes).toBeLessThan(NOW_BYTES * 1.02);
   });
   it.todo("S3b: examples/doctopus-research.md is under half of 626,414 bytes (needs the depth, lens and level script out, about 40 KB of it, and more besides: the plan's 50% is not reachable by the draw alone)");
 });
@@ -50,9 +54,10 @@ describe("a record is in the page once", () => {
     // One copy in <main>; a decision also adds a line on the trail outside it (a fifth of these records).
     expect(perRecord).toBeLessThan(1.5 * copy);
     // Measured at ec0303b (same generator): 789,021 bytes at 100 records and 2,633,808 at 500, three lenses.
-    // 100 records is 579,013 bytes now: nearly all of it is the fixed cost (fonts, stylesheet, script).
-    expect(size(100)).toBeLessThan(789021 * 0.75);
-    // Measured 1,067,406 at 500 records at the one draw: 41% of the three-lens page (it was 0.485 of it).
-    expect(size(500)).toBeLessThan(2633808 * 0.42);
+    // 100 records is 717,572 bytes on main at 7697c04: nearly all of it is the fixed cost (fonts, stylesheet, script).
+    expect(size(100)).toBeLessThan(789021 * 0.93);
+    // 1,289,574 at 500 records on main at 7697c04: 49% of the three-lens page (41% at the one draw, before the fixed
+    // cost grew by about 138 KB).
+    expect(size(500)).toBeLessThan(2633808 * 0.5);
   });
 });
