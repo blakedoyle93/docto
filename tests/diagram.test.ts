@@ -89,7 +89,9 @@ describe("the page draws diagrams itself and loads nothing", () => {
     const rec = (id: string) => { const at = page.indexOf(`id="rec-${id}"`); return page.slice(at, page.indexOf('id="rec-', at + 10)); };
     expect(rec("d-flow")).toMatch(/<figure class="flowrec diagram">.*<svg class="fl-svg"/s);
     expect(rec("d-flow")).toContain("Research inputs");
-    expect(rec("d-flow")).toContain("<figcaption>Caption of d-flow</figcaption>");
+    // Re-pinned: the title row says the caption, so the figcaption under the drawing is kept for a screen reader only (said once).
+    expect(rec("d-flow")).toContain('<figcaption class="vh">Caption of d-flow</figcaption>');
+    expect(rec("d-flow")).toMatch(/<span class="rtitle">Caption of d-flow<\/span>/);
     expect(rec("d-seq")).toMatch(/<figure class="seqrec diagram"[^>]*>.*<svg class="fl-svg sq-svg"/s);
     expect(rec("d-seq")).toContain(">Ask service</text>");
     expect(rec("d-seq")).toContain("<b>Reader</b>");
@@ -117,6 +119,9 @@ function csp(html: string): Record<string, string[]> {
 const sha = (s: string) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
 /** The text of every script the page runs (the JSON data block is not run). */
 const scripts = (html: string) => [...html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)].map((m) => m[1] as string);
+// Re-pinned (stale-tests pass): the page runs two scripts now. A small one in the head sets the theme before first
+// paint; the module after the body is the page script. Both are inline and both are allowed by hash.
+const pageScript = (html: string) => scripts(html).at(-1) as string;
 
 describe("Content-Security-Policy", () => {
   const src = HEAD + diagram("d-flow", FLOW) + MOCK + `:::claim{id=c1 section=s}\nText.\n:::\n`;
@@ -140,8 +145,10 @@ describe("Content-Security-Policy", () => {
     expect(Object.keys(p).sort()).toEqual(["base-uri", "connect-src", "default-src", "font-src", "form-action", "frame-src", "img-src", "media-src", "object-src", "script-src", "style-src", "worker-src"]);
     expect(Object.keys(p)[0]).toBe("default-src");
     const own = scripts(html);
-    expect(own).toHaveLength(1);
-    expect(p["script-src"]).toContain(sha(own[0]!));
+    expect(own).toHaveLength(2);
+    expect(own[0]).toMatch(/^\(function\(\)\{var r=document\.documentElement/);
+    expect(own[0]!.length).toBeLessThan(400);
+    for (const one of own) expect(p["script-src"]).toContain(sha(one));
     expect(p["script-src"]!.every((s) => /^'sha256-[A-Za-z0-9+/]{43}='$/.test(s))).toBe(true);
     expect(p["script-src"]!.join(" ")).not.toMatch(/unsafe|https?:|\*|self|nonce/);
     // The policy comes before anything it governs.
@@ -154,7 +161,7 @@ describe("Content-Security-Policy", () => {
     const frame = scanHtml(html).find((t) => t.tag === "iframe")!.attrs.srcdoc as string;
     const inner = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(frame)![1] as string;
     expect(csp(html)["script-src"]).toContain(sha(inner));
-    expect(csp(html)["script-src"]).toHaveLength(2);
+    expect(csp(html)["script-src"]).toHaveLength(3);
   });
 
   it("a served page keeps connect-src 'self' for the review and author routes; author mode hashes its own script", () => {
@@ -162,17 +169,17 @@ describe("Content-Security-Policy", () => {
     expect(csp(served)["connect-src"]).toEqual(["'self'"]);
     const author = renderDoc(doc, { token: "t", base: "b" });
     expect(csp(author)["connect-src"]).toEqual(["'self'"]);
-    expect(csp(author)["script-src"]).toContain(sha(scripts(author)[0]!));
-    expect(scripts(author)[0]).not.toBe(scripts(served)[0]);
+    expect(csp(author)["script-src"]).toContain(sha(pageScript(author)));
+    expect(pageScript(author)).not.toBe(pageScript(served));
   });
 
   it("a built page never asks a server for anything: its script has no server mode, so a copy on a static web host makes no request", () => {
     const built = renderDoc(doc, undefined, { standalone: true });
     const served = renderDoc(doc);
     // The page script asks for /reviews only when the page came over http. A built page is told it did not.
-    expect(scripts(served)[0]).toMatch(/location\.protocol[!=]==?"http:"/);
-    expect(scripts(built)[0]).not.toMatch(/location\.protocol/);
-    expect(csp(built)["script-src"]).toContain(sha(scripts(built)[0]!));
+    expect(pageScript(served)).toMatch(/location\.protocol[!=]==?"http:"/);
+    for (const one of scripts(built)) expect(one).not.toMatch(/location\.protocol/);
+    expect(csp(built)["script-src"]).toContain(sha(pageScript(built)));
   });
 
   it("docto build writes connect-src 'none', docto serve sends connect-src 'self'", async () => {
