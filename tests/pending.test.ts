@@ -1,5 +1,7 @@
-// Pending is information, not something to hide (user testing P3 M1): every reader sees which records nobody has
-// approved, the top bar's Review N counts them and goes to each in turn, and check says how many there are.
+// Pending (user testing P3 M1), as it stands since the author page stopped asking (cb938ab, U2b): review state is the
+// author's. A reader sees no "pending" word; the author's page says it to a screen reader on each record and counts it
+// once, in the Menu's "N of M approved" row; a draft says Draft to everyone; check says how many there are.
+// The top bar's Review N button these tests once pinned is gone: its tests went with it.
 import { describe, it, expect } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,17 +27,32 @@ const BODY =
   `:::risk{id=r-hidden section=t status=pending visibility=hidden}\nHidden risk.\n:::`;
 
 describe("the pending mark on a record", () => {
-  const root = parseHtml(renderLens(parse(BODY), "po"));
-  const badge = (id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".status");
-  it("a pending record says 'Needs your review' in its title row, a draft says 'Draft', an approved one carries no badge", () => {
-    expect(badge("c-pend")!.textContent).toBe("Needs your review");
-    expect(badge("c-pend")!.classList.contains("status-pending")).toBe(true);
-    // Evidence says it once, in its group's heading ("1 needs your review"), not again on the item.
+  const badgeIn = (root: ReturnType<typeof parseHtml>) => (id: string) => root.querySelector(`[data-record-id="${id}"]`)!.children[0]!.querySelector(".status");
+  const body = (html: string) => parseHtml(html.slice(html.indexOf("<body")).replace(/<script[\s\S]*?<\/script>/g, ""));
+  it("a reader sees no pending word on any record; a draft says 'Draft', an approved one carries no badge", () => {
+    const badge = badgeIn(parseHtml(renderLens(parse(BODY), "po")));
+    expect(badge("c-pend")).toBeNull();
+    expect(badge("s0")).toBeNull();
     expect(badge("e-pend")).toBeNull();
-    expect(root.querySelector(".ev-pending .ev-pend-h")!.textContent).toBe("1 needs your review");
     expect(badge("r-draft")!.textContent).toBe("Draft");
     expect(badge("c-ok")).toBeNull();
     expect(badge("e-ok")).toBeNull();
+  });
+  it("the author's page says 'Not approved yet' on each pending record, to a screen reader only, and counts them once in the Menu", () => {
+    const root = body(renderDoc(parse(BODY), { token: "tok", base: "b" }));
+    const badge = badgeIn(root);
+    for (const id of ["s0", "c-pend", "e-pend"]) {
+      expect(badge(id)!.textContent, id).toBe("Not approved yet");
+      expect(badge(id)!.className, id).toBe("status status-pending vh");
+    }
+    expect(badge("r-draft")!.textContent).toBe("Draft");
+    expect(badge("c-ok")).toBeNull();
+    // No second group heading for unapproved evidence: it sits with the other sources.
+    expect(root.querySelector(".ev-pend-h")).toBeNull();
+    const row = root.querySelector("#mi-signoff")!;
+    expect(row.textContent).toBe("2 of 5 approved");
+    // In doc order, never the hidden one; a draft is not waiting for approval.
+    expect(row.getAttribute("data-ids")).toBe("s0 e-pend c-pend");
   });
   it("no stylesheet rule hides the badge from a reader, with or without the author token", () => {
     for (const page of [renderDoc(parse(BODY)), renderDoc(parse(BODY), { token: "tok", base: "b" })]) {
@@ -46,19 +63,17 @@ describe("the pending mark on a record", () => {
   });
 });
 
-describe("Review N in the top bar", () => {
-  it("counts the records nobody approved that a reader can meet, never a hidden one, in doc order", () => {
+describe("nobody is asked to review from the top bar", () => {
+  it("no Review N button and no pending count on the reader's page or the author's", () => {
     const p = honestPage(parse(BODY));
-    const btn = p.document.getElementById("review-btn")!;
-    expect(btn.textContent.replace(/\s+/g, " ").trim()).toBe("Review 4");
-    expect(btn.getAttribute("data-ids")).toBe("s0 e-pend c-pend r-draft");
-    // Wave 2: Review N replaced the count and its "Show only approved" filter.
-    expect(p.document.getElementById("pend")).toBeNull();
-    expect(p.document.getElementById("pend-btn")).toBeNull();
+    for (const id of ["review-btn", "pend", "pend-btn"]) expect(p.document.getElementById(id), id).toBeNull();
+    // A reader has no sign-off row either.
+    expect(p.document.getElementById("mi-signoff")).toBeNull();
+    expect(renderDoc(parse(BODY), { token: "tok", base: "b" })).not.toContain('id="review-btn"');
   });
-  it("a doc with everything approved has no button", () => {
-    const p = honestPage(parse(`:::claim{id=c1 section=s status=approved}\nA.\n:::`));
-    expect(p.document.getElementById("review-btn")).toBeNull();
+  it("a doc with everything approved has no sign-off row to open", () => {
+    const html = renderDoc(parse(`:::claim{id=c1 section=s status=approved}\nA.\n:::`), { token: "tok", base: "b" });
+    expect(/id="mi-signoff"[^>]*data-ids="([^"]*)"/.exec(html)?.[1] ?? "").toBe("");
   });
 });
 
@@ -70,9 +85,8 @@ describe("check counts pending and approved", () => {
   });
   it("prints the tally, and stays quiet about it while the doc is still being researched", () => {
     const r = run("check", file("a.md", "status: researching\n"), "--strict");
-    // The top bar of the same doc says "Review 4": the hidden record is the difference, and check names it.
+    // The hidden record is the difference between the file's count and the page's, and check names it.
     expect(r.stdout).toContain("Review: 5 pending (1 draft, 1 hidden, so the viewer's header counts 4), 2 approved");
-    expect(honestPage(parse(BODY)).document.getElementById("review-btn")!.textContent.replace(/\s+/g, " ").trim()).toBe("Review 4");
     expect(r.stdout).not.toContain("still pending review");
   });
   it("warns, and does not error, when a doc marked decided, built or shipped still has pending records", () => {
@@ -101,10 +115,12 @@ describe("check counts pending and approved", () => {
 });
 
 describe("regression: P3 M1, a doc where everything is pending no longer looks finished", () => {
-  it("every record carries the badge and the top bar says Review 3", () => {
+  it("the author's Menu says 0 of 3 approved and every record carries the mark; check warns once the doc is marked decided", () => {
     const d = parse(`:::claim{id=a section=s status=pending}\nA.\n:::\n\n:::decision{id=b section=s status=pending date=2026-12-01 source=verbal}\nB.\n:::\n\n:::risk{id=c section=s status=pending}\nC.\n:::`);
-    const p = honestPage(d);
-    expect(p.document.getElementById("review-btn")!.textContent.replace(/\s+/g, " ").trim()).toBe("Review 3");
-    expect(p.main.querySelectorAll(".rec").map((r) => r.children[0]!.querySelector(".status")?.textContent)).toEqual(["Needs your review", "Needs your review", "Needs your review"]);
+    const html = renderDoc(d, { token: "tok", base: "b" });
+    const root = parseHtml(html.slice(html.indexOf("<body")).replace(/<script[\s\S]*?<\/script>/g, ""));
+    expect(root.querySelector("#mi-signoff")!.textContent).toBe("0 of 3 approved");
+    expect(root.querySelectorAll("#doc .rec").map((r) => r.children[0]!.querySelector(".status")?.textContent)).toEqual(["Not approved yet", "Not approved yet", "Not approved yet"]);
+    expect(reviewTally(d)).toMatchObject({ total: 3, approved: 0, pending: 3 });
   });
 });

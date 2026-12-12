@@ -115,14 +115,14 @@ describe("the panel counts approved, pending and hidden correctly", () => {
     expect(lines("c2")[lines("c2").length - 1]).toBe("1 evidence pending");
     expect(lines("c1")[lines("c1").length - 1]).toBe("1 evidence, 1 pending");
     expect(root.querySelector('[data-record-id="c2"]')!.querySelector(".conf")!.getAttribute("data-level")).toBe("0");
-    expect(root.querySelector('[data-record-id="c1"]')!.querySelector(".conf")!.getAttribute("aria-label")).toBe("Confidence 2 of 5: 1 approved evidence in this lens (1 names a source), 1 disputed, 1 needs your review");
+    expect(root.querySelector('[data-record-id="c1"]')!.querySelector(".conf")!.getAttribute("aria-label")).toBe("Confidence 2 of 5: 1 approved evidence in the doc (1 names a source), 1 disputed, 1 not approved yet");
   });
   it("pending records are drawn dashed, named in the legend and counted in the summary line", () => {
     const panel = parseHtml(graphPanelHtml(g, "po"));
     const pend = panel.querySelectorAll(".fl-node").filter((n) => n.classList.contains("gp-pend")).map((n) => n.getAttribute("data-id"));
     expect(pend.sort()).toEqual(["c2", "r1"]);
     expect(panel.querySelector(".gp-n")!.textContent).toBe("6 records, 5 links, 2 need your review");
-    expect(panel.querySelector(".gp-legend .gp-pend-k")!.textContent).toBe("Needs your review");
+    expect(panel.querySelector(".gp-legend .gp-pend-k")!.textContent).toBe("Not approved yet");
     const all = parseHtml(graphPanelHtml(filterGraph(buildGraph(parse(BODY.replace(/status=pending/g, "status=approved"))), { lens: "po" }), "po"));
     expect(all.querySelector(".gp-n")!.textContent).toBe("6 records, 5 links");
     expect(all.querySelector(".gp-pend-k")).toBeNull();
