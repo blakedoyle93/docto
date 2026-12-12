@@ -11,11 +11,15 @@ const KEY = `${STORAGE_PREFIX}-draft:${docKeyOf("one.md", "one.md")}`;
 const STALE = { status: 409, json: { ok: false, errors: ["the file changed since you loaded it, reload the page"] } };
 const REVIEW = raw("ask-20261206T100001-aaaa01");
 /** An author page whose every edit comes back 409: the file has changed under it. */
-function author(session: FakeStorage) {
-  return askPage({
+async function author(session: FakeStorage) {
+  const p = await askPage({
     src: DOC("one.md"), docId: "one.md", edit: true, session,
     handler: (url, method) => (method === "GET" ? { status: 200, json: { reviews: [REVIEW], answerer: false } } : url.startsWith("/author/") ? STALE : { status: 201, json: {} }),
   });
+  // Harness fix (stale-tests pass): the author page asks for held comments at load (heldLoad) and draws the cards again
+  // when the answer lands. Wait for that, as a person would have, before pressing anything on a card.
+  await p.idle();
+  return p;
 }
 type Page = Awaited<ReturnType<typeof author>>;
 const btn = (root: El, text: string) => root.querySelectorAll("button").find((b) => b.textContent === text) as El;
@@ -24,6 +28,8 @@ async function openEdit(p: Page, id: string) {
   return p.rec(id).querySelector(".au-inline")!;
 }
 const textBox = (panel: El) => panel.querySelector("textarea") as El;
+// Re-pinned (stale-tests pass): the inline editor has no Save button any more (click to edit; Cmd or Ctrl+Enter, or a click away, saves).
+const save = (p: Page, panel: El) => p.press(textBox(panel), "keydown", { key: "Enter", metaKey: true });
 
 describe("409 then Reload page keeps what was typed (E2 m2)", () => {
   it("the record's text edit comes back in its open editor, and the stash is used once", async () => {
@@ -31,7 +37,7 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     const p = await author(session);
     const panel = await openEdit(p, "c-window");
     await p.type(textBox(panel), "A seat hold lasts fifteen minutes.");
-    await p.press(btn(panel, "Save"));
+    await save(p, panel);
     expect(panel.querySelector(".au-err")!.textContent).toContain("the file changed since you loaded it");
     await btn(panel, "Reload page").fire("click");
     expect(p.reloads).toHaveLength(1);
@@ -44,7 +50,8 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     again.flush();
     expect(again.$("live").textContent).toContain("is back");
     // Nothing was sent by restoring, and a second reload does not bring it back again.
-    expect(again.sent.filter((s) => s.method !== "GET")).toEqual([]);
+    // (The author page reads its own state at load with two POSTs, /author/page and /author/versions: reads, not writes.)
+    expect(again.sent.filter((s) => s.method !== "GET" && s.url !== "/author/page" && s.url !== "/author/versions")).toEqual([]);
     expect(session.get(KEY)).toBeUndefined();
     expect((await author(session)).rec("c-window").querySelector(".au-inline")).toBeNull();
   });
@@ -58,7 +65,7 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     await p.type(p.$("ask-text"), "Half a comment");
     const panel = await openEdit(p, "c-window");
     await p.type(textBox(panel), "Changed");
-    await p.press(btn(panel, "Save"));
+    await save(p, panel);
     await btn(panel, "Reload page").fire("click");
     const again = await author(session);
     expect(again.$("ask-more").hidden).toBe(false);
@@ -71,7 +78,7 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     expect(again.rec("c-window").querySelector(".reply-form .go")!.disabled).toBe(false);
     // Sending the restored comment works as if it had never left.
     await again.press(again.$("ask-more"), "submit");
-    expect(again.sent.filter((s) => s.method === "POST").map((s) => [s.url, s.body.text, s.body.anchor.recordId])).toEqual([["/reviews", "Half a comment", "ch"]]);
+    expect(again.sent.filter((s) => s.method === "POST" && s.url === "/reviews").map((s) => [s.url, s.body.text, s.body.anchor.recordId])).toEqual([["/reviews", "Half a comment", "ch"]]);
   });
   it("another doc's stash in the same tab is not this doc's", async () => {
     const session = new FakeStorage({ [`${STORAGE_PREFIX}-draft:${docKeyOf("two.md", "two.md")}`]: JSON.stringify({ author: { inline: [{ id: "c-window", text: "From the other doc" }] } }) });
@@ -84,7 +91,7 @@ describe("409 then Reload page keeps what was typed (E2 m2)", () => {
     const p = await author(blocked);
     const panel = await openEdit(p, "c-window");
     await p.type(textBox(panel), "Changed");
-    await p.press(btn(panel, "Save"));
+    await save(p, panel);
     await btn(panel, "Reload page").fire("click");
     expect(p.reloads).toHaveLength(1);
     for (const junk of ["{not json", "[]", '"x"', '{"composer":7,"replies":"x","author":{"inline":[{"id":7},null,{"id":"gone","text":"x"}]}}']) {
